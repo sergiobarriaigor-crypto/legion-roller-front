@@ -23,6 +23,7 @@ import { useNombreLugar, useNombreLugarEspecifico, useCiudad } from "@/lib/secto
 import { NombreLugar } from "@/components/Mapa/NombreLugar";
 import { CompartirRecorridoModal } from "@/components/Mapa/CompartirRecorridoModal";
 import { Toast } from "@/components/Toast";
+import { resumirTiempos } from "@/lib/descanso";
 
 interface Recorrido {
   id: number;
@@ -33,6 +34,9 @@ interface Recorrido {
   createdAt: string;
   favorito: boolean;
   puntos: PuntoGps[];
+  cantidadDescansos?: number | null;
+  descansoSeg?: number | null;
+  distanciaDescansoKm?: number | null;
 }
 
 const ALTURA_PEEK_VH = 50;
@@ -151,12 +155,16 @@ function FichaRecorrido({
   onToggleFavorito,
   onEliminar,
   onPublicado,
+  distanciaMaximaOtrosKm,
 }: {
   recorrido: Recorrido;
   token: string | null;
   onToggleFavorito: () => void;
   onEliminar: () => Promise<void>;
   onPublicado: () => void;
+  // Recorrido más largo entre los OTROS de la lista -- solo para la insignia
+  // "Tu recorrido más largo" de la tarjeta de imagen al compartir.
+  distanciaMaximaOtrosKm?: number;
 }) {
   const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
   const [eliminando, setEliminando] = useState(false);
@@ -274,6 +282,7 @@ function FichaRecorrido({
   const horas = recorrido.duracionSeg / 3600;
   const velocidadPromedio = horas > 0 ? recorrido.distanciaKm / horas : 0;
   const velocidadMaxima = velocidadMaximaKmH(puntos);
+  const tiempos = resumirTiempos(recorrido);
 
   const horaInicio = new Date(inicio.timestamp).toLocaleTimeString("es-CL", {
     hour: "2-digit",
@@ -350,6 +359,19 @@ function FichaRecorrido({
         <TarjetaStat etiqueta="Tiempo total" valor={`${Math.round(recorrido.duracionSeg / 60)} min`} />
         <TarjetaStat etiqueta="Vel. promedio" valor={`${Math.round(velocidadPromedio)} km/h`} />
         <TarjetaStat etiqueta="Vel. máxima" valor={`${Math.round(velocidadMaximaCompleta ?? velocidadMaxima)} km/h`} />
+        {tiempos && (
+          <>
+            <TarjetaStat etiqueta="Tiempo en movimiento" valor={`${Math.round(tiempos.movimientoSeg / 60)} min`} />
+            <TarjetaStat
+              etiqueta="Vel. en movimiento"
+              valor={
+                tiempos.velocidadMovimiento === null ? "—" : `${Math.round(tiempos.velocidadMovimiento)} km/h`
+              }
+            />
+            <TarjetaStat etiqueta="Descanso" valor={`${Math.round(tiempos.descansoSeg / 60)} min`} />
+            <TarjetaStat etiqueta="Pausas" valor={String(tiempos.cantidad)} />
+          </>
+        )}
       </div>
 
       {/* Elemento principal: el Recorrido en sí, en su propia tarjeta (mismo
@@ -417,6 +439,9 @@ function FichaRecorrido({
             distanciaKm: recorrido.distanciaKm,
             duracionSeg: recorrido.duracionSeg,
             velocidadPromedio,
+            descanso: tiempos
+              ? { movimientoSeg: tiempos.movimientoSeg, descansoSeg: tiempos.descansoSeg, pausas: tiempos.cantidad }
+              : undefined,
             // Sobre puntos completos (velocidadMaximaValidadaV2), no sobre
             // los decimados -- ver diagnóstico ruta 99. El `?? velocidadMaxima`
             // es solo defensivo (mostrarCompartir ya garantiza que ambos se
@@ -427,6 +452,7 @@ function FichaRecorrido({
             sectoresRuta,
             ciudad: ciudad ?? undefined,
           }}
+          distanciaMaximaPreviaKm={distanciaMaximaOtrosKm}
           onClose={() => setMostrarCompartir(false)}
           onPublicado={onPublicado}
         />
@@ -612,6 +638,9 @@ export function MisRutasPanel({
               onToggleFavorito={() => alternarFavorito(seleccionado.id)}
               onEliminar={() => eliminarRecorrido(seleccionado.id)}
               onPublicado={() => setToastMensaje("Recorrido publicado")}
+              distanciaMaximaOtrosKm={recorridos
+                .filter((r) => r.id !== seleccionado.id)
+                .reduce((max, r) => Math.max(max, r.distanciaKm), 0)}
             />
           ) : (
             <>

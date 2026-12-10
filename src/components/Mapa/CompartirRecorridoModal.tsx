@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Camera, MediaTypeSelection, type MediaResult } from "@capacitor/camera";
 import {
@@ -14,17 +14,27 @@ import {
   IconVolume,
   IconVolumeOff,
   IconCirclePlus,
+  IconArrowsMaximize,
 } from "@tabler/icons-react";
 import { apiGet, apiUpload, apiPost, ApiError } from "@/lib/api";
 import {
   generarTarjetaRecorrido,
   generarVideoRecorrido,
   DURACION_VIDEO_ESTIMADA_SEG,
+  OPCIONES_TARJETA_DEFECTO,
+  crearMiniaturaTarjeta,
   type DatosTarjetaRecorrido,
+  type EstiloMapaTarjeta,
+  type FormatoTarjeta,
+  type OpcionesTarjetaRecorrido,
+  type PlantillaTarjeta,
+  type StatsVisiblesTarjeta,
 } from "@/lib/tarjetaRecorrido";
+import { calcularInsignias } from "@/lib/insigniasRecorrido";
 import { generarVideoRecorridoV2, type EtapaVideoRecorridoV2 } from "@/lib/video2dV2/generarVideoRecorridoV2";
 import { verificarCompatibilidadV2 } from "@/lib/video2dV2/compatibilidadV2";
 import { EditorEncuadreFoto } from "@/components/EditorEncuadreFoto";
+import { VisorImagenCompleta } from "@/components/Mapa/VisorImagenCompleta";
 import {
   solicitarFlyover,
   estadoFlyoverPorRecorrido,
@@ -52,18 +62,96 @@ const ETIQUETAS_ETAPA_VIDEO: Record<EtapaVideoRecorridoV2, string> = {
   finalizando: "Finalizando...",
 };
 
+// Opciones de la pestaña Imagen (ver OpcionesTarjetaRecorrido en
+// tarjetaRecorrido.ts).
+const FORMATOS_TARJETA: { valor: FormatoTarjeta; etiqueta: string }[] = [
+  { valor: "story", etiqueta: "Story 9:16" },
+  { valor: "vertical", etiqueta: "Post 4:5" },
+  { valor: "cuadrado", etiqueta: "Cuadrado 1:1" },
+];
+const PLANTILLAS_TARJETA: { valor: PlantillaTarjeta; etiqueta: string }[] = [
+  { valor: "legion", etiqueta: "Legión" },
+  { valor: "mapaCompleto", etiqueta: "Mapa completo" },
+];
+const ESTILOS_MAPA: { valor: EstiloMapaTarjeta; etiqueta: string }[] = [
+  { valor: "satelite", etiqueta: "Satélite" },
+  { valor: "oscuro", etiqueta: "Oscuro" },
+  { valor: "calles", etiqueta: "Calles" },
+];
+const ESTADISTICAS_TARJETA: { clave: keyof StatsVisiblesTarjeta; etiqueta: string }[] = [
+  { clave: "distancia", etiqueta: "Distancia" },
+  { clave: "tiempo", etiqueta: "Tiempo" },
+  { clave: "promedio", etiqueta: "Vel. promedio" },
+  { clave: "maxima", etiqueta: "Vel. máxima" },
+];
+
+function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={activo}
+      className={`rounded-full border px-3 py-1.5 text-xs ${
+        activo ? "border-transparent bg-fill-primary font-semibold text-on-primary" : "border-border text-text-secondary"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function FilaInterruptor({
+  titulo,
+  detalle,
+  activo,
+  onCambio,
+}: {
+  titulo: string;
+  detalle?: string;
+  activo: boolean;
+  onCambio: (valor: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={activo}
+      onClick={() => onCambio(!activo)}
+      className="flex items-center justify-between gap-3 rounded-app bg-surface-2 px-3 py-2.5 text-left"
+    >
+      <span className="flex flex-col">
+        <span className="text-xs text-text-primary">{titulo}</span>
+        {detalle && <span className="text-[11px] text-text-secondary">{detalle}</span>}
+      </span>
+      <span
+        className={`relative h-5 w-9 shrink-0 rounded-full ${activo ? "bg-fill-primary" : "border border-border bg-surface-1"}`}
+      >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full ${
+            activo ? "right-0.5 bg-on-primary" : "left-0.5 bg-text-muted"
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
 export function CompartirRecorridoModal({
   datos,
   recorridoId,
   token,
   onClose,
   onPublicado,
+  distanciaMaximaPreviaKm,
 }: {
   datos: DatosTarjetaRecorrido;
   recorridoId: number;
   token: string | null;
   onClose: () => void;
   onPublicado?: () => void;
+  // Distancia del recorrido más largo entre los otros del usuario -- solo
+  // para la insignia "Tu recorrido más largo" de la tarjeta de imagen.
+  distanciaMaximaPreviaKm?: number;
 }) {
   const { sesion } = useSession();
   // Foto de perfil para la portada del video (ver generarVideo) -- no viaja
@@ -81,7 +169,11 @@ export function CompartirRecorridoModal({
   const [comentario, setComentario] = useState("");
   const noAutofillTitulo = useNoAutofill();
   const noAutofillComentario = useNoAutofill();
+  // previewUrl = miniatura para la vista previa chica; previewCompletaUrl = la
+  // tarjeta original a resolución completa (visor a pantalla completa).
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewCompletaUrl, setPreviewCompletaUrl] = useState<string | null>(null);
+  const miniUrlRef = useRef<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
   const [cargandoInicial, setCargandoInicial] = useState(true);
   const [estado, setEstado] = useState<Estado>("editando");
@@ -170,26 +262,110 @@ export function CompartirRecorridoModal({
   const [estiloFlyover, setEstiloFlyover] = useState<EstiloFlyover>("edificios");
   const pollingFlyoverRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Opciones de la tarjeta de imagen (pestaña Imagen). Arrancan en lo que ya
+  // se veía antes de existir las opciones: 4:5, plantilla Legión, satélite,
+  // todas las estadísticas.
+  const [formato, setFormato] = useState<FormatoTarjeta>(OPCIONES_TARJETA_DEFECTO.formato);
+  const [plantilla, setPlantilla] = useState<PlantillaTarjeta>(OPCIONES_TARJETA_DEFECTO.plantilla);
+  const [estiloMapa, setEstiloMapa] = useState<EstiloMapaTarjeta>(OPCIONES_TARJETA_DEFECTO.estiloMapa);
+  const [rutaPorVelocidad, setRutaPorVelocidad] = useState(OPCIONES_TARJETA_DEFECTO.rutaPorVelocidad);
+  const [ocultarExtremos, setOcultarExtremos] = useState(OPCIONES_TARJETA_DEFECTO.ocultarExtremos);
+  // Casillas con el nombre de los lugares: activadas en la plantilla Legión
+  // (donde antes el satélite traía sus propias etiquetas) y apagadas en Mapa
+  // completo, que busca ser lo más limpio -- ver elegirPlantilla().
+  const [etiquetasLugares, setEtiquetasLugares] = useState(true);
+  const [statsVisibles, setStatsVisibles] = useState<StatsVisiblesTarjeta>(OPCIONES_TARJETA_DEFECTO.stats);
+  const [mostrarInsignias, setMostrarInsignias] = useState(true);
+  const [actualizandoTarjeta, setActualizandoTarjeta] = useState(false);
+  // Visor a pantalla completa de la vista previa (tocar la imagen). Es solo
+  // una capa encima: todo el estado de las opciones sigue en este componente.
+  const [verImagenCompleta, setVerImagenCompleta] = useState(false);
+
+  const insigniasDisponibles = useMemo(
+    () =>
+      calcularInsignias({
+        distanciaKm: datos.distanciaKm,
+        duracionSeg: datos.duracionSeg,
+        velocidadMaxima: datos.velocidadMaxima,
+        distanciaMaximaPreviaKm,
+      }).slice(0, 2),
+    [datos.distanciaKm, datos.duracionSeg, datos.velocidadMaxima, distanciaMaximaPreviaKm],
+  );
+
+  const opcionesTarjeta = useMemo<OpcionesTarjetaRecorrido>(
+    () => ({
+      formato,
+      plantilla,
+      estiloMapa,
+      rutaPorVelocidad,
+      ocultarExtremos,
+      etiquetasLugares,
+      stats: statsVisibles,
+      insignias: mostrarInsignias ? insigniasDisponibles : [],
+    }),
+    [
+      formato,
+      plantilla,
+      estiloMapa,
+      rutaPorVelocidad,
+      ocultarExtremos,
+      etiquetasLugares,
+      statsVisibles,
+      mostrarInsignias,
+      insigniasDisponibles,
+    ],
+  );
+
+  // Cada plantilla arranca con su valor por defecto de etiquetas (el usuario
+  // puede cambiarlo después con el interruptor).
+  function elegirPlantilla(nueva: PlantillaTarjeta) {
+    setPlantilla(nueva);
+    setEtiquetasLugares(nueva === "legion");
+  }
+
+  // Al menos una estadística tiene que quedar visible (una tarjeta sin
+  // ninguna quedaría vacía): el último chip activo no se puede apagar.
+  function alternarEstadistica(clave: keyof StatsVisiblesTarjeta) {
+    setStatsVisibles((prev) => {
+      const activas = Object.values(prev).filter(Boolean).length;
+      if (prev[clave] && activas === 1) return prev;
+      return { ...prev, [clave]: !prev[clave] };
+    });
+  }
+
   // Genera la tarjeta apenas se abre el modal (sin espera), y la vuelve a
-  // generar cuando el usuario cambia el título/comentario, pero con un
-  // pequeño debounce (600ms sin escribir) — regenerar en cada tecla hacía
-  // parpadear toda la vista previa a cada carácter. Mientras se regenera,
-  // la imagen anterior se mantiene visible; recién se reemplaza cuando la
-  // nueva está lista, así nunca queda en blanco.
+  // generar cuando el usuario cambia cualquier opción, con un pequeño
+  // debounce (por si toca varias seguidas). El título y el comentario ya no
+  // están en las dependencias: no se dibujan en la imagen (viajan aparte,
+  // como texto del post o del panel de compartir), así que regenerarla al
+  // escribir era trabajo perdido. Mientras se regenera, la imagen anterior se
+  // mantiene visible; recién se reemplaza cuando la nueva está lista, así
+  // nunca queda en blanco.
   useEffect(() => {
-    const demora = primeraVezRef.current ? 0 : 600;
+    const demora = primeraVezRef.current ? 0 : 350;
     primeraVezRef.current = false;
 
     const timeoutId = setTimeout(() => {
       const idGeneracion = ++generacionIdRef.current;
-      generarTarjetaRecorrido({ ...datos, titulo: titulo || undefined, comentario: comentario || undefined })
-        .then((nuevoBlob) => {
+      setActualizandoTarjeta(true);
+      generarTarjetaRecorrido(datos, opcionesTarjeta)
+        .then(async (nuevoBlob) => {
           if (generacionIdRef.current !== idGeneracion) return; // ya hay una más nueva en curso
+          // Miniatura bien reducida para la vista previa (la imagen de 1600 px
+          // achicada de golpe por el navegador se veía pixelada); el visor a
+          // pantalla completa y lo que se comparte usan la original.
+          const miniatura = await crearMiniaturaTarjeta(nuevoBlob);
+          if (generacionIdRef.current !== idGeneracion) return;
           if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+          if (miniUrlRef.current) URL.revokeObjectURL(miniUrlRef.current);
           const url = URL.createObjectURL(nuevoBlob);
           blobUrlRef.current = url;
+          const urlMini = miniatura ? URL.createObjectURL(miniatura) : null;
+          miniUrlRef.current = urlMini;
           setBlob(nuevoBlob);
-          setPreviewUrl(url);
+          setPreviewCompletaUrl(url);
+          setPreviewUrl(urlMini ?? url);
+          setError((e) => (e === "No se pudo generar la tarjeta del recorrido." ? "" : e));
         })
         .catch(() => {
           if (generacionIdRef.current === idGeneracion) {
@@ -197,17 +373,21 @@ export function CompartirRecorridoModal({
           }
         })
         .finally(() => {
-          if (generacionIdRef.current === idGeneracion) setCargandoInicial(false);
+          if (generacionIdRef.current === idGeneracion) {
+            setCargandoInicial(false);
+            setActualizandoTarjeta(false);
+          }
         });
     }, demora);
 
     return () => clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [titulo, comentario]);
+  }, [opcionesTarjeta]);
 
   useEffect(() => {
     return () => {
       if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+      if (miniUrlRef.current) URL.revokeObjectURL(miniUrlRef.current);
       if (videoBlobUrlRef.current) URL.revokeObjectURL(videoBlobUrlRef.current);
       detenerPollingFlyover();
     };
@@ -619,23 +799,28 @@ export function CompartirRecorridoModal({
   }
 
   return (
+    // Hoja desde abajo: ocupa casi toda la altura, con el encabezado y las
+    // pestañas fijos arriba, el contenido con scroll propio en el medio y los
+    // botones de compartir fijos abajo (siempre a la vista, sin importar
+    // cuántas opciones haya).
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
       onClick={onClose}
     >
       <div
-        className="card flex w-full max-w-xs flex-col gap-3 p-5"
-        style={{ maxHeight: "88vh", overflowY: "auto" }}
+        className="card flex w-full max-w-md flex-col gap-3 px-5 pb-4 pt-2"
+        style={{ height: "92vh", borderRadius: "24px 24px 0 0" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
+        <div className="mx-auto h-1 w-9 shrink-0 rounded-full bg-text-muted" aria-hidden="true" />
+        <div className="flex shrink-0 items-center justify-between">
           <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="text-text-secondary">
             <IconX size={18} />
           </button>
         </div>
 
-        <div className="flex gap-1.5 rounded-app bg-surface-2 p-1">
+        <div className="flex shrink-0 gap-1.5 rounded-app bg-surface-2 p-1">
           <button
             type="button"
             onClick={() => elegirTab("imagen")}
@@ -666,28 +851,149 @@ export function CompartirRecorridoModal({
           </button>
         </div>
 
+        {/* Contenido con scroll propio (entre las pestañas fijas de arriba y
+            los botones fijos de abajo). */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        {tab === "imagen" && (
+          <>
+            {/* Vista previa: se adapta a la proporción del formato elegido
+                (el alto tope evita que una Story 9:16 tape todas las
+                opciones). Mientras se regenera, la anterior sigue visible. */}
+            <div
+              className={`relative flex shrink-0 items-center justify-center rounded-app bg-surface-2 p-2 ${
+                previewUrl ? "cursor-zoom-in" : ""
+              }`}
+              style={{ height: "42vh", minHeight: 260 }}
+              role={previewUrl ? "button" : undefined}
+              tabIndex={previewUrl ? 0 : undefined}
+              aria-label={previewUrl ? "Ver imagen a pantalla completa" : undefined}
+              onClick={() => previewUrl && setVerImagenCompleta(true)}
+              onKeyDown={(e) => {
+                if (previewUrl && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  setVerImagenCompleta(true);
+                }
+              }}
+            >
+              {!previewUrl && <p className="text-xs text-text-secondary">Generando tarjeta...</p>}
+              {previewUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewUrl}
+                  alt="Vista previa del recorrido"
+                  className={`h-full w-full object-contain ${actualizandoTarjeta ? "opacity-60" : ""}`}
+                />
+              )}
+              {previewUrl && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+                >
+                  <IconArrowsMaximize size={15} />
+                </span>
+              )}
+              {actualizandoTarjeta && previewUrl && (
+                <span className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">
+                  Actualizando...
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <span className="text-[11px] text-text-secondary">Formato</span>
+              <div className="flex flex-wrap gap-1.5">
+                {FORMATOS_TARJETA.map((f) => (
+                  <Chip key={f.valor} activo={formato === f.valor} onClick={() => setFormato(f.valor)}>
+                    {f.etiqueta}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <span className="text-[11px] text-text-secondary">Estilo de tarjeta</span>
+              <div className="flex flex-wrap gap-1.5">
+                {PLANTILLAS_TARJETA.map((p) => (
+                  <Chip key={p.valor} activo={plantilla === p.valor} onClick={() => elegirPlantilla(p.valor)}>
+                    {p.etiqueta}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <span className="text-[11px] text-text-secondary">Mapa</span>
+              <div className="flex flex-wrap gap-1.5">
+                {ESTILOS_MAPA.map((m) => (
+                  <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
+                    {m.etiqueta}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <span className="text-[11px] text-text-secondary">Estadísticas visibles</span>
+              <div className="flex flex-wrap gap-1.5">
+                {ESTADISTICAS_TARJETA.map((s) => (
+                  <Chip key={s.clave} activo={statsVisibles[s.clave]} onClick={() => alternarEstadistica(s.clave)}>
+                    {s.etiqueta}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <FilaInterruptor
+                titulo="Ruta por velocidad"
+                detalle="Más clara donde fuiste más rápido"
+                activo={rutaPorVelocidad}
+                onCambio={setRutaPorVelocidad}
+              />
+              <FilaInterruptor
+                titulo="Ocultar inicio y fin"
+                detalle="Recorta hasta 200 m en cada punta de la ruta dibujada"
+                activo={ocultarExtremos}
+                onCambio={setOcultarExtremos}
+              />
+              {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
+                <FilaInterruptor
+                  titulo="Etiquetas de lugares"
+                  detalle={
+                    estiloMapa === "satelite"
+                      ? "Nombre de los sectores por donde pasaste"
+                      : "En Calles y Oscuro el mapa ya trae sus propios nombres de calles"
+                  }
+                  activo={etiquetasLugares}
+                  onCambio={setEtiquetasLugares}
+                />
+              )}
+              {insigniasDisponibles.length > 0 && (
+                <FilaInterruptor
+                  titulo="Insignias de logro"
+                  detalle={insigniasDisponibles.join(" · ")}
+                  activo={mostrarInsignias}
+                  onCambio={setMostrarInsignias}
+                />
+              )}
+            </div>
+          </>
+        )}
+
         {/* Mientras se eligen fotos/música (antes de generar), el contenido ya
             no entra en 320px fijos -- en vez de recortarlo (overflow-hidden),
             se le da scroll propio para esta sub-pantalla, así "Generar video"
             nunca queda tapado sin forma de llegar a él. La vista previa real
-            (imagen, video ya generado, 3D) sigue con su tamaño fijo normal. */}
+            (video ya generado, 3D) sigue con su tamaño fijo normal. */}
+        {tab !== "imagen" && (
         <div
-          className={`relative flex rounded-app bg-surface-2 ${
+          className={`relative flex shrink-0 rounded-app bg-surface-2 ${
             tab === "video" && !generandoVideo && !videoUrl
               ? "items-start justify-center overflow-y-auto py-3"
               : "items-center justify-center overflow-hidden"
           }`}
           style={{ height: 320 }}
         >
-          {tab === "imagen" && (
-            <>
-              {!previewUrl && <p className="text-xs text-text-secondary">Generando tarjeta...</p>}
-              {previewUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={previewUrl} alt="Vista previa del recorrido" className="h-full w-full object-contain" />
-              )}
-            </>
-          )}
           {tab === "video" && (
             <>
               {generandoVideo && (
@@ -984,6 +1290,7 @@ export function CompartirRecorridoModal({
             </>
           )}
         </div>
+        )}
         {/* Una vez que hay un video "listo" para esta ruta, esa pestaña
             siempre muestra ese video de entrada (ver arriba) -- sin este
             link no había forma de volver a elegir estilo y generar el otro,
@@ -1015,7 +1322,7 @@ export function CompartirRecorridoModal({
           value={titulo}
           maxLength={60}
           onChange={(e) => setTitulo(e.target.value)}
-          className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
         />
         <textarea
           autoComplete="off"
@@ -1025,47 +1332,83 @@ export function CompartirRecorridoModal({
           maxLength={140}
           rows={2}
           onChange={(e) => setComentario(e.target.value)}
-          className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
         />
+        </div>
 
-        {error && <p className="text-xs text-fill-warning">{error}</p>}
+        {/* Botones fijos abajo: siempre a la vista, sin importar cuánto
+            scroll haya arriba. */}
+        <div className="flex shrink-0 flex-col gap-2">
+          {error && <p className="text-xs text-fill-warning">{error}</p>}
 
-        {tab === "imagen" || tab === "video" ? (
-          <div className="flex justify-center">
+          {tab === "imagen" && (
+            <>
+              <button
+                type="button"
+                disabled={compartiendo || cargandoInicial || !blob || actualizandoTarjeta}
+                onClick={compartirEnRedes}
+                className="btn-hero flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm disabled:opacity-50"
+              >
+                <IconShare size={16} />
+                {compartiendo ? "Preparando..." : actualizandoTarjeta ? "Actualizando..." : "Compartir"}
+              </button>
+              <button
+                type="button"
+                disabled={estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta}
+                onClick={publicarEnPost}
+                className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-4 py-2 text-sm text-text-accent disabled:opacity-50"
+              >
+                <IconUpload size={16} />
+                {estado === "publicando" ? "Publicando..." : "Publicar en Post"}
+              </button>
+            </>
+          )}
+          {tab === "video" && (
+            <div className="flex justify-center">
+              <button
+                ref={botonCompartirRef}
+                type="button"
+                onClick={alternarMenuCompartir}
+                aria-label="Opciones para compartir"
+                aria-expanded={menuCompartirAbierto}
+                className="btn-hero flex h-11 w-11 items-center justify-center rounded-full text-lg"
+              >
+                <IconCirclePlus size={22} />
+              </button>
+            </div>
+          )}
+          {tab === "video3d" && (
             <button
-              ref={botonCompartirRef}
               type="button"
-              onClick={alternarMenuCompartir}
-              aria-label="Opciones para compartir"
-              aria-expanded={menuCompartirAbierto}
-              className="btn-hero flex h-11 w-11 items-center justify-center rounded-full text-lg"
+              disabled={compartiendo || estadoFlyover?.estado !== "listo" || !estadoFlyover.videoUrl}
+              onClick={compartirEnRedes}
+              className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-4 py-2 text-sm text-text-accent disabled:opacity-50"
             >
-              <IconCirclePlus size={22} />
+              <IconShare size={16} />
+              {compartiendo ? "Preparando..." : "Compartir en redes sociales"}
             </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={compartiendo || estadoFlyover?.estado !== "listo" || !estadoFlyover.videoUrl}
-            onClick={compartirEnRedes}
-            className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-4 py-2 text-sm text-text-accent disabled:opacity-50"
-          >
-            <IconShare size={16} />
-            {compartiendo ? "Preparando..." : "Compartir en redes sociales"}
-          </button>
-        )}
+          )}
 
-        <button type="button" onClick={onClose} className="text-xs text-text-secondary underline">
-          {tab === "video3d" && (estadoFlyover?.estado === "pendiente" || estadoFlyover?.estado === "procesando")
-            ? "Cerrar (el video se sigue generando)"
-            : "Cancelar"}
-        </button>
+          <button type="button" onClick={onClose} className="text-xs text-text-secondary underline">
+            {tab === "video3d" && (estadoFlyover?.estado === "pendiente" || estadoFlyover?.estado === "procesando")
+              ? "Cerrar (el video se sigue generando)"
+              : "Cancelar"}
+          </button>
+        </div>
       </div>
       {/* Pantalla completa propia (mismo motivo que EditorEncuadreFoto): si
           esto se anidara dentro de la caja de 320px de la vista previa,
           quedaría cortado y sin forma de llegar al botón de confirmar --
           ver el bug que ya resolvimos ahí. El z-[60] lo pone por encima del
           backdrop del modal (z-50) sin depender del orden en el DOM. */}
+      {verImagenCompleta && previewUrl && tab === "imagen" && (
+        <VisorImagenCompleta
+          src={previewCompletaUrl ?? previewUrl}
+          alt="Vista previa del recorrido a pantalla completa"
+          actualizando={actualizandoTarjeta}
+          onCerrar={() => setVerImagenCompleta(false)}
+        />
+      )}
       {mostrarSelectorMusica && (
         <div className="fixed inset-0 z-[60]" onClick={(e) => e.stopPropagation()}>
           <SelectorMusicaHistoria

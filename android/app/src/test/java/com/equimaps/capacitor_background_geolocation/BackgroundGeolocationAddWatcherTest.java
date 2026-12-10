@@ -94,7 +94,12 @@ public class BackgroundGeolocationAddWatcherTest {
 
         plugin.addWatcher(crearLlamada(false));
 
-        verify(servicioMock, never()).addWatcher(anyString(), any(), anyFloat());
+        // FASE 4.1 -- addWatcher() de LocalBinder gano dos parametros
+        // (modo/mapeado, ver BackgroundGeolocationService.java); los
+        // matchers de Mockito deben cubrir TODOS los parametros del metodo
+        // real, sin cambiar lo que esta prueba verifica (que nunca se
+        // llama).
+        verify(servicioMock, never()).addWatcher(anyString(), any(), anyFloat(), any(), any());
     }
 
     // 2. Location Services deshabilitado -> service.addWatcher nunca llamado.
@@ -107,7 +112,8 @@ public class BackgroundGeolocationAddWatcherTest {
 
         plugin.addWatcher(crearLlamada(true));
 
-        verify(servicioMock, never()).addWatcher(anyString(), any(), anyFloat());
+        // FASE 4.1 -- ver comentario equivalente arriba.
+        verify(servicioMock, never()).addWatcher(anyString(), any(), anyFloat(), any(), any());
     }
 
     // 3. caso normal -> exactamente un addWatcher.
@@ -120,6 +126,7 @@ public class BackgroundGeolocationAddWatcherTest {
 
         plugin.addWatcher(crearLlamada(true));
 
-        verify(servicioMock, times(1)).addWatcher(anyString(), any(), anyFloat());
+        // FASE 4.1 -- ver comentario equivalente arriba.
+        verify(servicioMock, times(1)).addWatcher(anyString(), any(), anyFloat(), any(), any());
     }
 }

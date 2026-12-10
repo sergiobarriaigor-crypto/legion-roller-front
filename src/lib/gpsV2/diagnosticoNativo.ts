@@ -40,6 +40,8 @@ const DIAGNOSTICO_VACIO: DiagnosticoNativoV2 = {
   ultimoHeartbeatTimestamp: -1,
   maxIntervaloHeartbeatSeg: 0,
   huecosHeartbeat: [],
+  snapshotsEnergia: [],
+  transicionesEnergia: [],
 };
 
 // Solo tiene efecto real en la app nativa Android -- en web no existe

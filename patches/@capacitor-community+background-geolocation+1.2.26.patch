@@ -1,8 +1,25 @@
 diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
-index a92fcf9..c02c553 100644
+index a92fcf9..b0150eb 100644
 --- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
 +++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
-@@ -78,14 +78,25 @@ public class BackgroundGeolocation extends Plugin {
+@@ -51,6 +51,16 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+ public class BackgroundGeolocation extends Plugin {
+     private BackgroundGeolocationService.LocalBinder service = null;
+     private Boolean stoppedWithoutPermissions = false;
++    // FASE 4.2A -- referencia de ESTA instancia al receiver que ella misma
++    // registro en load() (antes se pasaba inline a registerReceiver() sin
++    // guardarla, así que nunca podía desregistrarse -- ver auditoria del
++    // gate de Fase 4.2: eso dejaba un ServiceReceiver muerto registrado
++    // para siempre por cada recreacion de Activity/Bridge). Campo de
++    // instancia (no estatico): cada Bridge nuevo tiene su PROPIA
++    // instancia de BackgroundGeolocation con su PROPIO receiver -- nunca
++    // se toca el receiver de otra instancia.
++    private BroadcastReceiver serviceReceiver;
++    private boolean receiverRegistrado = false;
+ 
+     private void fetchLastLocation(PluginCall call) {
+         try {
+@@ -78,14 +88,25 @@ public class BackgroundGeolocation extends Plugin {
          }
          call.setKeepAlive(true);
  
@@ -28,7 +45,7 @@ index a92fcf9..c02c553 100644
          }
          if (call.getBoolean("stale", false)) {
              fetchLastLocation(call);
-@@ -156,6 +167,25 @@ public class BackgroundGeolocation extends Plugin {
+@@ -156,10 +177,37 @@ public class BackgroundGeolocation extends Plugin {
  
              backgroundNotification = builder.build();
          }
@@ -51,10 +68,149 @@ index a92fcf9..c02c553 100644
 +        } else {
 +            getContext().startService(startIntent);
 +        }
++        // FASE 4.1 -- metadatos minimos para reconstruir EstadoGrabacionGps
++        // en una recuperacion (ver SesionGrabacionNativa.iniciarSesion()).
++        // Opcionales a proposito: el path web/one-shot y cualquier llamada
++        // vieja sin estos campos siguen funcionando igual (null -> sesion
++        // sin metadatos, clasificada RECUPERABLE_SIN_METADATOS del lado
++        // JS, nunca inventados aca).
          service.addWatcher(
                  call.getCallbackId(),
                  backgroundNotification,
-@@ -248,16 +278,27 @@ public class BackgroundGeolocation extends Plugin {
+-                call.getFloat("distanceFilter", 0f)
++                call.getFloat("distanceFilter", 0f),
++                call.getString("modo"),
++                call.getBoolean("mapeado")
+         );
+     }
+ 
+@@ -196,6 +244,125 @@ public class BackgroundGeolocation extends Plugin {
+         call.resolve();
+     }
+ 
++    // FASE 4 -- cierre nativo determinista (arquitectura congelada, ver
++    // BackgroundGeolocationService.LocalBinder.cerrarSesionYObtenerFrontera).
++    // Async: el callback nativo corre en el Handler de "UbicacionGPS", no
++    // en "CapacitorPlugins" -- Capacitor resuelve PluginCall desde
++    // cualquier thread de forma segura (mismo patron ya usado por
++    // ServiceReceiver, que tambien resuelve fuera de "CapacitorPlugins").
++    @PluginMethod()
++    public void cerrarSesionYObtenerFrontera(final PluginCall call) {
++        if (service == null) {
++            call.reject("Service not running.");
++            return;
++        }
++        String sesionId = call.getString("sesionId");
++        if (sesionId == null) {
++            call.reject("Missing sesionId.");
++            return;
++        }
++        service.cerrarSesionYObtenerFrontera(sesionId, new BackgroundGeolocationService.CallbackFrontera() {
++            @Override
++            public void onFrontera(long fronteraFinal, long fronteraCount) {
++                JSObject resultado = new JSObject();
++                resultado.put("fronteraFinal", fronteraFinal);
++                resultado.put("fronteraCount", fronteraCount);
++                call.resolve(resultado);
++            }
++        });
++    }
++
++    // FASE 4.1 -- lectura pura de solo-estado (ver
++    // BackgroundGeolocationService.LocalBinder.obtenerEstadoGrabacion()).
++    // Sincrono del lado nativo (no crea watcher, no toca GPS/SQLite), pero
++    // expuesto como @PluginMethod async por convencion de Capacitor. `activa`
++    // viene de watchers.isEmpty(), nunca de sesionNativaActiva != null
++    // (puede quedar "stale" -- ver auditoria).
++    @PluginMethod()
++    public void getEstadoGrabacionNativa(PluginCall call) {
++        if (service == null) {
++            JSObject resultado = new JSObject();
++            resultado.put("activa", false);
++            resultado.put("nativeSessionId", JSONObject.NULL);
++            resultado.put("watcherId", JSONObject.NULL);
++            call.resolve(resultado);
++            return;
++        }
++        BackgroundGeolocationService.EstadoGrabacionNativa estado = service.obtenerEstadoGrabacion();
++        JSObject resultado = new JSObject();
++        resultado.put("activa", estado.activa);
++        resultado.put("nativeSessionId", estado.nativeSessionId == null ? JSONObject.NULL : estado.nativeSessionId);
++        resultado.put("watcherId", estado.watcherId == null ? JSONObject.NULL : estado.watcherId);
++        call.resolve(resultado);
++    }
++
++    // FASE 4.2A -- reattach seguro de un Bridge/PluginCall NUEVO al
++    // watcher nativo YA EXISTENTE (ver
++    // BackgroundGeolocationService.LocalBinder.reattacharCallback()). NUNCA
++    // llama a service.addWatcher() -- no crea watcher, no crea
++    // LocationRequest/PendingIntent nuevos, no crea sesion SQLite nueva.
++    //
++    // RETURN_CALLBACK + setKeepAlive(true), MISMO patron que addWatcher().
++    // auditoria confirmada contra el codigo real de Capacitor
++    // (Bridge.java/MessageHandler.java/PluginCall.java, @capacitor/android):
++    //   - MessageHandler.sendResponseMessage() manda "save": call.isKeptAlive()
++    //     y, al final, SOLO libera la call (call.release()) si
++    //     isKeptAlive()==false -- keepAlive por si solo (sin resolve
++    //     previo) ya alcanza para que la call sobreviva.
++    //   - Bridge.callPluginMethod(): despues de plugin.invoke(...), hace
++    //     `if (call.isKeptAlive()) saveCall(call);` -- el guardado en
++    //     savedCalls del Bridge NUEVO ocurre SIEMPRE que isKeptAlive()==true
++    //     al final del metodo, sin importar si hubo un resolve() previo
++    //     adentro.
++    //
++    // FASE 4.2B -- bug demostrado en la ronda anterior (4.2A) y corregido
++    // aca: la version original de este metodo NO llamaba call.resolve() en
++    // el camino de exito (para no arriesgar que un JSObject propio viajara
++    // como el primer `position` que recibe el callback JS, rompiendo el
++    // contrato de que el callback siempre recibe un Location real -- ver
++    // native-bridge.js: el callback se invoca con result.data tal cual).
++    // Pero sin NINGUN resolve(), el callback JS nunca recibe ninguna señal
++    // hasta el primer fix real reenviado por ServiceReceiver -- que puede
++    // tardar arbitrariamente (o no llegar nunca si el dispositivo esta
++    // quieto), dejando cualquier orquestacion JS que necesite saber "el
++    // reattach tuvo exito" colgada indefinidamente (confirmado con un test
++    // JS que se cuelga, ver recuperacionGrabacion.pruebas.manual.ts, Fase
++    // 4.2B). La correccion minima: `call.resolve()` SIN ARGUMENTOS (no
++    // `call.resolve(JSObject)`) -- el JS routing invoca el callback como
++    // `callback(undefined, undefined)` (ver MessageHandler: sin
++    // successResult, el campo "data" ni siquiera se agrega al mensaje) --
++    // nunca fabrica un Location falso (el `position` que recibe el
++    // callback JS sigue siendo `undefined`, exactamente como si no hubiera
++    // resolve alguno), asi que NO hay colision de forma: solo agrega una
++    // señal rapida y distinguible de "reattach exitoso", separada de
++    // cualquier fix real.
++    //
++    // En el camino de FALLO se sigue haciendo lo mismo: call.reject(...)
++    // ANTES de setKeepAlive(true) -- isKeptAlive() sigue false, por lo que
++    // sendResponseMessage() libera la call automaticamente (ni el Bridge
++    // nativo ni el `callbacks` Map de JS la retienen) -- ninguna PluginCall
++    // fallida queda enganchada a nada.
++    @PluginMethod(returnType = PluginMethod.RETURN_CALLBACK)
++    public void reattacharWatcher(final PluginCall call) {
++        if (service == null) {
++            call.reject("Service not running.");
++            return;
++        }
++        String nativeSessionId = call.getString("nativeSessionId");
++        if (nativeSessionId == null) {
++            call.reject("Missing nativeSessionId.");
++            return;
++        }
++        BackgroundGeolocationService.ResultadoReattach resultado =
++                service.reattacharCallback(nativeSessionId, call.getCallbackId());
++        if (!resultado.ok) {
++            call.reject("No se pudo reattachar: " + resultado.motivo);
++            return;
++        }
++        call.setKeepAlive(true);
++        call.resolve();
++    }
++
+     @PluginMethod()
+     public void openSettings(PluginCall call) {
+         Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+@@ -248,16 +415,38 @@ public class BackgroundGeolocation extends Plugin {
      private class ServiceReceiver extends BroadcastReceiver {
          @Override
          public void onReceive(Context context, Intent intent) {
@@ -83,7 +239,18 @@ index a92fcf9..c02c553 100644
 +                }
 +                Location location = intent.getParcelableExtra("location");
 +                if (location != null) {
-+                    call.resolve(formatLocation(location));
++                    JSObject resultado = formatLocation(location);
++                    // FASE 4 -- identidad nativa del fix (ver
++                    // BackgroundGeolocationService.java). -1/null cuando el
++                    // INSERT SQLite fallo o no habia sesion nativa activa --
++                    // nunca se inventa un valor, JS debe tratar esos casos
++                    // como "sin identidad de reconciliacion" (ver
++                    // geolocacionNativa.ts).
++                    long nativeFixId = intent.getLongExtra("nativeFixId", -1);
++                    String nativeSessionId = intent.getStringExtra("nativeSessionId");
++                    resultado.put("nativeFixId", nativeFixId == -1 ? JSONObject.NULL : nativeFixId);
++                    resultado.put("nativeSessionId", nativeSessionId == null ? JSONObject.NULL : nativeSessionId);
++                    call.resolve(resultado);
 +                } else {
 +                    Logger.debug("No locations received");
 +                }
@@ -92,7 +259,23 @@ index a92fcf9..c02c553 100644
              }
          }
      }
-@@ -337,9 +378,17 @@ public class BackgroundGeolocation extends Plugin {
+@@ -315,10 +504,14 @@ public class BackgroundGeolocation extends Plugin {
+                 Context.BIND_AUTO_CREATE
+         );
+ 
++        // FASE 4.2A -- se guarda la instancia (antes se pasaba inline,
++        // nunca recuperable para desregistrar -- ver handleOnDestroy()).
++        serviceReceiver = new ServiceReceiver();
+         LocalBroadcastManager.getInstance(this.getContext()).registerReceiver(
+-                new ServiceReceiver(),
++                serviceReceiver,
+                 new IntentFilter(BackgroundGeolocationService.ACTION_BROADCAST)
+         );
++        receiverRegistrado = true;
+     }
+ 
+     @Override
+@@ -337,9 +530,36 @@ public class BackgroundGeolocation extends Plugin {
          super.handleOnPause();
      }
  
@@ -107,12 +290,31 @@ index a92fcf9..c02c553 100644
      @Override
      protected void handleOnDestroy() {
 -        if (service != null) {
++        // FASE 4.2A -- desregistra el receiver de ESTA instancia, ligada a
++        // un Bridge que esta por morir. Deliberadamente SEPARADO de la
++        // decision de abajo (stopService): el receiver es puramente el
++        // canal de entrega hacia ESTE Bridge/WebView -- no tiene relacion
++        // con si la grabacion nativa (Service/watcher/sesion/GPS) debe
++        // seguir viva, que depende exclusivamente de si hay watchers
++        // activos. Se desregistra SIEMPRE que este registrado, exista o no
++        // watcher activo. El guard `receiverRegistrado` alcanza para hacer
++        // esto idempotente/tolerante a una segunda invocacion: a
++        // diferencia de Context.unregisterReceiver() (que lanza
++        // IllegalArgumentException con un receiver no registrado),
++        // LocalBroadcastManager.unregisterReceiver() ya es tolerante por
++        // si sola (retorna en silencio si no encuentra el receiver en su
++        // propio registro interno -- confirmado leyendo su bytecode), asi
++        // que no hace falta un try/catch adicional aca.
++        if (receiverRegistrado) {
++            LocalBroadcastManager.getInstance(getContext()).unregisterReceiver(serviceReceiver);
++            receiverRegistrado = false;
++        }
 +        if (service != null && !service.hayWatchersActivos()) {
              service.stopService();
          }
          super.handleOnDestroy();
 diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
-index fafbb86..45062ab 100644
+index fafbb86..84fbb83 100644
 --- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
 +++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
 @@ -1,23 +1,35 @@
@@ -152,7 +354,7 @@ index fafbb86..45062ab 100644
  
  import androidx.localbroadcastmanager.content.LocalBroadcastManager;
  
-@@ -33,11 +45,405 @@ public class BackgroundGeolocationService extends Service {
+@@ -33,30 +45,521 @@ public class BackgroundGeolocationService extends Service {
      // Must be unique for this application.
      private static final int NOTIFICATION_ID = 28351;
  
@@ -419,6 +621,13 @@ index fafbb86..45062ab 100644
 +    // criterio que usa el propio Bridge.java de Capacitor para cerrar su
 +    // HandlerThread en su onDestroy().
 +    private HandlerThread locationHandlerThread;
++    // FASE 4 -- mismo Handler que ya crea asegurarReceiverUbicacion() (antes
++    // variable local, descartada), ahora guardado como campo para poder
++    // reutilizarlo desde cerrarSesionYObtenerFrontera() (ver LocalBinder):
++    // el marcador de cierre debe postearse al MISMO Handler/Looper que el
++    // receiver, nunca a uno nuevo, para que la garantia FIFO de drenaje
++    // tenga sentido.
++    private Handler handlerUbicacion;
 +
 +    private Looper obtenerLooperUbicacion() {
 +        if (locationHandlerThread == null) {
@@ -499,18 +708,34 @@ index fafbb86..45062ab 100644
 +                    // (ver proteccion en BackgroundGeolocation.java).
 +                    // timestamp = location.getTime() (real del proveedor),
 +                    // nunca System.currentTimeMillis().
++                    // FASE 4 -- captura el nativeFixId real (antes
++                    // descartado) y lo propaga como extra del broadcast,
++                    // junto con nativeSessionId. -1 si el INSERT fallo (ver
++                    // registrarFix() en SesionGrabacionNativa.java): NUNCA
++                    // se inventa un id ficticio -- se registra el error y
++                    // se sigue la politica segura existente (el fix
++                    // igualmente se entrega en vivo a V1/V2 mas abajo, solo
++                    // que sin identidad nativa para reconciliacion).
++                    long nativeFixId = -1;
++                    String nativeSessionId = sesionNativaActiva;
 +                    if (sesionNativaActiva != null) {
 +                        Float accuracyFix = location.hasAccuracy() ? location.getAccuracy() : null;
 +                        Float speedFix = location.hasSpeed() ? location.getSpeed() : null;
 +                        Double altitudeFix = location.hasAltitude() ? location.getAltitude() : null;
-+                        SesionGrabacionNativa.obtener(getApplicationContext()).registrarFix(
++                        nativeFixId = SesionGrabacionNativa.obtener(getApplicationContext()).registrarFix(
 +                                sesionNativaActiva, location.getLatitude(), location.getLongitude(),
 +                                location.getTime(), accuracyFix, speedFix, altitudeFix
 +                        );
++                        if (nativeFixId == -1) {
++                            Logger.error("FASE 4: registrarFix() fallo (INSERT SQLite devolvio -1) -- "
++                                    + "el fix se sigue entregando en vivo sin identidad nativa.");
++                        }
 +                    }
 +                    Intent broadcastIntent = new Intent(ACTION_BROADCAST);
 +                    broadcastIntent.putExtra("location", location);
 +                    broadcastIntent.putExtra("id", watcherIdActivo);
++                    broadcastIntent.putExtra("nativeFixId", nativeFixId);
++                    broadcastIntent.putExtra("nativeSessionId", nativeSessionId);
 +                    LocalBroadcastManager.getInstance(getApplicationContext()).sendBroadcast(broadcastIntent);
 +                }
 +                if (LocationAvailability.hasLocationAvailability(intent)) {
@@ -519,12 +744,12 @@ index fafbb86..45062ab 100644
 +                }
 +            }
 +        };
-+        Handler handler = new Handler(obtenerLooperUbicacion());
++        handlerUbicacion = new Handler(obtenerLooperUbicacion());
 +        IntentFilter filter = new IntentFilter(ACTION_LOCATION_UPDATE);
 +        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-+            registerReceiver(locationReceiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED);
++            registerReceiver(locationReceiver, filter, null, handlerUbicacion, Context.RECEIVER_NOT_EXPORTED);
 +        } else {
-+            registerReceiver(locationReceiver, filter, null, handler);
++            registerReceiver(locationReceiver, filter, null, handlerUbicacion);
 +        }
 +    }
 +    // Fin del experimento ruta 112.
@@ -559,7 +784,24 @@ index fafbb86..45062ab 100644
          public Notification backgroundNotification;
      }
      private HashSet<Watcher> watchers = new HashSet<Watcher>();
-@@ -47,16 +453,74 @@ public class BackgroundGeolocationService extends Service {
+ 
++    // FASE 4.2A -- devuelve el unico Watcher de `watchers` cuando hay
++    // exactamente 1 (null en cualquier otro caso). Usado SOLO por
++    // reattacharCallback() (ver LocalBinder mas abajo), despues de ya
++    // haber verificado watchers.size()==1 -- nunca reemplaza esa
++    // verificacion explicita, solo evita un loop ciego de mutacion.
++    private Watcher obtenerWatcherUnico() {
++        if (watchers.size() != 1) {
++            return null;
++        }
++        for (Watcher w : watchers) {
++            return w;
++        }
++        return null;
++    }
++
+     @Override
+     public IBinder onBind(Intent intent) {
          return binder;
      }
  
@@ -632,10 +874,81 @@ index fafbb86..45062ab 100644
 +            locationHandlerThread.quitSafely();
 +            locationHandlerThread = null;
 +        }
++        handlerUbicacion = null;
          stopSelf();
          return false;
      }
-@@ -86,41 +550,40 @@ public class BackgroundGeolocationService extends Service {
+@@ -70,12 +573,68 @@ public class BackgroundGeolocationService extends Service {
+         return null;
+     }
+ 
++    // FASE 4 -- callback del cierre nativo determinista (ver
++    // LocalBinder.cerrarSesionYObtenerFrontera mas abajo). Declarado acá,
++    // a nivel de BackgroundGeolocationService (clase externa), y no dentro
++    // de LocalBinder, porque LocalBinder es una inner class NO estatica y
++    // Java no permite miembros implicitamente estaticos (una interface lo
++    // es) dentro de una inner class no estatica.
++    interface CallbackFrontera {
++        void onFrontera(long fronteraFinal, long fronteraCount);
++    }
++
++    // FASE 4.1 -- resultado de obtenerEstadoGrabacion() (ver LocalBinder mas
++    // abajo). Misma razon que CallbackFrontera para vivir a nivel de
++    // BackgroundGeolocationService y no dentro de LocalBinder (inner class
++    // no estatica, Java no admite miembros implicitamente estaticos ahi).
++    static final class EstadoGrabacionNativa {
++        final boolean activa;
++        final String nativeSessionId;
++        final String watcherId;
++
++        EstadoGrabacionNativa(boolean activa, String nativeSessionId, String watcherId) {
++            this.activa = activa;
++            this.nativeSessionId = nativeSessionId;
++            this.watcherId = watcherId;
++        }
++    }
++
++    // FASE 4.2A -- resultado de reattacharCallback() (ver LocalBinder mas
++    // abajo). Mismo motivo que CallbackFrontera/EstadoGrabacionNativa para
++    // vivir a nivel de BackgroundGeolocationService. `ok=false` nunca trae
++    // nativeSessionId/watcherId (siempre null en ese caso) -- el caller
++    // (BackgroundGeolocation.reattacharWatcher) usa `motivo` para el
++    // call.reject(), nunca inventa un motivo generico.
++    static final class ResultadoReattach {
++        final boolean ok;
++        final String motivo;
++        final String nativeSessionId;
++        final String watcherId;
++
++        private ResultadoReattach(boolean ok, String motivo, String nativeSessionId, String watcherId) {
++            this.ok = ok;
++            this.motivo = motivo;
++            this.nativeSessionId = nativeSessionId;
++            this.watcherId = watcherId;
++        }
++
++        static ResultadoReattach fallo(String motivo) {
++            return new ResultadoReattach(false, motivo, null, null);
++        }
++
++        static ResultadoReattach exito(String nativeSessionId, String watcherId) {
++            return new ResultadoReattach(true, null, nativeSessionId, watcherId);
++        }
++    }
++
+     // Handles requests from the activity.
+     public class LocalBinder extends Binder {
+         void addWatcher(
+                 final String id,
+                 Notification backgroundNotification,
+-                float distanceFilter
++                float distanceFilter,
++                String modo,
++                Boolean mapeado
+         ) {
+             FusedLocationProviderClient client = LocationServices.getFusedLocationProviderClient(
+                     BackgroundGeolocationService.this
+@@ -86,41 +645,40 @@ public class BackgroundGeolocationService extends Service {
              locationRequest.setPriority(LocationRequest.PRIORITY_HIGH_ACCURACY);
              locationRequest.setSmallestDisplacement(distanceFilter);
  
@@ -680,7 +993,7 @@ index fafbb86..45062ab 100644
 +            // addWatcher() crea una sesion nueva (la proteccion de watcher
 +            // unico a nivel nativo es trabajo de una fase posterior).
 +            sesionNativaActiva = SesionGrabacionNativa.obtener(getApplicationContext())
-+                    .iniciarSesion(id, System.currentTimeMillis());
++                    .iniciarSesion(id, System.currentTimeMillis(), modo, mapeado);
  
              // According to Android Studio, this method can throw a Security Exception if
              // permissions are not yet granted. Rather than check the permissions, which is fiddly,
@@ -698,7 +1011,7 @@ index fafbb86..45062ab 100644
                  );
              } catch (SecurityException ignore) {}
  
-@@ -131,13 +594,18 @@ public class BackgroundGeolocationService extends Service {
+@@ -131,13 +689,18 @@ public class BackgroundGeolocationService extends Service {
              // it appears that 'startForeground' is idempotent, so we just call it repeatedly
              // each time a background watcher is added.
              if (backgroundNotification != null) {
@@ -717,7 +1030,7 @@ index fafbb86..45062ab 100644
                  }
              }
          }
-@@ -145,25 +613,53 @@ public class BackgroundGeolocationService extends Service {
+@@ -145,25 +708,175 @@ public class BackgroundGeolocationService extends Service {
          void removeWatcher(String id) {
              for (Watcher watcher : watchers) {
                  if (watcher.id.equals(id)) {
@@ -757,6 +1070,128 @@ index fafbb86..45062ab 100644
 +            return !watchers.isEmpty();
 +        }
 +
++        // FASE 4.1 -- lectura pura de solo-estado, para que JS pueda saber
++        // si el watcher nativo REAL sigue vivo (ej. tras un rebind, nueva
++        // Activity/Bridge conectandose al mismo Service ya en marcha) sin
++        // crear watcher, sin tocar GPS ni SQLite. `activa` se determina por
++        // watchers.isEmpty() -- NUNCA por sesionNativaActiva != null:
++        // sesionNativaActiva/watcherIdActivo NO se limpian en
++        // removeWatcher() (ver auditoria -- limpiarlos ahi arriesgaria
++        // perder la persistencia de un fix "en vuelo" que todavia dependa
++        // de sesionNativaActiva != null en el receiver, ver
++        // asegurarReceiverUbicacion() mas arriba), asi que pueden quedar
++        // "stale" (apuntando a un watcher ya removido) -- por eso nunca se
++        // usan solos como señal de actividad, solo se exponen cuando
++        // watchers.isEmpty()==false ya confirmo que hay un watcher real.
++        EstadoGrabacionNativa obtenerEstadoGrabacion() {
++            boolean activa = !watchers.isEmpty();
++            return new EstadoGrabacionNativa(
++                    activa,
++                    activa ? sesionNativaActiva : null,
++                    activa ? watcherIdActivo : null
++            );
++        }
++
++        // FASE 4.2A -- reattach seguro de una PluginCall NUEVA (Bridge/
++        // Activity recreados) al watcher nativo YA EXISTENTE, para que
++        // vuelva a recibir los broadcasts de fixes SIN crear un watcher
++        // nuevo. NO toca LocationRequest, NO toca PendingIntent, NO
++        // registra un nuevo receiver, NO toca SQLite, NO cambia
++        // watchers.size(). Solo reasigna a que callbackId se etiquetan los
++        // broadcasts futuros (ver asegurarReceiverUbicacion() -- el
++        // receiver lee watcherIdActivo en cada callback, siempre).
++        //
++        // Precondiciones verificadas EXPLICITAMENTE, en orden, cualquier
++        // fallo aborta sin mutar nada (nunca "reparar" un estado
++        // inconsistente, ver auditoria del gate de Fase 4.2):
++        //   1. nativeSessionIdEsperada/nuevoCallbackId no nulos.
++        //   2. watchers.size() == 1 -- exactamente un watcher, nunca 0 ni
++        //      >1 (un reattach sobre 0 watchers no tiene a que
++        //      "reconectarse"; sobre >1 seria ambiguo a cual).
++        //   3. sesionNativaActiva != null y watcherIdActivo != null.
++        //   4. nativeSessionIdEsperada coincide EXACTO con sesionNativaActiva
++        //      (el caller debe conocer la sesion exacta que espera
++        //      recuperar -- nunca "la que sea").
++        //   5. el unico Watcher existente tiene watcher.id == watcherIdActivo
++        //      (confirma que el estado interno es consistente consigo
++        //      mismo antes de tocar nada).
++        ResultadoReattach reattacharCallback(String nativeSessionIdEsperada, String nuevoCallbackId) {
++            if (nativeSessionIdEsperada == null || nuevoCallbackId == null) {
++                return ResultadoReattach.fallo("Parametros faltantes (nativeSessionId/callbackId nulos).");
++            }
++            if (watchers.size() != 1) {
++                return ResultadoReattach.fallo(
++                        "Se esperaba exactamente 1 watcher activo para reattachar, hay " + watchers.size() + ".");
++            }
++            if (sesionNativaActiva == null || watcherIdActivo == null) {
++                return ResultadoReattach.fallo("No hay sesion nativa activa/watcherIdActivo pese a haber 1 watcher (estado inconsistente).");
++            }
++            if (!nativeSessionIdEsperada.equals(sesionNativaActiva)) {
++                return ResultadoReattach.fallo("nativeSessionId no coincide con la sesion nativa activa.");
++            }
++            Watcher unico = obtenerWatcherUnico();
++            if (unico == null || !unico.id.equals(watcherIdActivo)) {
++                return ResultadoReattach.fallo("El unico watcher existente no corresponde a watcherIdActivo (estado inconsistente).");
++            }
++
++            // Todas las precondiciones se cumplieron de forma inequivoca --
++            // unico Watcher real, mutado explicitamente (nunca un loop
++            // ciego sobre todo `watchers`).
++            unico.id = nuevoCallbackId;
++            watcherIdActivo = nuevoCallbackId;
++            return ResultadoReattach.exito(sesionNativaActiva, nuevoCallbackId);
++        }
++
++        // FASE 4 -- cierre nativo determinista (arquitectura congelada en
++        // la etapa de diseño). NO usa sleep ni polling: se apoya en que
++        // asegurarReceiverUbicacion() registra el receiver sobre un unico
++        // Handler/Looper dedicado ("UbicacionGPS", ver handlerUbicacion),
++        // que procesa sus mensajes en FIFO estricto (garantia documentada
++        // de Android). Postear un marcador a ESE MISMO Handler garantiza
++        // que, para cuando el marcador corre, todo onReceive() que ya
++        // estaba encolado ANTES del marcador ya termino de ejecutar --
++        // incluido su registrarFix() sincrono. Por eso MAX(id)/COUNT(*)
++        // leidos DENTRO del marcador son una frontera exacta, no una
++        // aproximacion temporal.
++        //
++        // removeLocationUpdates() se llama antes de postear el marcador
++        // para detener despachos futuros (best-effort -- su Task<Void> NO
++        // se espera: no es una condicion de integridad, ver auditoria de
++        // diseño. Solo detiene el flujo hacia adelante; la garantia real
++        // de la frontera viene del drenaje del Looper, no de este Task).
++        //
++        // Un fix que Play Services despachara DESPUES de removeLocationUpdates()
++        // (residual fuera de nuestro control, no un bug de este mecanismo)
++        // se sigue persistiendo normalmente si llega -- su nativeFixId sera
++        // mayor a fronteraFinal por construccion (AUTOINCREMENT creciente),
++        // asi que queda excluido de esta frontera sin necesitar logica de
++        // rechazo. No se borra, no se pierde: sigue en SQLite para una
++        // futura reconciliacion si la sesion nunca llega a
++        // BACKEND_CONFIRMADA.
++        //
++        // CallbackFrontera vive a nivel de BackgroundGeolocationService (no
++        // dentro de LocalBinder): LocalBinder es una inner class NO estatica
++        // (necesita una instancia de BackgroundGeolocationService), y Java
++        // (source/target 8 de este proyecto) no permite miembros estaticos
++        // -- una interface anidada lo es implicitamente -- dentro de una
++        // inner class no estatica.
++        void cerrarSesionYObtenerFrontera(final String sesionId, final CallbackFrontera callback) {
++            for (Watcher watcher : watchers) {
++                watcher.client.removeLocationUpdates(obtenerPendingIntentUbicacion());
++            }
++            Handler handler = handlerUbicacion != null ? handlerUbicacion : new Handler(obtenerLooperUbicacion());
++            handler.post(new Runnable() {
++                @Override
++                public void run() {
++                    SesionGrabacionNativa db = SesionGrabacionNativa.obtener(getApplicationContext());
++                    long fronteraFinal = db.getUltimoFixId(sesionId);
++                    long fronteraCount = db.contarFixes(sesionId);
++                    db.marcarSesionEstado(sesionId, SesionGrabacionNativa.ESTADO_CERRADA);
++                    callback.onFrontera(fronteraFinal, fronteraCount);
++                }
++            });
++        }
++
          void onPermissionsGranted() {
              // If permissions were granted while the app was in the background, for example in
              // the Settings app, the watchers need restarting.
@@ -777,10 +1212,10 @@ index fafbb86..45062ab 100644
          }
 diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/SesionGrabacionNativa.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/SesionGrabacionNativa.java
 new file mode 100644
-index 0000000..3f04a1c
+index 0000000..6ed0be2
 --- /dev/null
 +++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/SesionGrabacionNativa.java
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,425 @@
 +package com.equimaps.capacitor_background_geolocation;
 +
 +import android.content.ContentValues;
@@ -826,7 +1261,25 @@ index 0000000..3f04a1c
 +// modulo) puedan instanciarla y ejercitarla directamente.
 +public final class SesionGrabacionNativa extends SQLiteOpenHelper {
 +    private static final String NOMBRE_BD = "sesion_grabacion_gps.db";
-+    private static final int VERSION_BD = 1;
++    // FASE 4.1 -- version 2: agrega sesion_grabacion.modo/mapeado (metadatos
++    // minimos necesarios para reconstruir EstadoGrabacionGps en una
++    // recuperacion -- ver onUpgrade() mas abajo). Migracion incremental,
++    // NUNCA destructiva: no hay DROP TABLE, no se borra ninguna fila
++    // existente. Las bases ya instaladas en dispositivos reales pasan por
++    // onUpgrade(); una instalacion nueva pasa por onCreate() directo, ya
++    // con el schema final (ambos caminos deben producir el MISMO schema).
++    private static final int VERSION_BD = 2;
++
++    // FASE 4 -- estados de sesion, reutilizando la columna `finalizada` ya
++    // existente en el schema (arquitectura aprobada: "preferir reutilizar
++    // finalizada como estado", sin migracion). El default de la columna
++    // (0) coincide exactamente con ABIERTA -- ninguna sesion existente ni
++    // nueva necesita backfill. BACKEND_CONFIRMADA es el UNICO estado que
++    // saca a una sesion de getSesionesPendientes() -- ver diseno: nunca
++    // `procesado` decide esto.
++    public static final int ESTADO_ABIERTA = 0;
++    public static final int ESTADO_CERRADA = 1;
++    public static final int ESTADO_BACKEND_CONFIRMADA = 2;
 +
 +    private static SesionGrabacionNativa instancia;
 +
@@ -855,7 +1308,16 @@ index 0000000..3f04a1c
 +            "watcher_id TEXT," +
 +            "inicio INTEGER NOT NULL," +
 +            "ultimo_fix_timestamp INTEGER," +
-+            "finalizada INTEGER NOT NULL DEFAULT 0)"
++            "finalizada INTEGER NOT NULL DEFAULT 0," +
++            // FASE 4.1 -- metadatos minimos para reconstruir
++            // EstadoGrabacionGps (modo/mapeado). Nullable a proposito: una
++            // instalacion nueva SIEMPRE los recibe desde addWatcher() (ver
++            // iniciarSesion() mas abajo), pero el tipo de columna admite
++            // NULL para que el mismo schema sirva para filas migradas via
++            // onUpgrade() (ver ahi) sin necesitar un valor por default
++            // inventado.
++            "modo TEXT," +
++            "mapeado INTEGER)"
 +        );
 +        db.execSQL(
 +            "CREATE TABLE fix_gps (" +
@@ -872,9 +1334,19 @@ index 0000000..3f04a1c
 +        db.execSQL("CREATE INDEX idx_fix_gps_sesion ON fix_gps(sesion_id, procesado)");
 +    }
 +
++    // FASE 4.1 -- migracion incremental v1 -> v2: agrega modo/mapeado a
++    // sesion_grabacion. ALTER TABLE ADD COLUMN nunca borra filas ni datos
++    // existentes -- las sesiones ya persistidas en dispositivos reales
++    // quedan con modo=NULL/mapeado=NULL (correcto: no se inventa un modo
++    // para sesiones antiguas, ver clasificacion RECUPERABLE_SIN_METADATOS
++    // del lado JS, reconciliacionGps.ts). fix_gps no cambia en esta
++    // version -- sin ALTER TABLE ahi.
 +    @Override
 +    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-+        // Fase 1 -- primera version del schema, sin migraciones todavia.
++        if (oldVersion < 2) {
++            db.execSQL("ALTER TABLE sesion_grabacion ADD COLUMN modo TEXT");
++            db.execSQL("ALTER TABLE sesion_grabacion ADD COLUMN mapeado INTEGER");
++        }
 +    }
 +
 +    // Crea una fila de sesion nueva -- SIEMPRE crea una nueva en esta fase,
@@ -883,14 +1355,42 @@ index 0000000..3f04a1c
 +    // Devuelve el id generado (UUID nativo, nunca recibido desde JS -- ver
 +    // diseno: la fuente de verdad de "hay una sesion nativa activa" no
 +    // puede depender de una variable JS).
-+    public String iniciarSesion(String watcherId, long horaInicioMs) {
++    //
++    // FASE 4.1 -- `modo`/`mapeado` (nullable): metadatos minimos
++    // necesarios para reconstruir EstadoGrabacionGps en una recuperacion
++    // (ver auditoria previa -- rodadaUnidaId/ultimoMovimientoEn/
++    // avisoInactividadDesde deliberadamente NO se agregan, ver informe).
++    // Vienen desde JS (iniciarGrabacionGps ya los conoce) atravesando
++    // addWatcher() -- unico camino de creacion de sesion, sin agregar
++    // ningun metodo nuevo. Se guardan tal cual llegan, nunca inventados
++    // aca si vienen null.
++    public String iniciarSesion(String watcherId, long horaInicioMs, String modo, Boolean mapeado) {
 +        String sesionId = UUID.randomUUID().toString();
 +        ContentValues valores = new ContentValues();
 +        valores.put("sesion_id", sesionId);
 +        valores.put("watcher_id", watcherId);
 +        valores.put("inicio", horaInicioMs);
++        if (modo != null) {
++            valores.put("modo", modo);
++        } else {
++            valores.putNull("modo");
++        }
++        if (mapeado != null) {
++            valores.put("mapeado", mapeado ? 1 : 0);
++        } else {
++            valores.putNull("mapeado");
++        }
 +        getWritableDatabase().insert("sesion_grabacion", null, valores);
 +        return sesionId;
++    }
++
++    // Sobrecarga de compatibilidad -- delega con modo/mapeado null. Evita
++    // tocar las pruebas ya congeladas de Fase 1 (SesionGrabacionNativaTest,
++    // anteriores a estos metadatos). Produccion real siempre usa la
++    // variante de 4 argumentos (ver addWatcher() en
++    // BackgroundGeolocationService.java).
++    public String iniciarSesion(String watcherId, long horaInicioMs) {
++        return iniciarSesion(watcherId, horaInicioMs, null, null);
 +    }
 +
 +    // Persiste un fix -- debe llamarse ANTES de intentar la entrega al
@@ -901,7 +1401,16 @@ index 0000000..3f04a1c
 +    // regla que ya rige para PuntoConfiableV2 del lado JS.
 +    // accuracy/speed/altitude nulos cuando el Location no los trae (ver
 +    // location.hasAccuracy()/hasSpeed()/hasAltitude()).
-+    public void registrarFix(
++    //
++    // FASE 4 -- devuelve el `long` que ya entregaba SQLiteDatabase.insert()
++    // y que antes se descartaba: es el nativeFixId, identidad real de la
++    // fila (id AUTOINCREMENT de fix_gps). Devuelve -1 si el INSERT fallo
++    // (mismo valor que ya usa Android para "insert fallido") -- el caller
++    // (BackgroundGeolocationService) NUNCA debe inventar un id ficticio
++    // para ese caso; debe registrar el error y seguir la politica segura
++    // existente (la entrega en vivo hacia JS sigue funcionando igual,
++    // simplemente sin identidad nativa asociada a ese fix puntual).
++    public long registrarFix(
 +        String sesionId, double lat, double lon, long timestamp,
 +        Float accuracy, Float speed, Double altitude
 +    ) {
@@ -925,13 +1434,17 @@ index 0000000..3f04a1c
 +        } else {
 +            valores.putNull("altitude");
 +        }
-+        getWritableDatabase().insert("fix_gps", null, valores);
++        long nativeFixId = getWritableDatabase().insert("fix_gps", null, valores);
++        if (nativeFixId == -1) {
++            return -1;
++        }
 +
 +        ContentValues actualizacionSesion = new ContentValues();
 +        actualizacionSesion.put("ultimo_fix_timestamp", timestamp);
 +        getWritableDatabase().update(
 +            "sesion_grabacion", actualizacionSesion, "sesion_id = ?", new String[]{sesionId}
 +        );
++        return nativeFixId;
 +    }
 +
 +    // Solo lectura, para pruebas/diagnostico -- todavia no se usa desde el
@@ -983,4 +1496,239 @@ index 0000000..3f04a1c
 +        public Float speed;
 +        public Double altitude;
 +    }
++
++    // ---------------------------------------------------------------------
++    // FASE 4 -- API DE RECONCILIACION (Legion Roller, patch-package).
++    // Arquitectura congelada en la etapa de diseno -- ver auditoria previa.
++    // Puramente de lectura/estado sobre lo que Fase 1 ya persiste; no
++    // cambia el schema, no borra nada, no usa `procesado` como criterio
++    // operativo (columna preservada en el schema, nunca leida ni escrita
++    // por ningun metodo de este bloque).
++    // ---------------------------------------------------------------------
++
++    // Pagina fixes de una sesion en orden de identidad real (id ASC), sin
++    // filtrar por `procesado` -- `afterId` es puramente el cursor de ESTA
++    // llamada (nunca se persiste ni se recuerda entre llamadas); pedir de
++    // nuevo desde un afterId menor siempre vuelve a traer lo mismo. `id` en
++    // FixConId es el nativeFixId real de la fila.
++    public List<FixConId> getFixes(String sesionId, long afterId, int limite) {
++        List<FixConId> resultado = new ArrayList<>();
++        Cursor c = getReadableDatabase().rawQuery(
++            "SELECT id, lat, lon, timestamp, accuracy, speed, altitude " +
++            "FROM fix_gps WHERE sesion_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
++            new String[]{sesionId, String.valueOf(afterId), String.valueOf(limite)}
++        );
++        try {
++            while (c.moveToNext()) {
++                FixConId f = new FixConId();
++                f.id = c.getLong(0);
++                f.lat = c.getDouble(1);
++                f.lon = c.getDouble(2);
++                f.timestamp = c.getLong(3);
++                f.accuracy = c.isNull(4) ? null : c.getFloat(4);
++                f.speed = c.isNull(5) ? null : c.getFloat(5);
++                f.altitude = c.isNull(6) ? null : c.getDouble(6);
++                resultado.add(f);
++            }
++        } finally {
++            c.close();
++        }
++        return resultado;
++    }
++
++    public static final class FixConId {
++        public long id;
++        public double lat;
++        public double lon;
++        public long timestamp;
++        public Float accuracy;
++        public Float speed;
++        public Double altitude;
++    }
++
++    // MAX(id) real de la sesion -- usado tanto por el doble-chequeo de
++    // reconciliacion (ver diseno "carrera lote vacio -> live") como por el
++    // marcador de cierre nativo (cerrarSesionYObtenerFrontera en
++    // BackgroundGeolocationService.java, que llama a este mismo metodo
++    // desde el Handler de "UbicacionGPS" tras drenar la cola). -1 si la
++    // sesion no tiene ningun fix todavia.
++    public long getUltimoFixId(String sesionId) {
++        Cursor c = getReadableDatabase().rawQuery(
++            "SELECT MAX(id) FROM fix_gps WHERE sesion_id = ?", new String[]{sesionId}
++        );
++        try {
++            if (c.moveToFirst() && !c.isNull(0)) {
++                return c.getLong(0);
++            }
++            return -1;
++        } finally {
++            c.close();
++        }
++    }
++
++    // Sesiones que todavia no llegaron a BACKEND_CONFIRMADA -- el unico
++    // punto de entrada para que una instancia JS nueva (arranque normal o
++    // reapertura tras crash) sepa que hay algo para reconciliar. Nunca
++    // filtra por `procesado`.
++    public List<SesionInfo> getSesionesPendientes() {
++        List<SesionInfo> resultado = new ArrayList<>();
++        Cursor c = getReadableDatabase().rawQuery(
++            "SELECT sesion_id, watcher_id, inicio, ultimo_fix_timestamp, finalizada, modo, mapeado " +
++            "FROM sesion_grabacion WHERE finalizada != ?",
++            new String[]{String.valueOf(ESTADO_BACKEND_CONFIRMADA)}
++        );
++        try {
++            while (c.moveToNext()) {
++                SesionInfo s = new SesionInfo();
++                s.sesionId = c.getString(0);
++                s.watcherId = c.getString(1);
++                s.inicio = c.getLong(2);
++                s.ultimoFixTimestamp = c.isNull(3) ? null : c.getLong(3);
++                s.estado = c.getInt(4);
++                // FASE 4.1 -- null para sesiones migradas (creadas antes de
++                // esta version) o, en teoria, si iniciarSesion() recibio
++                // null explicitamente. Nunca se infiere/inventa un valor
++                // aca -- ver clasificacion RECUPERABLE_SIN_METADATOS.
++                s.modo = c.isNull(5) ? null : c.getString(5);
++                s.mapeado = c.isNull(6) ? null : (c.getInt(6) != 0);
++                resultado.add(s);
++            }
++        } finally {
++            c.close();
++        }
++        return resultado;
++    }
++
++    public static final class SesionInfo {
++        public String sesionId;
++        public String watcherId;
++        public long inicio;
++        public Long ultimoFixTimestamp;
++        public int estado;
++        public String modo;
++        public Boolean mapeado;
++    }
++
++    // Unico setter del estado de sesion (ver ESTADO_* arriba). No valida
++    // transiciones (JS es quien decide cuando llamarlo, segun el flujo
++    // aprobado: ABIERTA -> CERRADA via cerrarSesionYObtenerFrontera,
++    // CERRADA -> BACKEND_CONFIRMADA solo tras POST exitoso).
++    public void marcarSesionEstado(String sesionId, int estado) {
++        ContentValues valores = new ContentValues();
++        valores.put("finalizada", estado);
++        getWritableDatabase().update(
++            "sesion_grabacion", valores, "sesion_id = ?", new String[]{sesionId}
++        );
++    }
++
++    // Ids reales existentes hasta fronteraFinal (inclusive) -- para el gate
++    // de invariante del stop ("todo id de Lista_SQLite pertenece a
++    // Set_Presentados"). Deliberadamente NO asume contigüidad: devuelve los
++    // ids que EXISTEN, nunca un rango calculado a partir de MIN/MAX.
++    public List<Long> obtenerIdsHastaFrontera(String sesionId, long fronteraFinal) {
++        List<Long> ids = new ArrayList<>();
++        Cursor c = getReadableDatabase().rawQuery(
++            "SELECT id FROM fix_gps WHERE sesion_id = ? AND id <= ? ORDER BY id ASC",
++            new String[]{sesionId, String.valueOf(fronteraFinal)}
++        );
++        try {
++            while (c.moveToNext()) {
++                ids.add(c.getLong(0));
++            }
++        } finally {
++            c.close();
++        }
++        return ids;
++    }
 +}
+diff --git a/node_modules/@capacitor-community/background-geolocation/definitions.d.ts b/node_modules/@capacitor-community/background-geolocation/definitions.d.ts
+index 5ae4202..8540812 100644
+--- a/node_modules/@capacitor-community/background-geolocation/definitions.d.ts
++++ b/node_modules/@capacitor-community/background-geolocation/definitions.d.ts
+@@ -37,6 +37,19 @@ export interface WatcherOptions {
+      * @default 0
+      */
+     distanceFilter?: number;
++    /**
++     * FASE 4.1 (Legion Roller) -- modo de grabacion (por ejemplo "ida" o
++     * "vuelta") persistido junto a la sesion nativa para poder reconstruir
++     * `grabacionActiva` tras un crash/reapertura. Opcional -- si se omite,
++     * la sesion nativa queda con `modo = NULL`.
++     */
++    modo?: string;
++    /**
++     * FASE 4.1 (Legion Roller) -- si esta grabacion produce una ruta
++     * "mapeada" (afecta el significado/resultado de la ruta recuperada).
++     * Opcional -- si se omite, la sesion nativa queda con `mapeado = NULL`.
++     */
++    mapeado?: boolean;
+ }
+ 
+ /**
+@@ -79,6 +92,19 @@ export interface Location {
+      * Time the location was produced, in milliseconds since the unix epoch.
+      */
+     time: number | null;
++    /**
++     * FASE 4 (Legion Roller) -- identidad nativa real de este fix (id
++     * AUTOINCREMENT de la fila en SQLite, ver SesionGrabacionNativa.java).
++     * `null` cuando el INSERT SQLite fallo o no habia una sesion nativa
++     * activa -- nunca un valor inventado.
++     */
++    nativeFixId: number | null;
++    /**
++     * FASE 4 (Legion Roller) -- sesion nativa (SesionGrabacionNativa) a la
++     * que pertenece `nativeFixId`. `null` en las mismas condiciones que
++     * `nativeFixId`.
++     */
++    nativeSessionId: string | null;
+ }
+ 
+ export interface CallbackError extends Error {
+@@ -114,4 +140,46 @@ export interface BackgroundGeolocationPlugin {
+      * Opens the settings page of the app.
+      */
+     openSettings(): Promise<void>;
++    /**
++     * FASE 4 (Legion Roller) -- cierre nativo determinista de una sesion de
++     * grabacion (ver diseño aprobado: marcador posteado al mismo
++     * Handler/Looper del receiver de ubicacion, sin sleep ni polling).
++     * Detiene removeLocationUpdates, drena lo ya encolado, y devuelve una
++     * frontera exacta (MAX(id)/COUNT(*)) para reconciliar hasta ahi.
++     */
++    cerrarSesionYObtenerFrontera(options: {
++        sesionId: string
++    }): Promise<{ fronteraFinal: number; fronteraCount: number }>;
++    /**
++     * FASE 4.1 (Legion Roller) -- lectura pura del estado de grabacion
++     * nativo actual. `activa` refleja exactamente `!watchers.isEmpty()`
++     * (nunca el campo `sesionNativaActiva`, que puede quedar obsoleto tras
++     * `removeWatcher()`). No crea watchers, no modifica GPS, no escribe en
++     * SQLite -- solo lectura.
++     */
++    getEstadoGrabacionNativa(): Promise<{
++        activa: boolean;
++        nativeSessionId: string | null;
++        watcherId: string | null;
++    }>;
++    /**
++     * FASE 4.2A (Legion Roller) -- reattach seguro de un Bridge/PluginCall
++     * NUEVO (Activity/WebView recreados) al watcher nativo YA EXISTENTE,
++     * identificado por `nativeSessionId` (debe coincidir EXACTO con la
++     * sesion nativa activa). NUNCA crea un watcher nuevo, NUNCA crea
++     * LocationRequest/PendingIntent nuevos, NUNCA crea una sesion SQLite
++     * nueva -- si las precondiciones no se cumplen (0 o >1 watchers,
++     * sesion nativa inexistente/distinta, estado interno inconsistente),
++     * la promesa se rechaza y el watcher/sesion existentes quedan
++     * intactos. Mismo patron que `addWatcher`: el `callback` recibe los
++     * fixes reales a partir de ahi (el primer valor NO es un ack propio,
++     * es directamente el primer fix reenviado).
++     */
++    reattacharWatcher(
++        options: { nativeSessionId: string },
++        callback: (
++            position?: Location,
++            error?: CallbackError
++        ) => void
++    ): Promise<string>;
+ }

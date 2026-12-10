@@ -34,16 +34,22 @@ import { obtenerSocket } from "@/lib/socket";
 import { obtenerPosicionActual, type PosicionSimple } from "@/lib/geolocacionNativa";
 import {
   iniciarGrabacionGps,
-  detenerGrabacionGps,
+  detenerGrabacionGpsConReconciliacion,
   hayGrabacionActiva,
   obtenerGrabacionActiva,
   registrarCallbackPosicion,
   limpiarDiagnosticoGps,
   obtenerDiagnosticoIniciarGrabacion,
+  intentarRecuperarGrabacionActiva,
+  hayRecuperacionEnCurso,
+  type EstadoGrabacionGps,
 } from "@/lib/grabacionGps";
+import { marcarBackendConfirmada } from "@/lib/reconciliacionGps";
 import { obtenerResumenGpsV2ConDiagnosticoNativo } from "@/lib/gpsV2";
 import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPanel";
 import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
+import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
+import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
@@ -89,10 +95,10 @@ let exploracionManualActiva = false;
 // no un movimiento real.
 const UMBRAL_ACTUALIZACION_KM = 0.03;
 
-// Ajuste post-Fase 11: detección de inactividad para cerrar solo el recorrido.
+// Piso de desplazamiento real (ver registrarMovimiento). La falta de movimiento
+// ya no avisa ni cierra nada: el recorrido termina solo cuando el usuario lo
+// decide (GPS-06).
 const KM_MOVIMIENTO_SIGNIFICATIVO = 0.03; // ~30 metros
-const MIN_AVISO_INACTIVIDAD = 25; // dentro del rango pedido (20 a 30 min)
-const MIN_CIERRE_AUTOMATICO = 10;
 
 // Retomar el modo Exploración: un solo salto de GPS que supere el umbral no
 // alcanza para asumir que el usuario "empezó a patinar" — en interiores, o con
@@ -387,7 +393,6 @@ export function MapaView() {
   const noAutofillEstado = useNoAutofill();
   const [guardandoEstado, setGuardandoEstado] = useState(false);
 
-  const [avisoInactividad, setAvisoInactividad] = useState(false);
   const [mostrarPreguntaMapeo, setMostrarPreguntaMapeo] = useState(false);
   const [mostrarMisRutas, setMostrarMisRutas] = useState(false);
   const [chatFlotante, setChatFlotante] = useState<{
@@ -432,9 +437,6 @@ export function MapaView() {
   const ultimoEnvioEnRef = useRef(0);
   const ultimaPosEnviadaRef = useRef<{ lat: number; lon: number } | null>(null);
   const ultimaPosSignificativaRef = useRef<PuntoGps | null>(null);
-  const ultimoMovimientoEnRef = useRef<number>(Date.now());
-  const avisoInactividadRef = useRef(false);
-  const cierreAutomaticoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const necesitaCentrarInicialRef = useRef(false);
   // Marca desde cuándo viene un desplazamiento sostenido, para retomar el
   // seguimiento del mapa tras el modo Exploración (ver registrarMovimiento).
@@ -506,9 +508,6 @@ export function MapaView() {
     const ahora: PuntoGps = { ...punto, timestamp: Date.now() };
     if (!anterior) {
       ultimaPosSignificativaRef.current = ahora;
-      ultimoMovimientoEnRef.current = Date.now();
-      const grabacionActiva = obtenerGrabacionActiva();
-      if (grabacionActiva) grabacionActiva.ultimoMovimientoEn = ultimoMovimientoEnRef.current;
       return;
     }
     const distanciaKm = distanciaHaversineKm(anterior, ahora);
@@ -523,12 +522,6 @@ export function MapaView() {
     const umbralKm = Math.max(KM_MOVIMIENTO_SIGNIFICATIVO, (precisionM * 1.5) / 1000);
     if (distanciaKm >= umbralKm) {
       ultimaPosSignificativaRef.current = ahora;
-      ultimoMovimientoEnRef.current = Date.now();
-      const grabacionActiva = obtenerGrabacionActiva();
-      if (grabacionActiva) grabacionActiva.ultimoMovimientoEn = ultimoMovimientoEnRef.current;
-      if (avisoInactividadRef.current) {
-        continuarPatinando();
-      }
       // Modo "Exploración": si el usuario arrastró el mapa a mano (seguimiento
       // apagado) y recién ahora se detecta que empezó a desplazarse de verdad
       // (no solo el ruido normal del GPS), se retoma el seguimiento solo — pero
@@ -622,47 +615,65 @@ export function MapaView() {
     };
   }, []);
 
-  // Restauración desde grabacionGps -- SOLO para el caso "MapaView se
-  // remontó pero el watcher real seguía corriendo" (cambio de pestaña, no
-  // una recarga real de página). Corre una única vez al montar, ANTES que
-  // el efecto de abajo (que reutiliza el watcher vía iniciarGrabacionGps,
-  // idempotente). Si acá no hay nada que restaurar (recarga real, module
-  // state vacío), no hace nada y el camino de respaldo /mapa/patinando-ahora
-  // (más abajo, guardado por restauroModoRef) sigue funcionando igual que
-  // siempre.
+  // Restauración desde grabacionGps -- cubre DOS casos con el mismo bloque
+  // de estado (ver restaurarDesdeGrabacionActiva más abajo):
+  //   (a) "MapaView se remontó pero el watcher real seguía corriendo"
+  //       (cambio de pestaña, no una recarga real de página) -- síncrono,
+  //       vía hayGrabacionActiva()/obtenerGrabacionActiva().
+  //   (b) FASE 4.2B -- recarga/reapertura REAL del proceso (module state
+  //       vacío): intentarRecuperarGrabacionActiva() consulta el estado
+  //       nativo (getEstadoGrabacionNativa/getSesionesPendientes),
+  //       clasifica, y si hay una sesión ACTIVA_NATIVA la reattacha y
+  //       reconstruye grabacionActiva -- recién ENTONCES este efecto
+  //       vuelve a leer obtenerGrabacionActiva() y restaura el estado de
+  //       React. Ver auditoría del punto de entrada (grabacionGps.ts): esta
+  //       llamada debe iniciarse ANTES que el polling de
+  //       /mapa/patinando-ahora (más abajo) pueda disparar setModo() --
+  //       aunque ese polling le gane la carrera, el guard síncrono
+  //       (arranqueEnCurso, reutilizado por intentarRecuperarGrabacionActiva)
+  //       impide que un iniciarGrabacionGps() concurrente cree un watcher
+  //       duplicado (defensa en profundidad, ver grabacionGps.ts).
   useEffect(() => {
-    if (!hayGrabacionActiva() || modoRef.current) return;
-    const estado = obtenerGrabacionActiva();
-    if (!estado) return;
-
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setModo(estado.modo);
-    setPuntosGrabados(estado.puntos);
-    puntosGrabadosRef.current = estado.puntos;
-    inicioGrabacionRef.current = estado.inicioGrabacion;
-    grabandoRef.current = true;
-    mapeadoRef.current = estado.mapeado;
-    setMapeado(estado.mapeado);
-    rodadaUnidaIdRef.current = estado.rodadaUnidaId;
-    ultimoMovimientoEnRef.current = estado.ultimoMovimientoEn;
-    if (estado.avisoInactividadDesde !== null) {
-      const avisoDesde = estado.avisoInactividadDesde;
-      avisoInactividadRef.current = true;
-      setAvisoInactividad(true);
-      const restanteMs = MIN_CIERRE_AUTOMATICO * 60000 - (Date.now() - avisoDesde);
-      if (restanteMs <= 0) {
-        finalizarModo();
-      } else {
-        cierreAutomaticoTimeoutRef.current = setTimeout(() => {
-          finalizarModo();
-        }, restanteMs);
-      }
+    function restaurarDesdeGrabacionActiva(estado: EstadoGrabacionGps) {
+      setModo(estado.modo);
+      setPuntosGrabados(estado.puntos);
+      puntosGrabadosRef.current = estado.puntos;
+      inicioGrabacionRef.current = estado.inicioGrabacion;
+      grabandoRef.current = true;
+      mapeadoRef.current = estado.mapeado;
+      setMapeado(estado.mapeado);
+      rodadaUnidaIdRef.current = estado.rodadaUnidaId;
+      // Evita que el camino de /mapa/patinando-ahora (más abajo) repita
+      // esta restauración -- ya comparte el mismo guard (restauroModoRef).
+      restauroModoRef.current = true;
     }
-    // Evita que el camino de /mapa/patinando-ahora (más abajo) repita esta
-    // restauración -- ya comparte el mismo guard (restauroModoRef).
-    restauroModoRef.current = true;
-    console.log("[MapaView] remontado — watcher reutilizado");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    if (hayGrabacionActiva() && !modoRef.current) {
+      const estado = obtenerGrabacionActiva();
+      if (estado) {
+        restaurarDesdeGrabacionActiva(estado);
+        console.log("[MapaView] remontado — watcher reutilizado");
+      }
+      return;
+    }
+
+    // FASE 4.2B -- sin nada que restaurar a nivel de módulo (recarga real
+    // de proceso, no solo cambio de pestaña). NO se llama
+    // iniciarGrabacionGps acá -- solo se intenta la recuperación nativa;
+    // si termina en una sesión ACTIVA_NATIVA reattachada, se refleja recién
+    // acá, después del await.
+    let cancelado = false;
+    intentarRecuperarGrabacionActiva().then(() => {
+      if (cancelado || modoRef.current) return;
+      const estado = obtenerGrabacionActiva();
+      if (estado) {
+        restaurarDesdeGrabacionActiva(estado);
+        console.log("[MapaView] sesión ACTIVA_NATIVA recuperada tras reapertura");
+      }
+    });
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   // GPS: solo se activa mientras haya un modo seleccionado (privacidad primero).
@@ -834,20 +845,6 @@ export function MapaView() {
               mapeadoRef.current = grabacionActiva.mapeado;
               setMapeado(grabacionActiva.mapeado);
               rodadaUnidaIdRef.current = grabacionActiva.rodadaUnidaId;
-              ultimoMovimientoEnRef.current = grabacionActiva.ultimoMovimientoEn;
-              if (grabacionActiva.avisoInactividadDesde !== null) {
-                const avisoDesde = grabacionActiva.avisoInactividadDesde;
-                avisoInactividadRef.current = true;
-                setAvisoInactividad(true);
-                const restanteMs = MIN_CIERRE_AUTOMATICO * 60000 - (Date.now() - avisoDesde);
-                if (restanteMs <= 0) {
-                  finalizarModo();
-                } else {
-                  cierreAutomaticoTimeoutRef.current = setTimeout(() => {
-                    finalizarModo();
-                  }, restanteMs);
-                }
-              }
             }
           }
         }
@@ -864,7 +861,6 @@ export function MapaView() {
     // intervalo se alargó bastante respecto al valor original (15s).
     const intervalo = setInterval(cargarOtros, 45000);
     return () => clearInterval(intervalo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, sesion?.id]);
 
   // Sincronización en vivo de "otros" por WebSocket -- baja la latencia de
@@ -910,35 +906,19 @@ export function MapaView() {
     return () => clearInterval(intervalo);
   }, [modo, token]);
 
-  // Aviso de inactividad: revisa cada 30s si pasó el umbral sin movimiento significativo.
-  useEffect(() => {
-    if (!modo) return;
-
-    const intervalo = setInterval(() => {
-      if (avisoInactividadRef.current) return;
-      const inactivoMs = Date.now() - ultimoMovimientoEnRef.current;
-      if (inactivoMs >= MIN_AVISO_INACTIVIDAD * 60000) {
-        setAvisoInactividad(true);
-        avisoInactividadRef.current = true;
-        const grabacionActiva = obtenerGrabacionActiva();
-        if (grabacionActiva) grabacionActiva.avisoInactividadDesde = Date.now();
-        cierreAutomaticoTimeoutRef.current = setTimeout(() => {
-          finalizarModo();
-        }, MIN_CIERRE_AUTOMATICO * 60000);
-      }
-    }, 30000);
-
-    return () => clearInterval(intervalo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modo]);
-
   function activarModo(nuevoModo: "patinando" | "ruta") {
+    // FASE 4.2B -- bloqueo funcional mínimo (§12, sin UI/diálogos todavía):
+    // mientras la recuperación nativa sigue resolviendo si hay una sesión
+    // ACTIVA_NATIVA, no se inicia una grabación nueva desde acá. El guard
+    // real (nunca segundo watcher) ya está en grabacionGps.ts de todas
+    // formas -- esto es solo para no confundir al usuario con un intento
+    // que quedaría en espera.
+    if (hayRecuperacionEnCurso()) return;
     setMensaje("");
     setLimiteRutasAlcanzado(false);
     necesitaEnvioInicialRef.current = true;
     necesitaCentrarInicialRef.current = true;
     ultimaPosSignificativaRef.current = null;
-    ultimoMovimientoEnRef.current = Date.now();
     setResumen(null);
     setModo(nuevoModo);
     setMostrarPreguntaMapeo(true);
@@ -964,6 +944,7 @@ export function MapaView() {
     // inmediato, sin esperar al próximo render. iniciarGrabacionGps es
     // idempotente, así que cuando el efecto de [modo] corra después con este
     // mismo modo ya asignado, su propio llamado no hace nada de más.
+    reiniciarDescansos();
     iniciarGrabacionGps(nuevoModo, false, () =>
       setErrorGeo("No se pudo obtener tu ubicación (revisa los permisos)."),
     );
@@ -1050,29 +1031,7 @@ export function MapaView() {
     if (grabacionActiva) grabacionActiva.mapeado = false;
   }
 
-  function continuarPatinando() {
-    ultimoMovimientoEnRef.current = Date.now();
-    const grabacionActiva = obtenerGrabacionActiva();
-    if (grabacionActiva) {
-      grabacionActiva.ultimoMovimientoEn = ultimoMovimientoEnRef.current;
-      grabacionActiva.avisoInactividadDesde = null;
-    }
-    if (cierreAutomaticoTimeoutRef.current) {
-      clearTimeout(cierreAutomaticoTimeoutRef.current);
-      cierreAutomaticoTimeoutRef.current = null;
-    }
-    setAvisoInactividad(false);
-    avisoInactividadRef.current = false;
-  }
-
   async function finalizarModo() {
-    if (cierreAutomaticoTimeoutRef.current) {
-      clearTimeout(cierreAutomaticoTimeoutRef.current);
-      cierreAutomaticoTimeoutRef.current = null;
-    }
-    setAvisoInactividad(false);
-    avisoInactividadRef.current = false;
-
     const tokenActual = tokenRef.current;
     const modoActual = modo;
     const eraMapeado = mapeadoRef.current;
@@ -1091,7 +1050,24 @@ export function MapaView() {
     // punto pendiente de confirmar, mismo criterio de siempre: si la sesión
     // termina justo ahí, se descarta sin más porque no hay lectura
     // siguiente que lo confirme).
-    const puntos = detenerGrabacionGps();
+    // GPS-06: pausas del recorrido que termina (se toman antes de la reconciliacion).
+    const descansos = descansosParaGuardar();
+    reiniciarDescansos();
+    //
+    // FASE 4 -- ahora además cierra la sesión nativa de forma determinista
+    // (frontera vía marcador de Handler, sin sleep/polling) y reconcilia
+    // cualquier fix que haya quedado solo en SQLite (ej. Bridge/WebView
+    // destruido momentáneamente durante la grabación, ver Fase 1.1) antes
+    // de construir la ruta oficial -- ver reconciliacionGps.ts.
+    const { puntos, reconciliacionOk, sesionId: sesionNativaId } = await detenerGrabacionGpsConReconciliacion();
+    if (!reconciliacionOk) {
+      // Invariante final no confirmado (ver diseño aprobado, "solo si el
+      // invariante pasa" se construye la ruta oficial) -- no se pierde
+      // nada: SQLite sigue intacta, la sesión no quedó BACKEND_CONFIRMADA,
+      // así que sigue recuperable en una reconciliación futura. Se avisa
+      // en vez de guardar una ruta potencialmente incompleta en silencio.
+      setMensaje("No se pudo confirmar la reconciliación completa de esta ruta. Intentá guardarla de nuevo.");
+    }
     setModo(null);
     setMostrarPreguntaMapeo(false);
     grabandoRef.current = false;
@@ -1112,7 +1088,7 @@ export function MapaView() {
     const duracionSeg = Math.round((Date.now() - inicioGrabacionRef.current) / 1000);
     const distanciaKm = distanciaTotalKm(puntos);
 
-    if (tokenActual && puntos.length >= 2) {
+    if (tokenActual && puntos.length >= 2 && reconciliacionOk) {
       try {
         const resultado = await apiPost<{ id?: number | null; guardado?: boolean; guardadoDetalle?: boolean }>(
           "/mapa/recorridos",
@@ -1123,12 +1099,25 @@ export function MapaView() {
             puntos,
             mapeado: eraMapeado,
             publicacionId: rodadaUnidaIdRef.current ?? undefined,
+            descansos: descansos.length > 0 ? descansos : undefined,
           },
           tokenActual,
         );
         // guardado === false: sesión demasiado corta (toque accidental), el
         // backend no guardó nada — no hay resumen que mostrar.
         if (resultado?.guardado !== false) {
+          // FASE 4 -- único punto que marca BACKEND_CONFIRMADA, exclusivamente
+          // después de un POST exitoso (ver diseño aprobado, punto 9.6). Si
+          // esto falla (raro: solo la llamada nativa de marcado), no afecta
+          // la ruta ya guardada -- SQLite simplemente sigue viendo la sesión
+          // como pendiente, recuperable en una reconciliación futura.
+          if (sesionNativaId) {
+            try {
+              await marcarBackendConfirmada(sesionNativaId);
+            } catch {
+              // silencioso -- la ruta ya se guardó igual, ver comentario arriba
+            }
+          }
           setResumen({ distanciaKm, duracionSeg });
           if (resultado?.guardadoDetalle === false) {
             setMensaje(
@@ -1141,8 +1130,14 @@ export function MapaView() {
           if (resultado?.id) {
             try {
               await apiPost(`/mapa/recorridos/${resultado.id}/comparacion-v2`, resumenGpsV2, tokenActual);
-            } catch {
-              // silencioso -- solo es comparación de diagnóstico, no la ruta real
+            } catch (err) {
+              // No bloquea nada ni se le muestra al usuario (la ruta real ya
+              // quedó guardada), pero un fallo -- ej. 413 por tamaño -- ya no
+              // es silencioso: queda en la consola (visible en logcat/CDP).
+              console.error(
+                "[comparacion-v2] el diagnóstico NO se guardó:",
+                err instanceof ApiError ? `HTTP ${err.status}` : "sin respuesta del servidor",
+              );
             }
           }
         }
@@ -1852,13 +1847,15 @@ export function MapaView() {
                 <p className="text-center text-2xl font-bold text-text-accent">
                   {distanciaActualKm.toFixed(2)} <span className="text-sm font-normal">km recorridos</span>
                 </p>
-                <button
-                  type="button"
-                  onClick={finalizarModo}
-                  className="card rounded-app px-4 py-2 text-sm text-fill-warning"
-                >
-                  {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
-                </button>
+                <ControlDescanso>
+                  <button
+                    type="button"
+                    onClick={finalizarModo}
+                    className="card rounded-app px-4 py-2 text-sm text-fill-warning"
+                  >
+                    {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
+                  </button>
+                </ControlDescanso>
               </>
             )}
 
@@ -2014,34 +2011,6 @@ export function MapaView() {
             >
               Cerrar
             </button>
-          </div>
-        </div>
-      )}
-
-      {avisoInactividad && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
-          <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
-            <h2 className="text-sm font-semibold text-text-accent">¿Has terminado tu patinada?</h2>
-            <p className="text-xs text-text-secondary">
-              No detectamos movimiento en los últimos {MIN_AVISO_INACTIVIDAD} minutos. Si no
-              respondes, finalizaremos automáticamente en {MIN_CIERRE_AUTOMATICO} minutos.
-            </p>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={finalizarModo}
-                className="btn-hero rounded-app px-4 py-2 text-sm"
-              >
-                Finalizar recorrido
-              </button>
-              <button
-                type="button"
-                onClick={continuarPatinando}
-                className="rounded-app border border-border px-4 py-2 text-sm text-text-primary"
-              >
-                Continuar patinando
-              </button>
-            </div>
           </div>
         </div>
       )}

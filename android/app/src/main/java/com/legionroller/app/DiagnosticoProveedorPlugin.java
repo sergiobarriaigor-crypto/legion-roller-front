@@ -50,6 +50,18 @@ public class DiagnosticoProveedorPlugin extends Plugin {
             resultado.put("ultimoHeartbeatTimestamp", heartbeat.getLong("ultimoHeartbeatTimestamp"));
             resultado.put("maxIntervaloHeartbeatSeg", heartbeat.getDouble("maxIntervaloHeartbeatSeg"));
             resultado.put("huecosHeartbeat", heartbeat.getJSONArray("huecosHeartbeat"));
+            // FASE DIAGNÓSTICA ENERGÍA -- snapshot periódico + transiciones
+            // (screen/Doze/Power Save/exención de batería), ver
+            // DiagnosticoHeartbeat.registrarTick().
+            resultado.put("snapshotsEnergia", heartbeat.getJSONArray("snapshotsEnergia"));
+            resultado.put("transicionesEnergia", heartbeat.getJSONArray("transicionesEnergia"));
+            // FASE DIAGNÓSTICA "TRES RELOJES" -- claves NUEVAS y aditivas
+            // (ver DiagnosticoHeartbeat.registrarRelojes()). Las de arriba no
+            // cambian.
+            resultado.put("relojesHeartbeat", heartbeat.getJSONObject("relojesHeartbeat"));
+            resultado.put("cortesHeartbeat", heartbeat.getJSONArray("cortesHeartbeat"));
+            resultado.put("muestrasLentas", heartbeat.getJSONArray("muestrasLentas"));
+            resultado.put("contadoresHeartbeat", heartbeat.getJSONObject("contadoresHeartbeat"));
         } catch (JSONException ex) {
             call.reject("No se pudo leer el diagnostico nativo", ex);
             return;

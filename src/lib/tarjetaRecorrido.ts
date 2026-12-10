@@ -26,6 +26,9 @@ export interface DatosTarjetaRecorrido {
   // Ciudad (sin barrio/calle) para la pantalla de cierre del video --
   // logo grande + este nombre debajo, después de la panorámica final.
   ciudad?: string;
+  // GPS-06: solo en recorridos con pausas. Se dibuja como una línea bajo las
+  // cifras de la tarjeta estática; el video no lo usa.
+  descanso?: { movimientoSeg: number; descansoSeg: number; pausas: number };
 }
 
 const ANCHO = 800;
@@ -104,6 +107,90 @@ const LAYOUT_COMPACTO: LayoutTarjeta = {
   logoY: 16,
   fechaY: 140,
 };
+
+// --- Opciones de la tarjeta de imagen (Compartir recorrido > Imagen) ---
+//
+// Todas opcionales para generarTarjetaRecorrido(): sin `opciones` sale
+// exactamente la tarjeta de siempre. Con `opciones`, el modal puede elegir
+// formato (Story 9:16 / 4:5 / 1:1), plantilla, estilo de mapa, ruta coloreada
+// por velocidad, ocultar inicio y fin, qué estadísticas mostrar e insignias.
+export type FormatoTarjeta = "story" | "vertical" | "cuadrado";
+export type PlantillaTarjeta = "legion" | "mapaCompleto";
+export type EstiloMapaTarjeta = "satelite" | "oscuro" | "calles";
+
+export interface StatsVisiblesTarjeta {
+  distancia: boolean;
+  tiempo: boolean;
+  promedio: boolean;
+  maxima: boolean;
+}
+
+export interface OpcionesTarjetaRecorrido {
+  formato: FormatoTarjeta;
+  plantilla: PlantillaTarjeta;
+  estiloMapa: EstiloMapaTarjeta;
+  rutaPorVelocidad: boolean;
+  ocultarExtremos: boolean;
+  // Casillas propias con el nombre de los lugares de la ruta (mismas del
+  // video, ver DatosTarjetaRecorrido.sectoresRuta). Reemplazan a las
+  // etiquetas de calles del satélite, que ya no se piden (salían borrosas);
+  // en "calles"/"oscuro" los nombres vienen dentro del tile y no se pueden
+  // quitar.
+  etiquetasLugares: boolean;
+  stats: StatsVisiblesTarjeta;
+  insignias: string[];
+}
+
+// Lo que ya se veía antes de existir las opciones (4:5, plantilla Legión,
+// satélite, todas las estadísticas).
+export const OPCIONES_TARJETA_DEFECTO: OpcionesTarjetaRecorrido = {
+  formato: "vertical",
+  plantilla: "legion",
+  estiloMapa: "satelite",
+  rutaPorVelocidad: false,
+  ocultarExtremos: false,
+  etiquetasLugares: false,
+  stats: { distancia: true, tiempo: true, promedio: true, maxima: true },
+  insignias: [],
+};
+
+// Story 9:16 (800x1422): mismo diseño que LAYOUT_DEFECTO pero más alto -- el
+// mapa gana todo el espacio extra. El mapa se genera con este mismo alto
+// (ver generarTarjetaConOpciones), así que el trazo calza exacto.
+const LAYOUT_STORY: LayoutTarjeta = {
+  alto: 1422,
+  padding: PADDING,
+  mapaY: 343,
+  mapaAlto: 747,
+  cajaRecorridoY: 258,
+  cajaRecorridoAlto: 907,
+  cajaStatsY: 1195,
+  cajaStatsAlto: 180,
+  tamLogo: 150,
+  logoY: 40,
+  fechaY: 226,
+};
+
+// Cuadrado 1:1 (800x800): logo más chico y cajas de estadísticas más bajas
+// (150 en vez de 180) para que el mapa siga teniendo lugar.
+const LAYOUT_CUADRADO: LayoutTarjeta = {
+  alto: 800,
+  padding: 26,
+  mapaY: 213,
+  mapaAlto: 316,
+  cajaRecorridoY: 128,
+  cajaRecorridoAlto: 468,
+  cajaStatsY: 612,
+  cajaStatsAlto: 150,
+  tamLogo: 70,
+  logoY: 14,
+  fechaY: 112,
+};
+
+// GPS-06: las cajas de cifras se acortan, como maximo en esto y nunca bajo
+// ALTO_MINIMO_CAJA_STATS, para dejar lugar a la linea de descanso.
+const RECORTE_CAJA_STATS_DESCANSO = 34;
+const ALTO_MINIMO_CAJA_STATS = 140;
 
 const DORADO = "#e7c168";
 const DORADO_BORDE = "#c99a3d";
@@ -223,6 +310,26 @@ const TILE_ETIQUETAS_URL =
 
 function urlTile(plantilla: string, zoom: number, x: number, y: number): string {
   return plantilla.replace("{z}", String(zoom)).replace("{y}", String(y)).replace("{x}", String(x));
+}
+
+// Estilos de mapa de la tarjeta de imagen (ver OpcionesTarjetaRecorrido).
+// "Calles" es Esri World Street Map (mismo proveedor que el satélite, con las
+// etiquetas dentro del tile, así que no lleva la capa de etiquetas aparte).
+// "Oscuro" usa esos MISMOS tiles pero invertidos al componerlos (ver el filtro
+// en generarMapaEnZoom): probado y descartado antes -- CARTO (dark_all/voyager)
+// ahora exige API key y devuelve un tile con marca de agua "API KEY REQUIRED",
+// y Esri Dark Gray Canvas solo llega hasta zoom 16 y en zonas sin cobertura
+// devuelve "Map data not yet available".
+const TILE_CALLES_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+
+// Inversión de luminosidad conservando el tono: convierte el mapa claro de
+// calles en uno oscuro (las avenidas mantienen su color cálido).
+const FILTRO_MAPA_OSCURO = "invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.95)";
+
+function urlBaseEstilo(estilo: EstiloMapaTarjeta): string {
+  if (estilo === "oscuro" || estilo === "calles") return TILE_CALLES_URL;
+  return TILE_SATELITE_URL;
 }
 
 // Timeout explícito: sin esto, un fetch() colgado en una red de celular
@@ -521,6 +628,7 @@ async function generarMapaEnZoom(
   etiquetaDiagnostico?: string | null,
   escalaSalida?: number,
   formato?: "dataUrl",
+  estilo?: EstiloMapaTarjeta,
 ): Promise<MapaGenerado | null>;
 async function generarMapaEnZoom(
   centroPxX: number,
@@ -534,6 +642,7 @@ async function generarMapaEnZoom(
   etiquetaDiagnostico: string | null,
   escalaSalida: number,
   formato: "bitmap",
+  estilo?: EstiloMapaTarjeta,
 ): Promise<MosaicoBitmap | null>;
 async function generarMapaEnZoom(
   centroPxX: number,
@@ -563,6 +672,9 @@ async function generarMapaEnZoom(
   // un ImageBitmap directamente dibujable, sin tocar toDataURL()/Image en
   // absoluto -- ver el branch al final de esta función.
   formato: "dataUrl" | "bitmap" = "dataUrl",
+  // Solo la tarjeta de imagen elige otro estilo (oscuro/calles); el video y
+  // la panorámica siguen con satélite por defecto, sin pasar este argumento.
+  estilo: EstiloMapaTarjeta = "satelite",
 ): Promise<MapaGenerado | MosaicoBitmap | null> {
   // Diagnóstico temporal (investigación de por qué un video a 30fps termina
   // con ~80% de cuadros duplicados): separa descarga/red, drawImage de
@@ -591,8 +703,8 @@ async function generarMapaEnZoom(
     console.log(`[render-diag] inicio generación mosaico ${tEtiqueta} tiles=${tiles.length} tAbsMs=${performance.now().toFixed(0)}`);
     const tRedInicio = performance.now();
     const [imagenesBase, imagenesEtiquetas] = await Promise.all([
-      Promise.all(tiles.map((t) => obtenerTileConCache(cache, TILE_SATELITE_URL, zoom, t.x, t.y))),
-      incluirEtiquetas
+      Promise.all(tiles.map((t) => obtenerTileConCache(cache, urlBaseEstilo(estilo), zoom, t.x, t.y))),
+      incluirEtiquetas && estilo === "satelite"
         ? Promise.all(tiles.map((t) => cargarTileComoImagen(urlTile(TILE_ETIQUETAS_URL, zoom, t.x, t.y))))
         : Promise.resolve(tiles.map(() => null)),
     ]);
@@ -644,6 +756,10 @@ async function generarMapaEnZoom(
     // pesa más -- warn (en vez de log) cuando supera 50ms, para que salte a
     // la vista en medio de un log largo.
     const tDibujoInicio = performance.now();
+    // Estilo "oscuro": el filtro solo se aplica a los tiles (el relleno de
+    // fondo de arriba no se toca). Si el navegador no soporta ctx.filter, el
+    // mapa sale en calles normales en vez de romperse.
+    if (estilo === "oscuro" && "filter" in ctx) ctx.filter = FILTRO_MAPA_OSCURO;
     tiles.forEach((t, i) => {
       const base = imagenesBase[i];
       if (base)
@@ -652,6 +768,7 @@ async function generarMapaEnZoom(
       if (etiquetas)
         ctx.drawImage(etiquetas, t.destX * escalaSalida, t.destY * escalaSalida, TAM_TILE * escalaSalida, TAM_TILE * escalaSalida);
     });
+    if ("filter" in ctx) ctx.filter = "none";
     const tDibujoMs = performance.now() - tDibujoInicio;
     (tDibujoMs > 50 ? console.warn : console.log)(
       `[render-diag] ${tEtiqueta} drawImage de tiles (x${tiles.length}) = ${tDibujoMs.toFixed(1)}ms tAbsMs=${performance.now().toFixed(0)}`,
@@ -710,6 +827,7 @@ async function generarMapaReal(
   // tarjeta estática (generarTarjetaRecorrido) sigue pidiendo las
   // etiquetas como siempre.
   incluirEtiquetas: boolean = true,
+  estilo: EstiloMapaTarjeta = "satelite",
 ): Promise<MapaGenerado | null> {
   const lats = puntos.map((p) => p.lat);
   const lons = puntos.map((p) => p.lon);
@@ -722,7 +840,52 @@ async function generarMapaReal(
   const centroPxX = lonAPixelX((minLon + maxLon) / 2, zoom);
   const centroPxY = latAPixelY((minLat + maxLat) / 2, zoom);
 
-  return generarMapaEnZoom(centroPxX, centroPxY, zoom, anchoDestino, altoDestino, incluirEtiquetas, 48);
+  return generarMapaEnZoom(
+    centroPxX,
+    centroPxY,
+    zoom,
+    anchoDestino,
+    altoDestino,
+    incluirEtiquetas,
+    48,
+    null,
+    null,
+    ESCALA,
+    "dataUrl",
+    estilo,
+  );
+}
+
+// Variante para la plantilla "Mapa completo": el mapa cubre la tarjeta entera
+// (ancho x alto) pero el recorrido tiene que quedar centrado en la zona que
+// NO tapan la banda de arriba (logo/fecha) ni la de abajo (estadísticas) --
+// por eso el zoom se calcula sobre esa zona libre y el centro del lienzo se
+// desplaza (arriba - abajo) / 2 respecto del centro de la ruta. Sale a
+// escala 1: los tiles fuente son de 256px reales, estirarlos 2x acá solo
+// sumaría memoria sin agregar detalle (mismo criterio que los mosaicos de
+// seguimiento del video) y el SVG final ya se rasteriza al doble.
+async function generarMapaTarjetaCompleta(
+  puntos: PuntoGps[],
+  ancho: number,
+  alto: number,
+  arriba: number,
+  abajo: number,
+  estilo: EstiloMapaTarjeta,
+): Promise<MapaGenerado | null> {
+  const lats = puntos.map((p) => p.lat);
+  const lons = puntos.map((p) => p.lon);
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLon = Math.min(...lons);
+  const maxLon = Math.max(...lons);
+
+  const zoom = elegirZoom(minLat, maxLat, minLon, maxLon, ancho, alto - arriba - abajo);
+  const centroPxX = lonAPixelX((minLon + maxLon) / 2, zoom);
+  const centroPxY = latAPixelY((minLat + maxLat) / 2, zoom) - (arriba - abajo) / 2;
+
+  // Sin la capa de etiquetas del satélite: los nombres de lugares los dibuja
+  // la tarjeta con sus propias casillas (construirEtiquetasLugaresSvg).
+  return generarMapaEnZoom(centroPxX, centroPxY, zoom, ancho, alto, false, 64, null, null, 1, "dataUrl", estilo);
 }
 
 // Segundo mapa, EXCLUSIVO del video, con más detalle real que el panorámico
@@ -1358,6 +1521,382 @@ function iconoRayo(cx: number, y: number): string {
   return `<g transform="translate(${cx - 15}, ${y})"><path d="M16.5 1L5 18h7l-1.5 11L23 12h-7l1-11z" fill="${DORADO}"/></g>`;
 }
 
+// --- Soporte de la tarjeta de imagen con opciones ---
+
+interface ExtrasTarjeta {
+  // Puntos ya recortados si el usuario pidió ocultar inicio y fin.
+  puntosVisibles: PuntoGps[];
+  statsVisibles: StatsVisiblesTarjeta;
+  rutaPorVelocidad: boolean;
+  ocultarExtremos: boolean;
+  etiquetasLugares: boolean;
+  insignias: string[];
+  estiloMapa: EstiloMapaTarjeta;
+}
+
+interface ItemStatTarjeta {
+  clave: keyof StatsVisiblesTarjeta;
+  valor: string;
+  etiqueta: string;
+  icono: (cx: number, y: number) => string;
+}
+
+function construirListaStats(
+  datos: DatosTarjetaRecorrido,
+  visibles?: StatsVisiblesTarjeta,
+  distanciaKm: number = datos.distanciaKm,
+  duracionSeg: number = datos.duracionSeg,
+): ItemStatTarjeta[] {
+  const todas: ItemStatTarjeta[] = [
+    { clave: "distancia", valor: `${distanciaKm.toFixed(2)} km`, etiqueta: "DISTANCIA", icono: iconoDistancia },
+    { clave: "tiempo", valor: `${Math.round(duracionSeg / 60)} min`, etiqueta: "TIEMPO TOTAL", icono: iconoTiempo },
+    { clave: "promedio", valor: `${Math.round(datos.velocidadPromedio)} km/h`, etiqueta: "VEL. PROMEDIO", icono: iconoVelocidad },
+    { clave: "maxima", valor: `${Math.round(datos.velocidadMaxima)} km/h`, etiqueta: "VEL. MÁXIMA", icono: iconoRayo },
+  ];
+  if (!visibles) return todas;
+  const filtradas = todas.filter((s) => visibles[s.clave]);
+  // Red de seguridad: sin ninguna estadística la tarjeta quedaría vacía.
+  return filtradas.length > 0 ? filtradas : todas;
+}
+
+function atribucionMapa(estilo: EstiloMapaTarjeta): string {
+  return estilo === "satelite" ? "© Esri" : "© Esri, HERE, Garmin, © OpenStreetMap";
+}
+
+// Privacidad: el inicio y el fin de un recorrido suelen ser la casa de quien
+// lo hizo. Recorta hasta 200 m en cada punta (nunca más del 20% de la
+// distancia total, para no dejar sin ruta a los recorridos cortos). Solo
+// afecta lo que se DIBUJA -- las estadísticas siguen siendo las reales.
+const RECORTE_EXTREMOS_KM = 0.2;
+
+function recortarExtremosRuta(puntos: PuntoGps[]): PuntoGps[] {
+  if (puntos.length < 4) return puntos;
+  const acumulado: number[] = [0];
+  for (let i = 1; i < puntos.length; i++) {
+    acumulado.push(acumulado[i - 1] + distanciaHaversineKm(puntos[i - 1], puntos[i]));
+  }
+  const total = acumulado[acumulado.length - 1];
+  const recorte = Math.min(RECORTE_EXTREMOS_KM, total * 0.2);
+  const desde = acumulado.findIndex((d) => d >= recorte);
+  let hasta = acumulado.length - 1;
+  while (hasta > 0 && acumulado[hasta] > total - recorte) hasta--;
+  if (desde < 0 || hasta - desde < 1) return puntos;
+  return puntos.slice(desde, hasta + 1);
+}
+
+// Ruta coloreada por velocidad: bronce oscuro en los tramos lentos, dorado
+// casi blanco en los rápidos (misma gama de la marca). La velocidad de cada
+// tramo se suaviza con una ventana de 5 tramos y se topa en 60 km/h: el GPS
+// tiene ruido y un solo tramo suelto no debe teñir toda la ruta.
+const TECHO_VEL_TRAZO_KMH = 60;
+const NIVELES_VEL_TRAZO = 8;
+
+function colorTrazoVelocidad(t: number): string {
+  const tt = Math.min(1, Math.max(0, t));
+  return `hsl(${Math.round(38 + tt * 10)}, 88%, ${Math.round(32 + tt * 50)}%)`;
+}
+
+function construirTrazoPorVelocidad(
+  puntos: PuntoGps[],
+  x: (lon: number) => number,
+  y: (lat: number) => number,
+  grosor: number,
+): string {
+  if (puntos.length < 2) return "";
+  const kmhTramo: number[] = [];
+  for (let i = 1; i < puntos.length; i++) {
+    const dtHoras = (puntos[i].timestamp - puntos[i - 1].timestamp) / 3_600_000;
+    const kmh = dtHoras > 0 ? distanciaHaversineKm(puntos[i - 1], puntos[i]) / dtHoras : 0;
+    kmhTramo.push(Math.min(TECHO_VEL_TRAZO_KMH, kmh));
+  }
+  const suave = kmhTramo.map((_, i) => {
+    const desde = Math.max(0, i - 2);
+    const hasta = Math.min(kmhTramo.length - 1, i + 2);
+    let suma = 0;
+    for (let k = desde; k <= hasta; k++) suma += kmhTramo[k];
+    return suma / (hasta - desde + 1);
+  });
+  const referencia = Math.max(1, suave.reduce((m, v) => (v > m ? v : m), 0));
+  const nivel = (v: number) => Math.min(NIVELES_VEL_TRAZO - 1, Math.floor((v / referencia) * NIVELES_VEL_TRAZO));
+  const aTexto = (p: PuntoGps) => `${x(p.lon)},${y(p.lat)}`;
+
+  // Borde oscuro debajo: sin él, el bronce de los tramos lentos se pierde
+  // sobre el satélite.
+  let svg = `<polyline points="${puntos.map(aTexto).join(" ")}" fill="none" stroke="#0d0a06" stroke-opacity="0.7" stroke-width="${grosor + 4}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  let inicioRacha = 0;
+  for (let j = 1; j <= suave.length; j++) {
+    if (j === suave.length || nivel(suave[j]) !== nivel(suave[inicioRacha])) {
+      const pts = puntos.slice(inicioRacha, j + 1).map(aTexto).join(" ");
+      const color = colorTrazoVelocidad((nivel(suave[inicioRacha]) + 0.5) / NIVELES_VEL_TRAZO);
+      svg += `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${grosor}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      inicioRacha = j;
+    }
+  }
+  return svg;
+}
+
+function construirLeyendaVelocidadSvg(x0: number, y0: number): string {
+  let barra = "";
+  for (let i = 0; i < NIVELES_VEL_TRAZO; i++) {
+    barra += `<rect x="${x0 + 68 + i * 12}" y="${y0 + 11}" width="12" height="8" fill="${colorTrazoVelocidad((i + 0.5) / NIVELES_VEL_TRAZO)}"/>`;
+  }
+  return `
+    <rect x="${x0}" y="${y0}" width="236" height="30" rx="15" fill="#0d0a06" fill-opacity="0.75"/>
+    <text x="${x0 + 12}" y="${y0 + 20}" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="${GRIS_TEXTO}">LENTO</text>
+    ${barra}
+    <text x="${x0 + 68 + NIVELES_VEL_TRAZO * 12 + 8}" y="${y0 + 20}" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="${GRIS_TEXTO}">RÁPIDO</text>
+  `;
+}
+
+// Chips de logro (máx. 2) sobre la esquina del mapa.
+function construirInsigniasSvg(insignias: string[], x0: number, y0: number): string {
+  let cursor = x0;
+  let svg = "";
+  for (const texto of insignias.slice(0, 2)) {
+    const ancho = Math.round(texto.length * 10.5 + 34);
+    svg += `<rect x="${cursor}" y="${y0}" width="${ancho}" height="34" rx="17" fill="${DORADO}" stroke="#0d0a06" stroke-width="2"/><text x="${cursor + ancho / 2}" y="${y0 + 23}" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="800" fill="#1a1405">${escapeXml(texto)}</text>`;
+    cursor += ancho + 8;
+  }
+  return svg;
+}
+
+// Proyección con la proporción real de la ruta (Web Mercator, sin tiles) para
+// dibujarla ajustada dentro de un recuadro: la usa el respaldo de "Mapa
+// completo" cuando no cargan los tiles.
+function crearProyeccionAjustada(
+  puntos: PuntoGps[],
+  x0: number,
+  y0: number,
+  ancho: number,
+  alto: number,
+  margen: number,
+): { x: (lon: number) => number; y: (lat: number) => number } {
+  const Z = 20;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of puntos) {
+    const px = lonAPixelX(p.lon, Z);
+    const py = latAPixelY(p.lat, Z);
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  const escala = Math.min((ancho - 2 * margen) / spanX, (alto - 2 * margen) / spanY);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return {
+    x: (lon) => x0 + ancho / 2 + (lonAPixelX(lon, Z) - cx) * escala,
+    y: (lat) => y0 + alto / 2 + (latAPixelY(lat, Z) - cy) * escala,
+  };
+}
+
+// Casillas con el nombre de los lugares de la ruta (inicio/medio/fin, ya
+// deduplicados -- ver DatosTarjetaRecorrido.sectoresRuta): mismo aspecto que
+// las del video (píldora oscura con borde y texto dorados, DEBAJO de su
+// punto) pero con letra un poco mayor porque acá es una imagen fija. Se
+// acotan a los límites del mapa para que nunca queden cortadas. Con "ocultar
+// inicio y fin" se omiten las que caen en los extremos recortados: el barrio
+// de salida delataría el origen igual que el marcador.
+function construirEtiquetasLugaresSvg(
+  datos: DatosTarjetaRecorrido,
+  extras: ExtrasTarjeta,
+  x: (lon: number) => number,
+  y: (lat: number) => number,
+  limites: { x0: number; x1: number; y0: number; y1: number },
+): string {
+  if (!extras.etiquetasLugares || !datos.sectoresRuta) return "";
+  const total = datos.distanciaKm;
+  const recorte = Math.min(RECORTE_EXTREMOS_KM, total * 0.2);
+  const lugares = datos.sectoresRuta.filter(
+    (l) => !extras.ocultarExtremos || (l.distanciaKm >= recorte && l.distanciaKm <= total - recorte),
+  );
+  const ALTO = 32;
+  const MARGEN = 8;
+  return lugares
+    .map((l) => {
+      const nombre = l.nombre.length > 26 ? `${l.nombre.slice(0, 25)}…` : l.nombre;
+      const ancho = Math.round(nombre.length * 10.2 + 30);
+      const px = x(l.lon);
+      const py = y(l.lat);
+      const cx = Math.min(Math.max(px, limites.x0 + ancho / 2 + MARGEN), limites.x1 - ancho / 2 - MARGEN);
+      const cy = Math.min(Math.max(py + 14 + ALTO / 2, limites.y0 + ALTO / 2 + MARGEN), limites.y1 - ALTO / 2 - MARGEN);
+      return `
+        <circle cx="${px}" cy="${py}" r="6" fill="${DORADO}" stroke="#0d0a06" stroke-width="2"/>
+        <rect x="${cx - ancho / 2}" y="${cy - ALTO / 2}" width="${ancho}" height="${ALTO}" rx="${ALTO / 2}" fill="#0d0a06" fill-opacity="0.8" stroke="${DORADO_BORDE}" stroke-width="1.5"/>
+        <text x="${cx}" y="${cy + 6}" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="${DORADO}">${escapeXml(nombre)}</text>
+      `;
+    })
+    .join("");
+}
+
+function leyendaInicioFinSvg(cx: number, cy: number): string {
+  return `
+      <circle cx="${cx - 68}" cy="${cy}" r="8" fill="#5fae4e"/>
+      <text x="${cx - 51}" y="${cy + 6}" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#f2ead8">INICIO</text>
+      <circle cx="${cx + 28}" cy="${cy}" r="8" fill="#d8342f"/>
+      <text x="${cx + 45}" y="${cy + 6}" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#f2ead8">FIN</text>
+  `;
+}
+
+function marcadoresRutaSvg(
+  puntos: PuntoGps[],
+  x: (lon: number) => number,
+  y: (lat: number) => number,
+  ocultarExtremos: boolean,
+): string {
+  if (ocultarExtremos || puntos.length === 0) return "";
+  const inicio = puntos[0];
+  const fin = puntos[puntos.length - 1];
+  return `
+        <circle cx="${x(inicio.lon)}" cy="${y(inicio.lat)}" r="11" fill="#5fae4e" stroke="#0d0a06" stroke-width="3"/>
+        <circle cx="${x(fin.lon)}" cy="${y(fin.lat)}" r="11" fill="#d8342f" stroke="#0d0a06" stroke-width="3"/>
+  `;
+}
+
+// Plantilla "Mapa completo": limpia, sin marco ni cajas ni fecha. El mapa
+// ocupa toda la imagen y los datos van integrados encima: el logo en la
+// esquina superior derecha y las estadísticas en una fila abajo separadas por
+// finas líneas, sobre degradados oscuros suaves para que se lean sobre
+// cualquier mapa. Las medidas salen de zonasMapaCompleto() porque el generador
+// del mapa las necesita para centrar el recorrido en la zona libre.
+function zonasMapaCompleto(alto: number) {
+  // El logo va en la esquina superior derecha (sin contenedor ni velo: solo
+  // un resplandor dorado suave), así que la zona superior "reservada" para
+  // centrar la ruta es baja: ya no hay un encabezado de ancho completo.
+  const tamLogo = alto >= 1300 ? 176 : 160;
+  return { tamLogo, arriba: 130, abajo: 190 };
+}
+
+// GPS-06: linea con las estadisticas de descanso, comun a las dos plantillas.
+function lineaDescansoTarjetaSvg(descanso: NonNullable<DatosTarjetaRecorrido["descanso"]>, y: number): string {
+  const texto = `En movimiento ${Math.round(descanso.movimientoSeg / 60)} min · Descanso ${Math.round(descanso.descansoSeg / 60)} min · ${descanso.pausas} ${descanso.pausas === 1 ? "pausa" : "pausas"}`;
+  return `<text x="${ANCHO / 2}" y="${y}" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" font-weight="600" fill="#f2ead8">${escapeXml(texto)}</text>`;
+}
+
+function construirSvgMapaCompleto(
+  datos: DatosTarjetaRecorrido,
+  // Obligatorio: la tarjeta nunca sale sin el logo (ver generarTarjetaConOpciones).
+  logoDataUrl: string,
+  mapa: MapaGenerado | null,
+  extras: ExtrasTarjeta,
+  alto: number,
+): string {
+  const puntos = extras.puntosVisibles;
+  const z = zonasMapaCompleto(alto);
+  const padding = 34;
+
+  let x: (lon: number) => number;
+  let y: (lat: number) => number;
+  if (mapa) {
+    x = (lon) => lonAPixelX(lon, mapa.zoom) - mapa.centroPxX + ANCHO / 2;
+    y = (lat) => latAPixelY(lat, mapa.zoom) - mapa.centroPxY + alto / 2;
+  } else {
+    ({ x, y } = crearProyeccionAjustada(puntos, 0, z.arriba, ANCHO, alto - z.arriba - z.abajo, 70));
+  }
+
+  const fondoMapa = mapa
+    ? `<image href="${mapa.dataUrl}" x="0" y="0" width="${ANCHO}" height="${alto}" preserveAspectRatio="none"/>`
+    : `<rect width="${ANCHO}" height="${alto}" fill="#1a1108"/>`;
+  // El satélite es muy claro: un velo oscuro leve hace que la ruta resalte.
+  const velo = extras.estiloMapa === "satelite" ? `<rect width="${ANCHO}" height="${alto}" fill="#0d0a06" opacity="0.16"/>` : "";
+
+  // Fila de estadísticas: valor grande + etiqueta, sin cajas ni íconos.
+  const stats = construirListaStats(datos, extras.statsVisibles);
+  const fuenteValor = alto >= 1300 ? 48 : 42;
+  // GPS-06: con pausas, las cifras suben para dejar la linea de descanso abajo.
+  const etiquetaY = alto - (datos.descanso ? 60 : 38);
+  const valorY = etiquetaY - 30;
+  const anchoColumna = (ANCHO - padding * 2) / stats.length;
+  const statsSvg = stats
+    .map((s, i) => {
+      const cx = padding + anchoColumna * (i + 0.5);
+      const separador =
+        i > 0
+          ? `<line x1="${padding + anchoColumna * i}" y1="${valorY - fuenteValor + 6}" x2="${padding + anchoColumna * i}" y2="${etiquetaY + 8}" stroke="${DORADO}" stroke-opacity="0.45" stroke-width="1.5"/>`
+          : "";
+      // Número grande y unidad chica al lado, con el tamaño ajustado al ancho
+      // de la columna para que las cifras nunca se pisen entre sí.
+      const [numero, ...unidadPartes] = s.valor.split(" ");
+      const unidad = unidadPartes.join(" ");
+      const fuente = Math.min(
+        fuenteValor,
+        Math.floor((anchoColumna - 24) / (numero.length * 0.62 + (unidad.length + 1) * 0.28)),
+      );
+      return `
+        ${separador}
+        <text x="${cx}" y="${valorY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fuente}" font-weight="800" fill="#f7f0de">${escapeXml(numero)}<tspan dx="6" font-size="${Math.round(fuente * 0.45)}" font-weight="700" fill="${GRIS_TEXTO}">${escapeXml(unidad)}</tspan></text>
+        <text x="${cx}" y="${etiquetaY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="1.5" fill="${DORADO}">${escapeXml(s.etiqueta)}</text>
+      `;
+    })
+    .join("");
+
+  // Borde oscuro bajo la ruta dorada (la ruta por velocidad ya trae el suyo)
+  // para que se despegue del mapa, sea satélite, oscuro o calles.
+  const puntosTexto = puntos.map((p) => `${x(p.lon)},${y(p.lat)}`).join(" ");
+  const trazo = extras.rutaPorVelocidad
+    ? construirTrazoPorVelocidad(puntos, x, y, 6)
+    : `<polyline points="${puntosTexto}" fill="none" stroke="#0d0a06" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+       <polyline points="${puntosTexto}" fill="none" stroke="${DORADO}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  const yLeyenda = alto - z.abajo + 26;
+
+  return `
+    <svg width="${ANCHO * ESCALA}" height="${alto * ESCALA}" viewBox="0 0 ${ANCHO} ${alto}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <!-- Resplandor dorado que sigue la silueta del logo: un halo ancho y
+             suave más otro corto y más intenso pegado al borde. El emblema es
+             azul marino oscuro y sin esto se fundía con el mapa. -->
+        <filter id="resplandorLogo" x="-45%" y="-45%" width="190%" height="190%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="12" result="difuso"/>
+          <feFlood flood-color="${DORADO}" flood-opacity="0.7"/>
+          <feComposite in2="difuso" operator="in" result="haloAncho"/>
+          <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="fino"/>
+          <feFlood flood-color="${DORADO}" flood-opacity="0.95"/>
+          <feComposite in2="fino" operator="in" result="haloFino"/>
+          <feMerge>
+            <feMergeNode in="haloAncho"/>
+            <feMergeNode in="haloFino"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+        <linearGradient id="veloAbajo" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0d0a06" stop-opacity="0"/>
+          <stop offset="1" stop-color="#0d0a06" stop-opacity="0.85"/>
+        </linearGradient>
+        <filter id="sombraTexto" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="1.5" stdDeviation="3" flood-color="#000000" flood-opacity="0.7"/>
+        </filter>
+      </defs>
+
+      ${fondoMapa}
+      ${velo}
+      ${trazo}
+      ${marcadoresRutaSvg(puntos, x, y, extras.ocultarExtremos)}
+
+      <rect y="${alto - z.abajo - 50}" width="${ANCHO}" height="${z.abajo + 50}" fill="url(#veloAbajo)"/>
+
+      <!-- Logo en la esquina superior derecha, sin contenedor: solo el
+           resplandor dorado (resplandorLogo) que lo despega del mapa. -->
+      <g filter="url(#resplandorLogo)">
+        <image href="${logoDataUrl}" x="${ANCHO - z.tamLogo - 24}" y="20" width="${z.tamLogo}" height="${z.tamLogo}" />
+      </g>
+      ${construirEtiquetasLugaresSvg(datos, extras, x, y, { x0: 0, x1: ANCHO, y0: z.arriba, y1: alto - z.abajo })}
+      ${construirInsigniasSvg(extras.insignias, padding, 28)}
+
+      ${extras.rutaPorVelocidad ? construirLeyendaVelocidadSvg(padding, yLeyenda - 15) : ""}
+      ${extras.ocultarExtremos ? "" : `<g filter="url(#sombraTexto)">${leyendaInicioFinSvg(ANCHO / 2, yLeyenda)}</g>`}
+      ${mapa ? `<text x="${ANCHO - 14}" y="${yLeyenda + 4}" text-anchor="end" font-family="Arial, sans-serif" font-size="10" fill="#f2ead8" opacity="0.75">${atribucionMapa(extras.estiloMapa)}</text>` : ""}
+
+      <g filter="url(#sombraTexto)">${statsSvg}${datos.descanso ? lineaDescansoTarjetaSvg(datos.descanso, alto - 24) : ""}</g>
+    </svg>
+  `;
+}
+
 // Estado de un cuadro de la animación del video: qué parte del trazo dibujar
 // y qué valores de distancia/tiempo mostrar en ese instante. Si no se pasa
 // (o se pasa undefined), construirSvg dibuja la tarjeta completa de siempre
@@ -1384,9 +1923,23 @@ function construirSvg(
   // LAYOUT_DEFECTO para generarVideoRecorrido() (no se le pasa nada, así que
   // sigue exactamente igual); generarTarjetaRecorrido() pasa LAYOUT_COMPACTO.
   layout: LayoutTarjeta = LAYOUT_DEFECTO,
+  // Solo la tarjeta de imagen con opciones (plantilla Legión) lo pasa; el
+  // video no, así que sigue dibujándose exactamente igual que siempre.
+  extras?: ExtrasTarjeta,
 ): string {
-  const { puntos } = datos;
-  const { padding, alto, mapaY, mapaAlto, cajaRecorridoY, cajaRecorridoAlto, cajaStatsY, cajaStatsAlto, tamLogo, logoY, fechaY } = layout;
+  // Con "ocultar inicio y fin" el trazo, los marcadores y los límites del
+  // mapa salen de los puntos ya recortados (ver recortarExtremosRuta).
+  const puntos = extras?.puntosVisibles ?? datos.puntos;
+  const { padding, alto, mapaY, mapaAlto, cajaRecorridoY, cajaRecorridoAlto, cajaStatsY, tamLogo, logoY, fechaY } = layout;
+  // GPS-06: la linea de descanso solo va en la tarjeta estatica (no en video).
+  const descanso = frame ? undefined : datos.descanso;
+  const recorte = descanso
+    ? Math.min(RECORTE_CAJA_STATS_DESCANSO, layout.cajaStatsAlto - ALTO_MINIMO_CAJA_STATS)
+    : 0;
+  const cajaStatsAlto = layout.cajaStatsAlto - recorte;
+  const lineaDescansoSvg = descanso
+    ? lineaDescansoTarjetaSvg(descanso, cajaStatsY + cajaStatsAlto + (recorte >= 30 ? 25 : 21))
+    : "";
 
   const lats = puntos.map((p) => p.lat);
   const lons = puntos.map((p) => p.lon);
@@ -1426,7 +1979,9 @@ function construirSvg(
     : `<rect x="${MAPA_X}" y="${mapaY}" width="${MAPA_ANCHO}" height="${mapaAlto}" fill="#1a1108"/>`;
 
   const atribucionSvg = mapa
-    ? `<text x="${MAPA_X + MAPA_ANCHO - 8}" y="${mapaY + mapaAlto - 8}" text-anchor="end" font-family="Arial, sans-serif" font-size="9" fill="#8a8177" opacity="0.85">© OpenStreetMap, © CARTO</text>`
+    ? `<text x="${MAPA_X + MAPA_ANCHO - 8}" y="${mapaY + mapaAlto - 8}" text-anchor="end" font-family="Arial, sans-serif" font-size="9" fill="#8a8177" opacity="0.85">${
+        extras ? atribucionMapa(extras.estiloMapa) : "© OpenStreetMap, © CARTO"
+      }</text>`
     : "";
 
   // Durante la animación del video, distancia y tiempo van subiendo cuadro a
@@ -1435,12 +1990,7 @@ function construirSvg(
   // muestran ya finales desde el primer cuadro.
   const distanciaMostrar = frame?.distanciaKm ?? datos.distanciaKm;
   const duracionMostrar = frame?.duracionSeg ?? datos.duracionSeg;
-  const stats = [
-    { valor: `${distanciaMostrar.toFixed(2)} km`, etiqueta: "DISTANCIA", icono: iconoDistancia },
-    { valor: `${Math.round(duracionMostrar / 60)} min`, etiqueta: "TIEMPO TOTAL", icono: iconoTiempo },
-    { valor: `${Math.round(datos.velocidadPromedio)} km/h`, etiqueta: "VEL. PROMEDIO", icono: iconoVelocidad },
-    { valor: `${Math.round(datos.velocidadMaxima)} km/h`, etiqueta: "VEL. MÁXIMA", icono: iconoRayo },
-  ];
+  const stats = construirListaStats(datos, extras?.statsVisibles, distanciaMostrar, duracionMostrar);
 
   // Cada estadística en su propia caja con resplandor dorado (al usuario le
   // encantó ese efecto y pidió repetirlo aquí en vez de un solo bloque con
@@ -1512,20 +2062,40 @@ function construirSvg(
       </clipPath>
       <g clip-path="url(#recorteMapa)">
         ${mapaFondoSvg}
-        <polyline points="${trazo}" fill="none" stroke="${DORADO}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="${x(inicio.lon)}" cy="${y(inicio.lat)}" r="10" fill="#5fae4e" stroke="#0d0a06" stroke-width="3"/>
-        ${mostrarFin ? `<circle cx="${x(fin.lon)}" cy="${y(fin.lat)}" r="10" fill="#d8342f" stroke="#0d0a06" stroke-width="3"/>` : ""}
+        ${
+          extras?.rutaPorVelocidad
+            ? construirTrazoPorVelocidad(puntosTrazo, x, y, 5)
+            : `<polyline points="${trazo}" fill="none" stroke="${DORADO}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`
+        }
+        ${
+          extras?.ocultarExtremos
+            ? ""
+            : `<circle cx="${x(inicio.lon)}" cy="${y(inicio.lat)}" r="10" fill="#5fae4e" stroke="#0d0a06" stroke-width="3"/>`
+        }
+        ${
+          mostrarFin && !extras?.ocultarExtremos
+            ? `<circle cx="${x(fin.lon)}" cy="${y(fin.lat)}" r="10" fill="#d8342f" stroke="#0d0a06" stroke-width="3"/>`
+            : ""
+        }
         ${posicionActual ? `<circle cx="${x(posicionActual.lon)}" cy="${y(posicionActual.lat)}" r="9" fill="${DORADO}" stroke="#0d0a06" stroke-width="3" filter="url(#resplandorDorado)"/>` : ""}
         ${atribucionSvg}
+        ${extras ? construirEtiquetasLugaresSvg(datos, extras, x, y, { x0: MAPA_X, x1: MAPA_X + MAPA_ANCHO, y0: mapaY, y1: mapaY + mapaAlto }) : ""}
+        ${extras ? construirInsigniasSvg(extras.insignias, MAPA_X + 14, mapaY + 14) : ""}
+        ${extras?.rutaPorVelocidad ? construirLeyendaVelocidadSvg(MAPA_X + 14, mapaY + mapaAlto - 44) : ""}
       </g>
       <rect x="${MAPA_X}" y="${mapaY}" width="${MAPA_ANCHO}" height="${mapaAlto}" rx="14" fill="none" stroke="${DORADO_BORDE}" stroke-width="1.2" opacity="0.8"/>
 
-      <circle cx="${ANCHO / 2 - 68}" cy="${mapaY + mapaAlto + 36}" r="8" fill="#5fae4e"/>
+      ${
+        extras?.ocultarExtremos
+          ? ""
+          : `<circle cx="${ANCHO / 2 - 68}" cy="${mapaY + mapaAlto + 36}" r="8" fill="#5fae4e"/>
       <text x="${ANCHO / 2 - 51}" y="${mapaY + mapaAlto + 42}" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#f2ead8">INICIO</text>
       <circle cx="${ANCHO / 2 + 28}" cy="${mapaY + mapaAlto + 36}" r="8" fill="#d8342f"/>
-      <text x="${ANCHO / 2 + 45}" y="${mapaY + mapaAlto + 42}" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#f2ead8">FIN</text>
+      <text x="${ANCHO / 2 + 45}" y="${mapaY + mapaAlto + 42}" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#f2ead8">FIN</text>`
+      }
 
       ${statsSvg}
+      ${lineaDescansoSvg}
     </svg>
   `;
 }
@@ -1535,13 +2105,158 @@ function construirSvg(
 // mapa se piden con fetch() (no con <img>), lo que evita el problema clásico
 // de "canvas tainted by cross-origin data" que aparecería si se intentaran
 // dibujar tiles directamente como imágenes cross-origin sin ese paso.
-export async function generarTarjetaRecorrido(datos: DatosTarjetaRecorrido): Promise<Blob> {
+export async function generarTarjetaRecorrido(
+  datos: DatosTarjetaRecorrido,
+  opciones?: OpcionesTarjetaRecorrido,
+): Promise<Blob> {
+  if (opciones) return generarTarjetaConOpciones(datos, opciones);
+
   const [logoDataUrl, fondoDataUrl, mapa] = await Promise.all([
     cargarImagenComoDataUrl("/logo-legion-roller.png"),
     cargarImagenComoDataUrl("/fondo-mis-rutas.jpg"),
     generarMapaReal(datos.puntos, MAPA_ANCHO, MAPA_ALTO),
   ]);
   const svg = construirSvg(datos, logoDataUrl, fondoDataUrl, mapa, undefined, LAYOUT_COMPACTO);
+  return rasterizarSvgATarjeta(svg, LAYOUT_COMPACTO.alto);
+}
+
+// Versión con las opciones del modal de compartir (formato, plantilla, estilo
+// de mapa, privacidad, etc.). Con OPCIONES_TARJETA_DEFECTO sale prácticamente
+// la misma tarjeta de siempre.
+async function generarTarjetaConOpciones(
+  datos: DatosTarjetaRecorrido,
+  opciones: OpcionesTarjetaRecorrido,
+): Promise<Blob> {
+  const puntosVisibles = opciones.ocultarExtremos ? recortarExtremosRuta(datos.puntos) : datos.puntos;
+  const extras: ExtrasTarjeta = {
+    puntosVisibles,
+    statsVisibles: opciones.stats,
+    rutaPorVelocidad: opciones.rutaPorVelocidad,
+    ocultarExtremos: opciones.ocultarExtremos,
+    etiquetasLugares: opciones.etiquetasLugares,
+    insignias: opciones.insignias,
+    estiloMapa: opciones.estiloMapa,
+  };
+  const layout =
+    opciones.formato === "story" ? LAYOUT_STORY : opciones.formato === "cuadrado" ? LAYOUT_CUADRADO : LAYOUT_COMPACTO;
+  const alto = layout.alto;
+
+  // El mapa de la plantilla Legión se genera con el alto real de su recuadro
+  // para que el trazo calce exacto; en 4:5 se mantiene el alto de siempre
+  // (MAPA_ALTO) para no alterar esa tarjeta.
+  // Ya no se pide la capa de etiquetas de calles del satélite (salían
+  // borrosas): los nombres de lugares son las casillas propias de
+  // construirEtiquetasLugaresSvg, activables desde el modal.
+  const generarMapa = (): Promise<MapaGenerado | null> => {
+    if (opciones.plantilla === "mapaCompleto") {
+      const z = zonasMapaCompleto(alto);
+      return generarMapaTarjetaCompleta(puntosVisibles, ANCHO, alto, z.arriba, z.abajo, opciones.estiloMapa);
+    }
+    const altoMapa = opciones.formato === "vertical" ? MAPA_ALTO : layout.mapaAlto;
+    return generarMapaReal(puntosVisibles, MAPA_ANCHO, altoMapa, false, opciones.estiloMapa);
+  };
+
+  const [logoInicial, fondoDataUrl, mapa] = await Promise.all([
+    cargarLogoOptimizado(),
+    cargarImagenComoDataUrl("/fondo-mis-rutas.jpg"),
+    generarMapa(),
+  ]);
+  // El logo es obligatorio: si no cargó (red inestable), se reintenta una vez
+  // y, si vuelve a fallar, se falla la generación en vez de dejar salir una
+  // tarjeta sin marca -- el modal muestra "No se pudo generar la tarjeta".
+  const logoDataUrl = logoInicial ?? (await cargarLogoOptimizado());
+  if (!logoDataUrl) throw new Error("No se pudo cargar el logo");
+
+  const svg =
+    opciones.plantilla === "mapaCompleto"
+      ? construirSvgMapaCompleto(datos, logoDataUrl, mapa, extras, alto)
+      : construirSvg(datos, logoDataUrl, fondoDataUrl, mapa, undefined, layout, extras);
+  return rasterizarSvgATarjeta(svg, alto);
+}
+
+// El logo original es de 1024x1024 (~1.8 MB): incrustarlo tal cual en el SVG
+// hacía que el navegador lo achicara de golpe (1024 -> ~264 px, con
+// aliasing) y que cada regeneración recodificara ~2.4 MB de base64. Se
+// reduce UNA vez a 512 px (más del doble de lo que ocupa en la tarjeta a
+// resolución de exportación, así el rasterizado final conserva nitidez) y se
+// guarda en memoria para las siguientes regeneraciones.
+const TAM_LOGO_OPTIMIZADO_PX = 512;
+let logoOptimizadoCache: string | null = null;
+
+async function cargarLogoOptimizado(): Promise<string | null> {
+  if (logoOptimizadoCache) return logoOptimizadoCache;
+  const original = await cargarImagenComoDataUrl("/logo-legion-roller.png");
+  if (!original) return null;
+  try {
+    const img = await cargarImagenDesdeSrc(original);
+    const reducido = reducirEnPasos(img, img.naturalWidth, img.naturalHeight, TAM_LOGO_OPTIMIZADO_PX, TAM_LOGO_OPTIMIZADO_PX);
+    logoOptimizadoCache = reducido.toDataURL("image/png");
+    return logoOptimizadoCache;
+  } catch {
+    // Si algo falla al reducir, el logo original sirve igual (solo pesa más).
+    return original;
+  }
+}
+
+// Reduce una imagen a (ancho x alto) de mitad en mitad: achicar de golpe por
+// un factor grande (p. ej. 6x) con el filtro bilineal del navegador salta
+// píxeles y deja bordes dentados ("pixelado"); reducir por pasos de 2x
+// promedia todos los píxeles de origen y se ve limpio.
+function reducirEnPasos(
+  origen: CanvasImageSource,
+  anchoOrigen: number,
+  altoOrigen: number,
+  ancho: number,
+  alto: number,
+): HTMLCanvasElement {
+  let fuente: CanvasImageSource = origen;
+  let w = anchoOrigen;
+  let h = altoOrigen;
+  while (w / 2 > ancho && h / 2 > alto) {
+    w = Math.round(w / 2);
+    h = Math.round(h / 2);
+    const paso = document.createElement("canvas");
+    paso.width = w;
+    paso.height = h;
+    const c = paso.getContext("2d");
+    if (!c) break;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(fuente, 0, 0, w, h);
+    fuente = paso;
+  }
+  const salida = document.createElement("canvas");
+  salida.width = ancho;
+  salida.height = alto;
+  const ctx = salida.getContext("2d");
+  if (ctx) {
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(fuente, 0, 0, ancho, alto);
+  }
+  return salida;
+}
+
+// Miniatura para la vista previa del modal: la tarjeta exportada mide 1600 px
+// de ancho y se muestra en ~250-350 px, así que el navegador la achicaba de
+// golpe (ver reducirEnPasos) y el logo y los textos se veían pixelados. La
+// miniatura se reduce bien una vez; el archivo que se comparte sigue siendo
+// el original a resolución completa. Devuelve null si no hace falta o falla.
+export async function crearMiniaturaTarjeta(blob: Blob, anchoMax = 900): Promise<Blob | null> {
+  try {
+    const bmp = await createImageBitmap(blob);
+    if (bmp.width <= anchoMax) {
+      bmp.close();
+      return null;
+    }
+    const alto = Math.round((bmp.height * anchoMax) / bmp.width);
+    const lienzo = reducirEnPasos(bmp, bmp.width, bmp.height, anchoMax, alto);
+    bmp.close();
+    return await new Promise<Blob | null>((resolve) => lienzo.toBlob((b) => resolve(b), "image/png"));
+  } catch {
+    return null;
+  }
+}
+
+function rasterizarSvgATarjeta(svg: string, alto: number): Promise<Blob> {
   const svgDataUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
   return new Promise((resolve, reject) => {
@@ -1549,7 +2264,7 @@ export async function generarTarjetaRecorrido(datos: DatosTarjetaRecorrido): Pro
     img.onload = () => {
       const canvas = document.createElement("canvas");
       canvas.width = ANCHO * ESCALA;
-      canvas.height = LAYOUT_COMPACTO.alto * ESCALA;
+      canvas.height = alto * ESCALA;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         reject(new Error("No se pudo generar la imagen"));
