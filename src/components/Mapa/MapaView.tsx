@@ -49,6 +49,7 @@ import { obtenerResumenGpsV2ConDiagnosticoNativo } from "@/lib/gpsV2";
 import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPanel";
 import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
 import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
+import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
 import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
@@ -1848,13 +1849,9 @@ export function MapaView() {
                   {distanciaActualKm.toFixed(2)} <span className="text-sm font-normal">km recorridos</span>
                 </p>
                 <ControlDescanso>
-                  <button
-                    type="button"
-                    onClick={finalizarModo}
-                    className="card rounded-app px-4 py-2 text-sm text-fill-warning"
-                  >
+                  <BotonRecorrido variante="finalizar" onClick={finalizarModo}>
                     {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
-                  </button>
+                  </BotonRecorrido>
                 </ControlDescanso>
               </>
             )}

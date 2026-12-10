@@ -90,6 +90,57 @@ body {
   font-weight: 600;
 }
 
+/* Botones del recorrido (Finalizar / Descanso / Continuar). */
+.btn-recorrido {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  font-size: 0.875rem;
+  transition: transform 0.08s;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn-recorrido-finalizar {
+  border: 1px solid rgba(201, 154, 61, 0.4);
+  color: var(--text-primary);
+}
+.btn-recorrido-descanso {
+  border: 1.5px solid var(--border-accent);
+  color: var(--text-accent);
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(201, 154, 61, 0.5), inset 0 0 12px rgba(201, 154, 61, 0.14);
+}
+.btn-recorrido-continuar {
+  border: 1.5px solid var(--text-accent);
+  background: var(--fill-primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: 0 0 14px rgba(201, 154, 61, 0.55);
+}
+/* Presionado: dorado, mientras se mantiene el dedo y un instante después. */
+.btn-recorrido:active,
+.btn-recorrido-pulsado {
+  border-color: var(--text-accent);
+  background: var(--fill-primary);
+  color: var(--on-primary);
+  box-shadow: 0 0 24px rgba(231, 193, 104, 0.9), inset 0 3px 8px rgba(90, 60, 10, 0.55);
+  transform: scale(0.95);
+}
+.btn-recorrido-pulsado {
+  animation: btn-recorrido-pulso 0.45s ease-out;
+}
+@keyframes btn-recorrido-pulso {
+  0%,
+  60% {
+    background: var(--fill-primary);
+    color: var(--on-primary);
+  }
+}
+
 /* Burbuja propia del chat: mismo dorado de .btn-hero pero más apagado — el
    gradiente completo se siente demasiado intenso en una superficie grande
    de texto (ocupada todo el rato en pantalla) comparado con un botón chico. */

@@ -3,6 +3,8 @@
 // GPS-06 -- botón «Descanso» del panel «Compartir mi ubicación». Va en la
 // misma fila que el botón de terminar, que llega como children.
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { IconCoffee, IconPlayerPlay } from "@tabler/icons-react";
+import { BotonRecorrido } from "./BotonRecorrido";
 import {
   iniciarDescanso,
   obtenerEstadoDescanso,
@@ -49,15 +51,19 @@ export function ControlDescanso({ children }: { children: ReactNode }) {
           {new Date(reanudadoEn).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}
         </p>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => (desde === null ? iniciarDescanso() : terminarDescanso())}
-          className="card rounded-app px-4 py-2 text-sm text-text-accent"
-        >
-          {desde === null ? "Descanso" : "Continuar patinando"}
-        </button>
+      <div className="grid grid-cols-[1fr_1.15fr] gap-2.5">
         {children}
+        <BotonRecorrido
+          variante={desde === null ? "descanso" : "continuar"}
+          onClick={() => (desde === null ? iniciarDescanso() : terminarDescanso())}
+        >
+          {desde === null ? (
+            <IconCoffee size={20} aria-hidden="true" />
+          ) : (
+            <IconPlayerPlay size={20} aria-hidden="true" />
+          )}
+          {desde === null ? "Descanso" : "Continuar"}
+        </BotonRecorrido>
       </div>
     </>
   );
