@@ -1801,32 +1801,24 @@ export function MapaView() {
                   </p>
                 )}
                 <div className="flex justify-center gap-2">
-                  <button
-                    type="button"
+                  <BotonRecorrido
+                    variante="patinar"
                     onClick={() => activarModo("patinando")}
-                    className="w-[45%] transition-transform active:scale-95"
+                    className="w-[48%]"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/boton-patinando.png"
-                      alt="Estoy patinando ahora"
-                      className="h-auto w-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
-                    />
-                  </button>
+                    <span className="btn-logo btn-logo-patin" aria-hidden="true" />
+                    Patinando
+                  </BotonRecorrido>
                   {rodadaActiva && rodadaActivableAhora && (
-                    <button
-                      type="button"
+                    <BotonRecorrido
+                      variante="patinar"
                       onClick={unirseARodadaActiva}
                       disabled={verificandoCercaniaRodada}
-                      className="w-[45%] transition-transform active:scale-95 disabled:opacity-60"
+                      className="w-[48%] disabled:opacity-60"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/boton-estoy-en-ruta.png"
-                        alt="Estoy en ruta"
-                        className="h-auto w-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
-                      />
-                    </button>
+                      <span className="btn-logo btn-logo-ruta" aria-hidden="true" />
+                      Estoy en ruta
+                    </BotonRecorrido>
                   )}
                 </div>
                 {verificandoCercaniaRodada && (

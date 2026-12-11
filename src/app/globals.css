@@ -121,6 +121,31 @@ body {
   font-weight: 600;
   box-shadow: 0 0 14px rgba(201, 154, 61, 0.55);
 }
+.btn-recorrido-patinar {
+  gap: 6px;
+  min-height: 52px;
+  padding: 6px;
+  white-space: nowrap;
+  border: 1.5px solid var(--border-accent);
+  color: var(--text-accent);
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(201, 154, 61, 0.5), inset 0 0 12px rgba(201, 154, 61, 0.14);
+}
+/* Logos propios como máscara: toman el color del texto del botón. */
+.btn-logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  background-color: currentColor;
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}
+.btn-logo-patin {
+  --logo: url("/logo-boton-patinando.png");
+}
+.btn-logo-ruta {
+  --logo: url("/logo-boton-ruta.png");
+}
 /* Presionado: dorado, mientras se mantiene el dedo y un instante después. */
 .btn-recorrido:active,
 .btn-recorrido-pulsado {
