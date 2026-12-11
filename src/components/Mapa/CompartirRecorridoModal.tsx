@@ -28,6 +28,7 @@ import {
   DURACION_VIDEO_ESTIMADA_SEG,
   OPCIONES_TARJETA_DEFECTO,
   crearMiniaturaTarjeta,
+  tiemposTarjeta,
   type DatosTarjetaRecorrido,
   type CacheMapaTarjeta,
   type EstiloMapaTarjeta,
@@ -311,6 +312,8 @@ export function CompartirRecorridoModal({
   const [soloImagen, setSoloImagen] = useState(false);
   // Mapas ya armados, mientras la ventana siga abierta.
   const [cacheMapa] = useState<CacheMapaTarjeta>(() => new Map());
+  // TEMPORAL: cuánto tardó la última actualización (diagnóstico en el teléfono).
+  const [demora, setDemora] = useState("");
   const verSoloImagen = tab === "imagen" && soloImagen;
 
   const insigniasDisponibles = useMemo(
@@ -431,14 +434,21 @@ export function CompartirRecorridoModal({
     const timeoutId = setTimeout(() => {
       const idGeneracion = ++generacionIdRef.current;
       setActualizandoTarjeta(true);
+      const inicio = performance.now();
       generarTarjetaRecorrido(mostrarDescanso ? datos : { ...datos, descanso: undefined }, opcionesTarjeta, cacheMapa)
         .then(async (nuevoBlob) => {
           if (generacionIdRef.current !== idGeneracion) return; // ya hay una más nueva en curso
           // Miniatura bien reducida para la vista previa (la imagen de 1600 px
           // achicada de golpe por el navegador se veía pixelada); el visor a
           // pantalla completa y lo que se comparte usan la original.
+          const inicioVista = performance.now();
           const miniatura = await crearMiniaturaTarjeta(nuevoBlob);
           if (generacionIdRef.current !== idGeneracion) return;
+          const seg = (ms: number) => (ms / 1000).toFixed(1);
+          const { bajar, dibujar, guardar } = tiemposTarjeta;
+          setDemora(
+            `${seg(performance.now() - inicio)} s · bajar ${seg(bajar)} · dibujar ${seg(dibujar)} · guardar ${seg(guardar)} · vista ${seg(performance.now() - inicioVista)}`,
+          );
           if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
           if (miniUrlRef.current) URL.revokeObjectURL(miniUrlRef.current);
           const url = URL.createObjectURL(nuevoBlob);
@@ -1010,6 +1020,11 @@ export function CompartirRecorridoModal({
                   />
                 )}
               </button>
+              {demora && (
+                <span className="pointer-events-none absolute left-1 top-1 rounded-full bg-black/80 px-2 py-0.5 text-[10px] text-white">
+                  {demora}
+                </span>
+              )}
               {!soloImagen && (
                 <div className="absolute right-1.5 top-1.5 flex flex-col gap-1.5">
                   {PANELES.map(({ valor, etiqueta, Icono }) => (

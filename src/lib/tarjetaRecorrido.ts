@@ -2283,6 +2283,31 @@ export async function generarTarjetaRecorrido(
   return rasterizarSvgATarjeta(svg, LAYOUT_COMPACTO.alto);
 }
 
+// El fondo se pide una sola vez: el sitio obliga a revalidarlo (max-age=0), y
+// con datos móviles eso costaba un viaje por internet en cada cambio.
+let fondoTarjetaCache: string | null = null;
+
+async function cargarFondoTarjeta(): Promise<string | null> {
+  fondoTarjetaCache ??= await cargarImagenComoDataUrl("/fondo-mis-rutas.jpg");
+  return fondoTarjetaCache;
+}
+
+// La foto elegida, ya recortada al formato: achicarla de nuevo en cada cambio
+// era lento en el teléfono. Se guarda solo la última.
+let fotoPreparada: { origen: string; medida: string; lista: string } | null = null;
+
+async function prepararFotoFondoUnaVez(origen: string, ancho: number, alto: number): Promise<string> {
+  const medida = `${ancho}x${alto}`;
+  if (fotoPreparada?.origen === origen && fotoPreparada.medida === medida) return fotoPreparada.lista;
+  const lista = await prepararFotoFondo(origen, ancho, alto);
+  fotoPreparada = { origen, medida, lista };
+  return lista;
+}
+
+// TEMPORAL (diagnóstico de la demora en el teléfono): milisegundos por etapa
+// de la última tarjeta generada. Quitar junto con el contador del modal.
+export const tiemposTarjeta = { bajar: 0, dibujar: 0, guardar: 0 };
+
 // Versión con las opciones del modal de compartir (formato, plantilla, estilo
 // de mapa, privacidad, etc.). Con OPCIONES_TARJETA_DEFECTO sale prácticamente
 // la misma tarjeta de siempre.
@@ -2309,7 +2334,7 @@ async function generarTarjetaConOpciones(
   if (opciones.fotoFondo) {
     const [logo, foto] = await Promise.all([
       cargarLogoOptimizado(),
-      prepararFotoFondo(opciones.fotoFondo, ANCHO * ESCALA, alto * ESCALA),
+      prepararFotoFondoUnaVez(opciones.fotoFondo, ANCHO * ESCALA, alto * ESCALA),
     ]);
     const logoFoto = logo ?? (await cargarLogoOptimizado());
     if (!logoFoto) throw new Error("No se pudo cargar el logo");
@@ -2348,11 +2373,13 @@ async function generarTarjetaConOpciones(
     return nuevo;
   };
 
+  const inicioBajar = performance.now();
   const [logoInicial, fondoDataUrl, mapa] = await Promise.all([
     cargarLogoOptimizado(),
-    cargarImagenComoDataUrl("/fondo-mis-rutas.jpg"),
+    cargarFondoTarjeta(),
     generarMapa(),
   ]);
+  tiemposTarjeta.bajar = performance.now() - inicioBajar;
   // El logo es obligatorio: si no cargó (red inestable), se reintenta una vez
   // y, si vuelve a fallar, se falla la generación en vez de dejar salir una
   // tarjeta sin marca -- el modal muestra "No se pudo generar la tarjeta".
@@ -2428,6 +2455,17 @@ function reducirEnPasos(
   return salida;
 }
 
+// Pasa un lienzo a Blob sin usar canvas.toBlob(): el navegador deja esa
+// codificación para cuando está desocupado y, con el mapa animándose detrás,
+// tardaba de 1 a varios segundos. toDataURL() la hace al momento.
+function lienzoABlob(lienzo: HTMLCanvasElement, tipo: string, calidad = 0.9): Blob {
+  const url = lienzo.toDataURL(tipo, calidad);
+  const binario = atob(url.slice(url.indexOf(",") + 1));
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+  return new Blob([bytes], { type: url.slice(5, url.indexOf(";")) });
+}
+
 // Miniatura para la vista previa del modal: la tarjeta exportada mide 1600 px
 // de ancho y se muestra en ~250-350 px, así que el navegador la achicaba de
 // golpe (ver reducirEnPasos) y el logo y los textos se veían pixelados. La
@@ -2443,7 +2481,7 @@ export async function crearMiniaturaTarjeta(blob: Blob, anchoMax = 900): Promise
     const alto = Math.round((bmp.height * anchoMax) / bmp.width);
     const lienzo = reducirEnPasos(bmp, bmp.width, bmp.height, anchoMax, alto);
     bmp.close();
-    return await new Promise<Blob | null>((resolve) => lienzo.toBlob((b) => resolve(b), "image/jpeg", 0.9));
+    return lienzoABlob(lienzo, "image/jpeg");
   } catch {
     return null;
   }
@@ -2452,6 +2490,7 @@ export async function crearMiniaturaTarjeta(blob: Blob, anchoMax = 900): Promise
 function rasterizarSvgATarjeta(svg: string, alto: number, tipo = "image/png"): Promise<Blob> {
   const svgDataUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
+  const inicioDibujar = performance.now();
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -2474,10 +2513,15 @@ function rasterizarSvgATarjeta(svg: string, alto: number, tipo = "image/png"): P
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
       ctx.drawImage(img, 0, 0);
-      canvas.toBlob((blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("No se pudo generar la imagen"));
-      }, tipo, 0.9);
+      tiemposTarjeta.dibujar = performance.now() - inicioDibujar;
+      const inicioGuardar = performance.now();
+      try {
+        const blob = lienzoABlob(canvas, tipo);
+        tiemposTarjeta.guardar = performance.now() - inicioGuardar;
+        resolve(blob);
+      } catch {
+        reject(new Error("No se pudo generar la imagen"));
+      }
     };
     img.onerror = () => reject(new Error("No se pudo generar la imagen"));
     img.src = svgDataUrl;
