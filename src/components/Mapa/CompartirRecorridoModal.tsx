@@ -313,9 +313,12 @@ export function CompartirRecorridoModal({
   const [panel, setPanel] = useState<Panel | null>(null);
   // Mapas ya armados, mientras la ventana siga abierta.
   const [cacheMapa] = useState<CacheMapaTarjeta>(() => new Map());
-  // Música de la pestaña «Imagen»: con canción elegida, Compartir y Publicar
-  // convierten la imagen en un video corto (ver videoImagenMusica.ts).
-  const [musicaImagen, setMusicaImagen] = useState<{ cancion: CancionHistoria; inicioSeg: number } | null>(null);
+  // Música de la pestaña «Imagen»: con el interruptor encendido, Compartir y
+  // Publicar convierten la imagen en un video corto (ver videoImagenMusica.ts).
+  const [musicaActiva, setMusicaActiva] = useState(false);
+  // La canción se recuerda aunque se apague el interruptor.
+  const [cancionImagen, setCancionImagen] = useState<{ cancion: CancionHistoria; inicioSeg: number } | null>(null);
+  const musicaImagen = musicaActiva ? cancionImagen : null;
   const [duracionImagen, setDuracionImagen] = useState(15);
   const [eligiendoMusicaImagen, setEligiendoMusicaImagen] = useState(false);
   const [segundosVideoImagen, setSegundosVideoImagen] = useState<number | null>(null);
@@ -1650,34 +1653,35 @@ export function CompartirRecorridoModal({
                 )}
                 {panel === "musica" && (
                   <>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEligiendoMusicaImagen(true)}
-                        className="flex min-w-0 flex-1 items-center gap-2 rounded-app border border-border-accent px-3 py-2 text-left text-xs text-text-accent"
-                      >
-                        <IconMusic size={16} className="shrink-0" />
-                        <span className="truncate">{musicaImagen ? musicaImagen.cancion.nombre : "Elegir canción"}</span>
-                      </button>
-                      {musicaImagen && (
+                    <FilaInterruptor
+                      titulo="Música"
+                      activo={musicaActiva}
+                      onCambio={(activa) => {
+                        setMusicaActiva(activa);
+                        if (activa && !cancionImagen) setEligiendoMusicaImagen(true);
+                      }}
+                    />
+                    {musicaImagen && (
+                      <>
                         <button
                           type="button"
-                          aria-label="Quitar canción"
-                          onClick={() => setMusicaImagen(null)}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-app border border-border text-text-secondary"
+                          onClick={() => setEligiendoMusicaImagen(true)}
+                          className="flex min-w-0 items-center gap-2 rounded-app border border-border-accent px-3 py-2 text-left text-xs text-text-accent"
                         >
-                          <IconTrash size={16} />
+                          <IconMusic size={16} className="shrink-0" />
+                          <span className="truncate">{musicaImagen.cancion.nombre}</span>
+                          <span className="ml-auto shrink-0 text-text-secondary">Cambiar</span>
                         </button>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-center gap-1.5">
-                      <span className="text-[11px] text-text-secondary">Duración</span>
-                      {DURACIONES_VIDEO_IMAGEN.map((s) => (
-                        <Chip key={s} activo={duracionImagen === s} onClick={() => setDuracionImagen(s)}>
-                          {s} s
-                        </Chip>
-                      ))}
-                    </div>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <span className="text-[11px] text-text-secondary">Duración</span>
+                          {DURACIONES_VIDEO_IMAGEN.map((s) => (
+                            <Chip key={s} activo={duracionImagen === s} onClick={() => setDuracionImagen(s)}>
+                              {s} s
+                            </Chip>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
                 {panel === "texto" && camposTexto}
@@ -1703,10 +1707,14 @@ export function CompartirRecorridoModal({
           <SelectorMusicaHistoria
             duracionHistoriaSeg={duracionImagen}
             onSeleccionar={(cancion, inicioSeg) => {
-              setMusicaImagen({ cancion, inicioSeg });
+              setCancionImagen({ cancion, inicioSeg });
               setEligiendoMusicaImagen(false);
             }}
-            onCerrar={() => setEligiendoMusicaImagen(false)}
+            onCerrar={() => {
+              setEligiendoMusicaImagen(false);
+              // Sin canción elegida el interruptor vuelve a quedar apagado.
+              if (!cancionImagen) setMusicaActiva(false);
+            }}
           />
         </div>
       )}
