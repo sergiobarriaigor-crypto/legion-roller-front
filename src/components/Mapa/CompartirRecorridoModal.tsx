@@ -315,6 +315,31 @@ export function CompartirRecorridoModal({
   // TEMPORAL: cuánto tardó la última actualización (diagnóstico en el teléfono).
   const [demora, setDemora] = useState("");
   const verSoloImagen = tab === "imagen" && soloImagen;
+  // Arrastre de la barrita del panel de opciones (mismo gesto que la ventana).
+  const [arrastrePanel, setArrastrePanel] = useState(0);
+  const inicioArrastrePanelRef = useRef<number | null>(null);
+
+  function iniciarCierrePanel(e: React.PointerEvent<HTMLButtonElement>) {
+    inicioArrastrePanelRef.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function moverCierrePanel(e: React.PointerEvent<HTMLButtonElement>) {
+    if (inicioArrastrePanelRef.current === null) return;
+    setArrastrePanel(Math.max(0, e.clientY - inicioArrastrePanelRef.current));
+  }
+
+  function soltarCierrePanel(e: React.PointerEvent<HTMLButtonElement>) {
+    if (inicioArrastrePanelRef.current === null) return;
+    const recorrido = e.clientY - inicioArrastrePanelRef.current;
+    cancelarCierrePanel();
+    if (recorrido > 40) setPanel(null);
+  }
+
+  function cancelarCierrePanel() {
+    inicioArrastrePanelRef.current = null;
+    setArrastrePanel(0);
+  }
 
   const insigniasDisponibles = useMemo(
     () =>
@@ -930,7 +955,7 @@ export function CompartirRecorridoModal({
       onClick={onClose}
     >
       <div
-        className="card flex w-full max-w-md flex-col gap-3 px-5 pb-4"
+        className="card relative flex w-full max-w-md flex-col gap-3 overflow-hidden px-5 pb-4"
         style={{
           height: "100dvh",
           borderRadius: 0,
@@ -1005,7 +1030,7 @@ export function CompartirRecorridoModal({
               <button
                 type="button"
                 aria-label={soloImagen ? "Mostrar las opciones" : "Ver solo la imagen"}
-                onClick={() => setSoloImagen((v) => !v)}
+                onClick={() => (panel && !soloImagen ? setPanel(null) : setSoloImagen((v) => !v))}
                 className="absolute inset-0 rounded-app bg-surface-2"
               >
                 {!previewUrl && <span className="text-xs text-text-secondary">Generando tarjeta...</span>}
@@ -1015,8 +1040,8 @@ export function CompartirRecorridoModal({
                     src={soloImagen ? (previewCompletaUrl ?? previewUrl) : previewUrl}
                     alt="Vista previa del recorrido"
                     className={`absolute left-2 top-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] object-contain ${
-                      actualizandoTarjeta ? "opacity-60" : ""
-                    }`}
+                      soloImagen ? "" : "object-top"
+                    } ${actualizandoTarjeta ? "opacity-60" : ""}`}
                   />
                 )}
               </button>
@@ -1067,96 +1092,6 @@ export function CompartirRecorridoModal({
               />
             </div>
 
-            {!soloImagen && panel && (
-              <div className="flex shrink-0 flex-col gap-2 rounded-app bg-surface-2 p-3">
-                {panel === "estilo" && (
-                  <>
-                    <div className="flex flex-wrap justify-center gap-1.5">
-                      {PLANTILLAS_TARJETA.map((p) => (
-                        <Chip
-                          key={p.valor}
-                          activo={!usarFoto && plantilla === p.valor}
-                          onClick={() => {
-                            setUsarFoto(false);
-                            elegirPlantilla(p.valor);
-                          }}
-                        >
-                          {p.etiqueta}
-                        </Chip>
-                      ))}
-                      <Chip activo={usarFoto} onClick={tocarFoto}>
-                        {usarFoto ? "Foto · cambiar" : "Foto"}
-                      </Chip>
-                    </div>
-                    {!usarFoto && (
-                      <>
-                        <span className="text-center text-[11px] text-text-secondary">Mapa</span>
-                        <div className="flex flex-wrap justify-center gap-1.5">
-                          {ESTILOS_MAPA.map((m) => (
-                            <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
-                              {m.etiqueta}
-                            </Chip>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
-                {panel === "datos" && (
-                  <>
-                    {ESTADISTICAS_TARJETA.map((s) => (
-                      <FilaInterruptor
-                        key={s.clave}
-                        titulo={s.etiqueta}
-                        activo={statsVisibles[s.clave]}
-                        onCambio={() => alternarEstadistica(s.clave)}
-                      />
-                    ))}
-                    {datos.descanso && (
-                      <FilaInterruptor titulo="Descanso" activo={mostrarDescanso} onCambio={setMostrarDescanso} />
-                    )}
-                  </>
-                )}
-                {panel === "extras" && (
-                  <>
-                    <FilaInterruptor
-                      titulo="Etiqueta de velocidad máxima"
-                      activo={etiquetaVelMax}
-                      onCambio={setEtiquetaVelMax}
-                    />
-                    {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
-                      <FilaInterruptor
-                        titulo="Etiquetas de lugares"
-                        detalle={
-                          usarFoto || estiloMapa === "satelite" ? undefined : "En Calles y Oscuro el mapa ya trae los nombres"
-                        }
-                        activo={etiquetasLugares}
-                        onCambio={setEtiquetasLugares}
-                      />
-                    )}
-                    {insigniasDisponibles.length > 0 && (
-                      <FilaInterruptor
-                        titulo="Insignias de logro"
-                        activo={mostrarInsignias}
-                        onCambio={setMostrarInsignias}
-                      />
-                    )}
-                    <FilaInterruptor titulo="Ruta por velocidad" activo={rutaPorVelocidad} onCambio={setRutaPorVelocidad} />
-                    <FilaInterruptor titulo="Ocultar inicio y fin" activo={ocultarExtremos} onCambio={setOcultarExtremos} />
-                  </>
-                )}
-                {panel === "formato" && (
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {FORMATOS_TARJETA.map((f) => (
-                      <Chip key={f.valor} activo={formato === f.valor} onClick={() => setFormato(f.valor)}>
-                        {f.etiqueta}
-                      </Chip>
-                    ))}
-                  </div>
-                )}
-                {panel === "texto" && camposTexto}
-              </div>
-            )}
           </>
         )}
 
@@ -1551,6 +1486,119 @@ export function CompartirRecorridoModal({
             </button>
           )}
         </div>
+        )}
+        {/* Panel que sube desde abajo, encima de la imagen y los botones: así
+            la imagen no cambia de tamaño. Se cierra deslizando la barrita. */}
+        {tab === "imagen" && !soloImagen && panel && (
+          <div
+            className={`absolute inset-x-0 bottom-0 z-10 flex max-h-[55%] flex-col rounded-t-2xl border-t border-border-accent bg-surface-2 starting:translate-y-full ${
+              arrastrePanel ? "" : "transition-[translate,transform] duration-200"
+            }`}
+            style={{ transform: arrastrePanel ? `translateY(${arrastrePanel}px)` : undefined }}
+          >
+            <button
+              type="button"
+              aria-label="Cerrar panel"
+              onClick={(e) => {
+                if (e.detail === 0) setPanel(null);
+              }}
+              onPointerDown={iniciarCierrePanel}
+              onPointerMove={moverCierrePanel}
+              onPointerUp={soltarCierrePanel}
+              onPointerCancel={cancelarCierrePanel}
+              className="flex h-8 shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+            >
+              <span className="h-1.5 w-12 rounded-full bg-text-muted" />
+            </button>
+            <div className="flex min-h-0 flex-col gap-2 overflow-y-auto px-5 pb-5">
+                {panel === "estilo" && (
+                  <>
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {PLANTILLAS_TARJETA.map((p) => (
+                        <Chip
+                          key={p.valor}
+                          activo={!usarFoto && plantilla === p.valor}
+                          onClick={() => {
+                            setUsarFoto(false);
+                            elegirPlantilla(p.valor);
+                          }}
+                        >
+                          {p.etiqueta}
+                        </Chip>
+                      ))}
+                      <Chip activo={usarFoto} onClick={tocarFoto}>
+                        {usarFoto ? "Foto · cambiar" : "Foto"}
+                      </Chip>
+                    </div>
+                    {!usarFoto && (
+                      <>
+                        <span className="text-center text-[11px] text-text-secondary">Mapa</span>
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {ESTILOS_MAPA.map((m) => (
+                            <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
+                              {m.etiqueta}
+                            </Chip>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+                {panel === "datos" && (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                    {ESTADISTICAS_TARJETA.map((s) => (
+                      <FilaInterruptor
+                        key={s.clave}
+                        titulo={s.etiqueta}
+                        activo={statsVisibles[s.clave]}
+                        onCambio={() => alternarEstadistica(s.clave)}
+                      />
+                    ))}
+                    {datos.descanso && (
+                      <FilaInterruptor titulo="Descanso" activo={mostrarDescanso} onCambio={setMostrarDescanso} />
+                    )}
+                  </div>
+                )}
+                {panel === "extras" && (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                    <FilaInterruptor
+                      titulo="Etiqueta vel. máx."
+                      activo={etiquetaVelMax}
+                      onCambio={setEtiquetaVelMax}
+                    />
+                    {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
+                      <FilaInterruptor
+                        titulo="Lugares"
+                        detalle={
+                          usarFoto || estiloMapa === "satelite" ? undefined : "El mapa ya trae nombres"
+                        }
+                        activo={etiquetasLugares}
+                        onCambio={setEtiquetasLugares}
+                      />
+                    )}
+                    {insigniasDisponibles.length > 0 && (
+                      <FilaInterruptor
+                        titulo="Insignias"
+                        activo={mostrarInsignias}
+                        onCambio={setMostrarInsignias}
+                      />
+                    )}
+                    <FilaInterruptor titulo="Ruta por velocidad" activo={rutaPorVelocidad} onCambio={setRutaPorVelocidad} />
+                    <FilaInterruptor titulo="Ocultar inicio y fin" activo={ocultarExtremos} onCambio={setOcultarExtremos} />
+                  </div>
+                )}
+                {panel === "formato" && (
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {FORMATOS_TARJETA.map((f) => (
+                      <Chip key={f.valor} activo={formato === f.valor} onClick={() => setFormato(f.valor)}>
+                        {f.etiqueta}
+                      </Chip>
+                    ))}
+                  </div>
+                )}
+                {panel === "texto" && camposTexto}
+            </div>
+          </div>
         )}
       </div>
       {/* Pantalla completa propia (mismo motivo que EditorEncuadreFoto): si
