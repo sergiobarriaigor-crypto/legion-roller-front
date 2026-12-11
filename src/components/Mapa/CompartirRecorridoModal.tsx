@@ -276,6 +276,13 @@ export function CompartirRecorridoModal({
   const [etiquetasLugares, setEtiquetasLugares] = useState(true);
   const [statsVisibles, setStatsVisibles] = useState<StatsVisiblesTarjeta>(OPCIONES_TARJETA_DEFECTO.stats);
   const [mostrarInsignias, setMostrarInsignias] = useState(true);
+  // La línea de descanso de la imagen (solo existe en recorridos con pausas).
+  const [mostrarDescanso, setMostrarDescanso] = useState(true);
+  // Foto propia como fondo de la imagen. Se queda en el teléfono: solo se usa
+  // para dibujar la tarjeta.
+  const [fotoFondo, setFotoFondo] = useState<string | null>(null);
+  const [usarFoto, setUsarFoto] = useState(false);
+  const inputFotoFondoRef = useRef<HTMLInputElement>(null);
   const [actualizandoTarjeta, setActualizandoTarjeta] = useState(false);
   // Visor a pantalla completa de la vista previa (tocar la imagen). Es solo
   // una capa encima: todo el estado de las opciones sigue en este componente.
@@ -302,8 +309,11 @@ export function CompartirRecorridoModal({
       etiquetasLugares,
       stats: statsVisibles,
       insignias: mostrarInsignias ? insigniasDisponibles : [],
+      fotoFondo: usarFoto ? fotoFondo : null,
     }),
     [
+      usarFoto,
+      fotoFondo,
       formato,
       plantilla,
       estiloMapa,
@@ -321,6 +331,24 @@ export function CompartirRecorridoModal({
   function elegirPlantilla(nueva: PlantillaTarjeta) {
     setPlantilla(nueva);
     setEtiquetasLugares(nueva === "legion");
+  }
+
+  // Tocar «Foto»: la primera vez (o estando ya activa) abre la galería; si ya
+  // había una elegida y se estaba viendo el mapa, solo vuelve a la foto.
+  function tocarFoto() {
+    if (fotoFondo && !usarFoto) setUsarFoto(true);
+    else inputFotoFondoRef.current?.click();
+  }
+
+  function manejarSeleccionFotoFondo(e: React.ChangeEvent<HTMLInputElement>) {
+    const archivo = e.target.files?.[0];
+    e.target.value = "";
+    if (!archivo) return;
+    leerBlobComoDataUrl(archivo).then((dataUrl) => {
+      if (!dataUrl) return;
+      setFotoFondo(dataUrl);
+      setUsarFoto(true);
+    });
   }
 
   // Al menos una estadística tiene que quedar visible (una tarjeta sin
@@ -348,7 +376,7 @@ export function CompartirRecorridoModal({
     const timeoutId = setTimeout(() => {
       const idGeneracion = ++generacionIdRef.current;
       setActualizandoTarjeta(true);
-      generarTarjetaRecorrido(datos, opcionesTarjeta)
+      generarTarjetaRecorrido(mostrarDescanso ? datos : { ...datos, descanso: undefined }, opcionesTarjeta)
         .then(async (nuevoBlob) => {
           if (generacionIdRef.current !== idGeneracion) return; // ya hay una más nueva en curso
           // Miniatura bien reducida para la vista previa (la imagen de 1600 px
@@ -382,7 +410,7 @@ export function CompartirRecorridoModal({
 
     return () => clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opcionesTarjeta]);
+  }, [opcionesTarjeta, mostrarDescanso]);
 
   useEffect(() => {
     return () => {
@@ -682,7 +710,7 @@ export function CompartirRecorridoModal({
     setEstado("publicando");
     setError("");
     try {
-      const nombreArchivo = esVideo ? "recorrido.webm" : "recorrido.png";
+      const nombreArchivo = esVideo ? "recorrido.webm" : archivo.type === "image/jpeg" ? "recorrido.jpg" : "recorrido.png";
       const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
       await apiPost(
         "/posts",
@@ -757,8 +785,9 @@ export function CompartirRecorridoModal({
     } else {
       const esVideo = tab === "video";
       blobActivo = esVideo ? videoBlob : blob;
-      nombreArchivo = esVideo ? "recorrido-legion-roller.webm" : "recorrido-legion-roller.png";
-      tipoArchivo = esVideo ? "video/webm" : "image/png";
+      const esJpg = blob?.type === "image/jpeg";
+      nombreArchivo = esVideo ? "recorrido-legion-roller.webm" : `recorrido-legion-roller.${esJpg ? "jpg" : "png"}`;
+      tipoArchivo = esVideo ? "video/webm" : esJpg ? "image/jpeg" : "image/png";
     }
     if (!blobActivo) return;
 
@@ -914,23 +943,42 @@ export function CompartirRecorridoModal({
               <span className="text-[11px] text-text-secondary">Estilo de tarjeta</span>
               <div className="flex flex-wrap gap-1.5">
                 {PLANTILLAS_TARJETA.map((p) => (
-                  <Chip key={p.valor} activo={plantilla === p.valor} onClick={() => elegirPlantilla(p.valor)}>
+                  <Chip
+                    key={p.valor}
+                    activo={!usarFoto && plantilla === p.valor}
+                    onClick={() => {
+                      setUsarFoto(false);
+                      elegirPlantilla(p.valor);
+                    }}
+                  >
                     {p.etiqueta}
                   </Chip>
                 ))}
+                <Chip activo={usarFoto} onClick={tocarFoto}>
+                  {usarFoto ? "Foto · cambiar" : "Foto"}
+                </Chip>
+                <input
+                  ref={inputFotoFondoRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={manejarSeleccionFotoFondo}
+                />
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <span className="text-[11px] text-text-secondary">Mapa</span>
-              <div className="flex flex-wrap gap-1.5">
-                {ESTILOS_MAPA.map((m) => (
-                  <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
-                    {m.etiqueta}
-                  </Chip>
-                ))}
+            {!usarFoto && (
+              <div className="flex shrink-0 flex-col gap-1.5">
+                <span className="text-[11px] text-text-secondary">Mapa</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ESTILOS_MAPA.map((m) => (
+                    <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
+                      {m.etiqueta}
+                    </Chip>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex shrink-0 flex-col gap-1.5">
               <span className="text-[11px] text-text-secondary">Estadísticas visibles</span>
@@ -940,6 +988,11 @@ export function CompartirRecorridoModal({
                     {s.etiqueta}
                   </Chip>
                 ))}
+                {datos.descanso && (
+                  <Chip activo={mostrarDescanso} onClick={() => setMostrarDescanso((v) => !v)}>
+                    Descanso
+                  </Chip>
+                )}
               </div>
             </div>
 
@@ -956,7 +1009,7 @@ export function CompartirRecorridoModal({
                 activo={ocultarExtremos}
                 onCambio={setOcultarExtremos}
               />
-              {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
+              {!usarFoto && datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
                 <FilaInterruptor
                   titulo="Etiquetas de lugares"
                   detalle={

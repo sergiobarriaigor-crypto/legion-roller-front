@@ -140,6 +140,9 @@ export interface OpcionesTarjetaRecorrido {
   etiquetasLugares: boolean;
   stats: StatsVisiblesTarjeta;
   insignias: string[];
+  // Foto propia como fondo (data URL). Si viene, reemplaza al mapa y a la
+  // plantilla elegida.
+  fotoFondo?: string | null;
 }
 
 // Lo que ya se veía antes de existir las opciones (4:5, plantilla Legión,
@@ -1775,7 +1778,7 @@ function zonasMapaCompleto(alto: number) {
 
 // GPS-06: linea con las estadisticas de descanso, comun a las dos plantillas.
 function lineaDescansoTarjetaSvg(descanso: NonNullable<DatosTarjetaRecorrido["descanso"]>, y: number): string {
-  const texto = `En movimiento ${formatearDuracionSeg(descanso.movimientoSeg)} · Descanso ${formatearDuracionSeg(descanso.descansoSeg)} ·${descanso.pausas} ${descanso.pausas === 1 ? "pausa" : "pausas"}`;
+  const texto = `En movimiento ${formatearDuracionSeg(descanso.movimientoSeg)} · Descanso ${formatearDuracionSeg(descanso.descansoSeg)} · ${descanso.pausas} ${descanso.pausas === 1 ? "pausa" : "pausas"}`;
   return `<text x="${ANCHO / 2}" y="${y}" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" font-weight="600" fill="#f2ead8">${escapeXml(texto)}</text>`;
 }
 
@@ -1906,6 +1909,114 @@ function construirSvgMapaCompleto(
       <g filter="url(#sombraTexto)">${statsSvg}${datos.descanso ? lineaDescansoTarjetaSvg(datos.descanso, alto - 24) : ""}</g>
     </svg>
   `;
+}
+
+// Fondo "Foto": la foto de la persona a pantalla completa (estilo Strava) con
+// la ruta, las cifras y el descanso encima. Sin mapa ni tiles.
+function construirSvgFoto(
+  datos: DatosTarjetaRecorrido,
+  logoDataUrl: string,
+  fotoDataUrl: string,
+  extras: ExtrasTarjeta,
+  alto: number,
+): string {
+  const puntos = extras.puntosVisibles;
+  const padding = 34;
+  const tamLogo = alto >= 1300 ? 176 : alto <= 800 ? 120 : 150;
+
+  // La distancia va grande y centrada; las demás cifras, en una fila debajo.
+  const stats = construirListaStats(datos, extras.statsVisibles);
+  const destacada = stats.find((s) => s.clave === "distancia");
+  const resto = stats.filter((s) => s !== destacada);
+  const yEtiqueta = alto - (datos.descanso ? 70 : 38);
+  const yValor = yEtiqueta - 28;
+  const yDistancia = resto.length > 0 ? yValor - 68 : yEtiqueta;
+  const techoDatos = destacada ? yDistancia - 90 : yValor - 50;
+
+  const rutaY0 = tamLogo + 30;
+  const { x, y } = crearProyeccionAjustada(puntos, 0, rutaY0, ANCHO, techoDatos - rutaY0 - 20, 46);
+  const puntosTexto = puntos.map((p) => `${x(p.lon)},${y(p.lat)}`).join(" ");
+  const trazo = extras.rutaPorVelocidad
+    ? construirTrazoPorVelocidad(puntos, x, y, 8)
+    : `<polyline points="${puntosTexto}" fill="none" stroke="#0d0a06" stroke-opacity="0.6" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+       <polyline points="${puntosTexto}" fill="none" stroke="${DORADO}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  const anchoColumna = (ANCHO - padding * 2) / Math.max(1, resto.length);
+  const filaSvg = resto
+    .map((s, i) => {
+      const cx = padding + anchoColumna * (i + 0.5);
+      const fuente = Math.min(42, Math.floor((anchoColumna - 24) / (s.valor.length * 0.55)));
+      return `
+        <text x="${cx}" y="${yValor}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fuente}" font-weight="800" fill="${DORADO}">${escapeXml(s.valor)}</text>
+        <text x="${cx}" y="${yEtiqueta}" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="1.5" fill="#f2ead8">${escapeXml(s.etiqueta)}</text>
+      `;
+    })
+    .join("");
+
+  return `
+    <svg width="${ANCHO * ESCALA}" height="${alto * ESCALA}" viewBox="0 0 ${ANCHO} ${alto}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="veloAbajo" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0d0a06" stop-opacity="0"/>
+          <stop offset="0.45" stop-color="#0d0a06" stop-opacity="0.6"/>
+          <stop offset="1" stop-color="#0d0a06" stop-opacity="0.9"/>
+        </linearGradient>
+        <filter id="sombraTexto" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="1.5" stdDeviation="3" flood-color="#000000" flood-opacity="0.75"/>
+        </filter>
+      </defs>
+
+      <image href="${fotoDataUrl}" x="0" y="0" width="${ANCHO}" height="${alto}" preserveAspectRatio="none"/>
+      <rect width="${ANCHO}" height="${alto}" fill="#0d0a06" opacity="0.16"/>
+      <rect y="${techoDatos - 110}" width="${ANCHO}" height="${alto - techoDatos + 110}" fill="url(#veloAbajo)"/>
+
+      <g filter="url(#sombraTexto)">${trazo}</g>
+      ${marcadoresRutaSvg(puntos, x, y, extras.ocultarExtremos)}
+
+      <g filter="url(#sombraTexto)">
+        <image href="${logoDataUrl}" x="${ANCHO - tamLogo - 24}" y="20" width="${tamLogo}" height="${tamLogo}" />
+      </g>
+      ${construirInsigniasSvg(extras.insignias, padding, 28)}
+      ${extras.rutaPorVelocidad ? construirLeyendaVelocidadSvg(padding, techoDatos - 30) : ""}
+
+      <g filter="url(#sombraTexto)">
+        ${
+          destacada
+            ? `<text x="${ANCHO / 2}" y="${yDistancia}" text-anchor="middle" font-family="Arial, sans-serif" font-size="96" font-weight="800" fill="#ffffff">${escapeXml(destacada.valor)}</text>`
+            : ""
+        }
+        ${filaSvg}
+        ${datos.descanso ? lineaDescansoTarjetaSvg(datos.descanso, alto - 28) : ""}
+      </g>
+    </svg>
+  `;
+}
+
+// La foto del teléfono se recorta al centro con la proporción de la tarjeta y
+// se reduce antes de incrustarla en el SVG (una foto original pesa demasiado).
+async function prepararFotoFondo(dataUrl: string, ancho: number, alto: number): Promise<string> {
+  const img = await cargarImagenDesdeSrc(dataUrl);
+  const escala = Math.max(ancho / img.naturalWidth, alto / img.naturalHeight);
+  const anchoRecorte = ancho / escala;
+  const altoRecorte = alto / escala;
+  const lienzo = document.createElement("canvas");
+  lienzo.width = ancho;
+  lienzo.height = alto;
+  const ctx = lienzo.getContext("2d");
+  if (!ctx) throw new Error("No se pudo preparar la foto");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    img,
+    (img.naturalWidth - anchoRecorte) / 2,
+    (img.naturalHeight - altoRecorte) / 2,
+    anchoRecorte,
+    altoRecorte,
+    0,
+    0,
+    ancho,
+    alto,
+  );
+  return lienzo.toDataURL("image/jpeg", 0.92);
 }
 
 // Estado de un cuadro de la animación del video: qué parte del trazo dibujar
@@ -2152,6 +2263,17 @@ async function generarTarjetaConOpciones(
     opciones.formato === "story" ? LAYOUT_STORY : opciones.formato === "cuadrado" ? LAYOUT_CUADRADO : LAYOUT_COMPACTO;
   const alto = layout.alto;
 
+  if (opciones.fotoFondo) {
+    const [logo, foto] = await Promise.all([
+      cargarLogoOptimizado(),
+      prepararFotoFondo(opciones.fotoFondo, ANCHO * ESCALA, alto * ESCALA),
+    ]);
+    const logoFoto = logo ?? (await cargarLogoOptimizado());
+    if (!logoFoto) throw new Error("No se pudo cargar el logo");
+    // JPG: una foto en PNG pesa varios megas al compartirla.
+    return rasterizarSvgATarjeta(construirSvgFoto(datos, logoFoto, foto, extras, alto), alto, "image/jpeg");
+  }
+
   // El mapa de la plantilla Legión se genera con el alto real de su recuadro
   // para que el trazo calce exacto; en 4:5 se mantiene el alto de siempre
   // (MAPA_ALTO) para no alterar esa tarjeta.
@@ -2267,7 +2389,7 @@ export async function crearMiniaturaTarjeta(blob: Blob, anchoMax = 900): Promise
   }
 }
 
-function rasterizarSvgATarjeta(svg: string, alto: number): Promise<Blob> {
+function rasterizarSvgATarjeta(svg: string, alto: number, tipo = "image/png"): Promise<Blob> {
   const svgDataUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
   return new Promise((resolve, reject) => {
@@ -2289,7 +2411,7 @@ function rasterizarSvgATarjeta(svg: string, alto: number): Promise<Blob> {
       canvas.toBlob((blob) => {
         if (blob) resolve(blob);
         else reject(new Error("No se pudo generar la imagen"));
-      }, "image/png");
+      }, tipo, 0.9);
     };
     img.onerror = () => reject(new Error("No se pudo generar la imagen"));
     img.src = svgDataUrl;
