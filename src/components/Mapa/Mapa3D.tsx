@@ -8,7 +8,13 @@ import { createRoot, type Root } from "react-dom/client";
 // que maplibre-gl nunca se evalúa en el servidor ni se descarga hasta que
 // alguien elige "3D" en el selector de capas. maplibre-gl no tiene export
 // default (solo nombrados), a diferencia de leaflet.
-import { Map as MaplibreMap, Marker as MaplibreMarker, Popup as MaplibrePopup, type GeoJSONSource } from "maplibre-gl";
+import {
+  AttributionControl,
+  Map as MaplibreMap,
+  Marker as MaplibreMarker,
+  Popup as MaplibrePopup,
+  type GeoJSONSource,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { PuntoGps } from "@/lib/geo";
 import type { EmergenciaActiva } from "@/lib/emergencias";
@@ -164,8 +170,19 @@ export const Mapa3D = forwardRef<Mapa3DHandle, Mapa3DProps>(function Mapa3D(
         center: [centroInicial.lon, centroInicial.lat],
         zoom: centroInicial.zoom,
         pitch: 60,
-        attributionControl: { compact: true },
+        attributionControl: false,
       });
+      // Créditos (obligatorios) reducidos a un botón ⓘ arriba a la derecha:
+      // abajo los tapa la columna de botones y de inicio vienen desplegados.
+      mapa.addControl(new AttributionControl({ compact: true }), "top-right");
+      const cerrarCreditos = () => {
+        const creditos = mapa.getContainer().querySelector(".maplibregl-ctrl-attrib");
+        creditos?.removeAttribute("open");
+        creditos?.classList.remove("maplibregl-compact-show");
+      };
+      cerrarCreditos();
+      mapa.once("load", cerrarCreditos);
+      mapa.once("idle", cerrarCreditos);
     } catch (err) {
       console.error("No se pudo iniciar el mapa 3D:", err);
       avisarFalla();

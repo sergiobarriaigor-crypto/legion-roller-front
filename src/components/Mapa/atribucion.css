@@ -1,0 +1,41 @@
+/* Créditos del mapa: cerrados son solo un círculo con una "i". */
+.leaflet-container .leaflet-control-attribution.atrib-compacta {
+  position: relative;
+  box-sizing: border-box;
+  max-width: min(150px, calc(100vw - 14rem));
+  margin: 8px 8px 0 0;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: rgba(15, 24, 36, 0.85);
+  color: #f2ead8;
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: right;
+  cursor: pointer;
+}
+.leaflet-container .leaflet-control-attribution.atrib-compacta a {
+  color: #e6b85c;
+}
+.leaflet-container .leaflet-control-attribution.atrib-compacta:not(.atrib-abierta) {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 0;
+  color: transparent;
+  border: 1px solid rgba(230, 184, 92, 0.6);
+}
+.leaflet-container .leaflet-control-attribution.atrib-compacta:not(.atrib-abierta) a {
+  display: none;
+}
+.leaflet-container .leaflet-control-attribution.atrib-compacta:not(.atrib-abierta)::before {
+  content: "i";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: italic 700 14px/1 Georgia, serif;
+  color: #e6b85c;
+}

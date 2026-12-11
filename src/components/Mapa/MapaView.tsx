@@ -57,6 +57,7 @@ import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
+import AtribucionCompacta from "@/components/Mapa/AtribucionCompacta";
 import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
 import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
 import type { FiltroReportes } from "@/lib/reportes";
@@ -1560,6 +1561,7 @@ export function MapaView() {
           zoomControl={false}
           style={{ height: "100%", width: "100%" }}
         >
+          <AtribucionCompacta />
           {capaMapa === "roller" ? (
             <CapaRoller vista={vistaRoller} ocultas={ocultasRoller} onFallo={alFallarRoller} />
           ) : (

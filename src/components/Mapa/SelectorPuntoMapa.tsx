@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from "react-leaflet";
+import AtribucionCompacta from "@/components/Mapa/AtribucionCompacta";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useNoAutofill } from "@/lib/useNoAutofill";
@@ -134,6 +135,7 @@ export function SelectorPuntoMapa({
 
       <div className="overflow-hidden rounded-app border border-border" style={{ height: 220 }}>
         <MapContainer center={centro} zoom={13} style={{ height: "100%", width: "100%" }}>
+          <AtribucionCompacta />
           <TileLayer
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             attribution="&copy; OpenStreetMap"
