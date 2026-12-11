@@ -19,7 +19,7 @@ import {
 
 const PRINCIPAL = "mt-3 w-full rounded-xl bg-text-accent py-3 text-sm font-extrabold text-black disabled:opacity-50";
 const SECUNDARIO = "w-full py-2.5 text-xs text-text-secondary";
-const OPCION = "rounded-xl border border-border-accent text-xs text-text-primary";
+const OPCION = "rounded-xl border border-border-accent text-xs text-text-primary transition active:scale-95 active:bg-surface-2";
 
 const conColor = (c: string) => ({ "--c": c }) as CSSProperties;
 
@@ -126,11 +126,12 @@ export function NuevoReporte({
             type="button"
             aria-pressed={valor.tipo === t}
             onClick={() => onCambiar({ ...valor, tipo: t })}
-            className={`rep-categoria flex min-h-12 items-center gap-2 px-2.5 py-2 text-left leading-tight ${OPCION} ${t === "excelente" ? "col-span-2 justify-center" : ""} ${valor.tipo === t ? "!border-text-accent bg-surface-2 font-bold" : ""}`}
+            className={`rep-categoria flex min-h-12 items-center gap-2 px-2.5 py-2 text-left leading-tight ${OPCION} ${t === "excelente" ? "col-span-2 justify-center" : ""} ${valor.tipo === t ? "!border-text-accent !bg-text-accent/25 font-bold shadow-[0_0_0_2px_var(--text-accent)]" : ""}`}
             style={conColor(t === "excelente" ? COLOR_BUENO : "#e7c168")}
           >
             <span className="contents" dangerouslySetInnerHTML={{ __html: svgDe(t) }} />
             <span>{CATEGORIAS[t].nombre}</span>
+            {valor.tipo === t && <span aria-hidden="true" className="ml-auto font-extrabold text-text-accent">✓</span>}
           </button>
         ))}
       </div>
@@ -144,9 +145,10 @@ export function NuevoReporte({
                 type="button"
                 aria-pressed={valor.gravedad === g}
                 onClick={() => onCambiar({ ...valor, gravedad: g })}
-                className={`min-h-11 flex-1 px-1 py-2 ${OPCION} ${valor.gravedad === g ? "!border-text-accent bg-surface-2 font-bold" : ""}`}
+                className={`min-h-11 flex-1 px-1 py-2 ${OPCION} ${valor.gravedad === g ? "!border-text-accent !bg-text-accent/25 font-bold shadow-[0_0_0_2px_var(--text-accent)]" : ""}`}
               >
                 <i className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: GRAVEDADES[g].color }} />
+                {valor.gravedad === g && <span aria-hidden="true">✓ </span>}
                 {GRAVEDADES[g].nombre}
               </button>
             ))}

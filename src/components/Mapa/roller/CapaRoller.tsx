@@ -52,7 +52,6 @@ export function CapaRoller({
     // Sin capa de teselas Leaflet no sabe hasta dónde acercar.
     map.setMaxZoom(18);
     map.getContainer().classList.add("mapa-roller");
-    const escala = L.control.scale({ position: "topright", imperial: false }).addTo(map);
 
     async function montar() {
       try {
@@ -101,7 +100,6 @@ export function CapaRoller({
     return () => {
       cancelado = true;
       map.off("click", mostrarFicha);
-      escala.remove();
       map.getContainer().classList.remove("mapa-roller");
       visorRef.current?.ocultar();
       visorRef.current = null;
