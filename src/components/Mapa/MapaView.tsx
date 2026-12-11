@@ -1842,9 +1842,10 @@ export function MapaView() {
             ) : (
               <>
                 {!mapeado && (
-                  <p className="text-xs text-fill-success">
-                    Patinando sin mapear el trazado. Tu distancia y tiempo se están registrando igual.
-                  </p>
+                  <span className="flex items-center gap-1 self-center rounded-full border border-border px-2.5 py-0.5 text-xs text-text-secondary">
+                    <IconRouteOff size={14} aria-hidden="true" />
+                    Sin mapa
+                  </span>
                 )}
                 {!posicion && (
                   <p className="text-xs text-text-secondary">Obteniendo tu ubicación por GPS...</p>
