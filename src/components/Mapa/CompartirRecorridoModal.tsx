@@ -15,6 +15,12 @@ import {
   IconVolumeOff,
   IconCirclePlus,
   IconArrowsMaximize,
+  IconPalette,
+  IconChartBar,
+  IconTag,
+  IconCrop,
+  IconPencil,
+  IconCamera,
 } from "@tabler/icons-react";
 import { apiGet, apiUpload, apiPost, ApiError } from "@/lib/api";
 import {
@@ -85,6 +91,17 @@ const ESTADISTICAS_TARJETA: { clave: keyof StatsVisiblesTarjeta; etiqueta: strin
   { clave: "maxima", etiqueta: "Vel. máxima" },
 ];
 
+// Pestaña «Imagen»: cada botón redondo sobre la imagen abre un panel.
+type Panel = "estilo" | "datos" | "extras" | "formato" | "texto";
+const PANELES: { valor: Panel; etiqueta: string; Icono: typeof IconPalette }[] = [
+  { valor: "estilo", etiqueta: "Estilo", Icono: IconPalette },
+  { valor: "datos", etiqueta: "Datos", Icono: IconChartBar },
+  { valor: "extras", etiqueta: "Extras", Icono: IconTag },
+  { valor: "formato", etiqueta: "Formato", Icono: IconCrop },
+  { valor: "texto", etiqueta: "Título y comentario", Icono: IconPencil },
+];
+const CLASE_BOTON_FLOTANTE = "flex h-10 w-10 items-center justify-center rounded-full border border-border-accent";
+
 function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
@@ -117,7 +134,7 @@ function FilaInterruptor({
       role="switch"
       aria-checked={activo}
       onClick={() => onCambio(!activo)}
-      className="flex items-center justify-between gap-3 rounded-app bg-surface-2 px-3 py-2.5 text-left"
+      className="flex items-center justify-between gap-3 py-1 text-left"
     >
       <span className="flex flex-col">
         <span className="text-xs text-text-primary">{titulo}</span>
@@ -285,9 +302,14 @@ export function CompartirRecorridoModal({
   const [usarFoto, setUsarFoto] = useState(false);
   const inputFotoFondoRef = useRef<HTMLInputElement>(null);
   const [actualizandoTarjeta, setActualizandoTarjeta] = useState(false);
-  // Visor a pantalla completa de la vista previa (tocar la imagen). Es solo
-  // una capa encima: todo el estado de las opciones sigue en este componente.
+  // Visor a pantalla completa con zoom (botón de ampliar). Es solo una capa
+  // encima: todo el estado de las opciones sigue en este componente.
   const [verImagenCompleta, setVerImagenCompleta] = useState(false);
+  // Pestaña «Imagen»: panel abierto (null = ninguno, la imagen ocupa todo el
+  // alto) y si se está viendo solo la imagen (tocarla alterna).
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [soloImagen, setSoloImagen] = useState(false);
+  const verSoloImagen = tab === "imagen" && soloImagen;
 
   const insigniasDisponibles = useMemo(
     () =>
@@ -858,6 +880,31 @@ export function CompartirRecorridoModal({
     URL.revokeObjectURL(enlace.href);
   }
 
+  const camposTexto = (
+    <>
+      <input
+        type="text"
+        autoComplete="off"
+        {...noAutofillTitulo}
+        placeholder="Título (opcional)"
+        value={titulo}
+        maxLength={60}
+        onChange={(e) => setTitulo(e.target.value)}
+        className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+      />
+      <textarea
+        autoComplete="off"
+        {...noAutofillComentario}
+        placeholder="Un breve comentario (opcional)"
+        value={comentario}
+        maxLength={140}
+        rows={2}
+        onChange={(e) => setComentario(e.target.value)}
+        className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+      />
+    </>
+  );
+
   if (typeof document === "undefined") return null;
 
   // En un portal a <body>: así ocupa la pantalla completa de verdad, sin
@@ -899,196 +946,208 @@ export function CompartirRecorridoModal({
           >
             <span className="h-1.5 w-12 rounded-full bg-text-muted" />
           </button>
-          <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>
+          {!verSoloImagen && <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>}
         </div>
 
-        <div className="flex shrink-0 gap-1.5 rounded-app bg-surface-2 p-1">
-          <button
-            type="button"
-            onClick={() => elegirTab("imagen")}
-            className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
-              tab === "imagen" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-            }`}
-          >
-            Imagen
-          </button>
-          <button
-            type="button"
-            onClick={() => elegirTab("video")}
-            className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
-              tab === "video" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-            }`}
-          >
-            Video
-          </button>
-          <button
-            type="button"
-            onClick={() => elegirTab("video3d")}
-            className={`flex flex-1 items-center justify-center gap-1 rounded-app py-1.5 text-xs font-semibold ${
-              tab === "video3d" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-            }`}
-          >
-            <IconCube3dSphere size={13} />
-            3D
-          </button>
-        </div>
+        {!verSoloImagen && (
+          <div className="flex shrink-0 gap-1.5 rounded-app bg-surface-2 p-1">
+            <button
+              type="button"
+              onClick={() => elegirTab("imagen")}
+              className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
+                tab === "imagen" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
+              }`}
+            >
+              Imagen
+            </button>
+            <button
+              type="button"
+              onClick={() => elegirTab("video")}
+              className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
+                tab === "video" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
+              }`}
+            >
+              Video
+            </button>
+            <button
+              type="button"
+              onClick={() => elegirTab("video3d")}
+              className={`flex flex-1 items-center justify-center gap-1 rounded-app py-1.5 text-xs font-semibold ${
+                tab === "video3d" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
+              }`}
+            >
+              <IconCube3dSphere size={13} />
+              3D
+            </button>
+          </div>
+        )}
 
         {/* Contenido con scroll propio (entre las pestañas fijas de arriba y
             los botones fijos de abajo). */}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {tab === "imagen" && (
           <>
-            {/* Vista previa: se adapta a la proporción del formato elegido
-                (el alto tope evita que una Story 9:16 tape todas las
-                opciones). Mientras se regenera, la anterior sigue visible. */}
-            <div
-              className={`relative flex shrink-0 items-center justify-center rounded-app bg-surface-2 p-2 ${
-                previewUrl ? "cursor-zoom-in" : ""
-              }`}
-              style={{ height: "42vh", minHeight: 260 }}
-              role={previewUrl ? "button" : undefined}
-              tabIndex={previewUrl ? 0 : undefined}
-              aria-label={previewUrl ? "Ver imagen a pantalla completa" : undefined}
-              onClick={() => previewUrl && setVerImagenCompleta(true)}
-              onKeyDown={(e) => {
-                if (previewUrl && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  setVerImagenCompleta(true);
-                }
-              }}
-            >
-              {!previewUrl && <p className="text-xs text-text-secondary">Generando tarjeta...</p>}
-              {previewUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={previewUrl}
-                  alt="Vista previa del recorrido"
-                  className={`h-full w-full object-contain ${actualizandoTarjeta ? "opacity-60" : ""}`}
-                />
+            {/* La imagen ocupa el alto libre, con los botones de opciones
+                encima. Tocarla la deja sola; tocarla otra vez los devuelve. */}
+            <div className="relative min-h-[300px] flex-1">
+              <button
+                type="button"
+                aria-label={soloImagen ? "Mostrar las opciones" : "Ver solo la imagen"}
+                onClick={() => setSoloImagen((v) => !v)}
+                className="absolute inset-0 rounded-app bg-surface-2"
+              >
+                {!previewUrl && <span className="text-xs text-text-secondary">Generando tarjeta...</span>}
+                {previewUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={soloImagen ? (previewCompletaUrl ?? previewUrl) : previewUrl}
+                    alt="Vista previa del recorrido"
+                    className={`absolute left-2 top-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] object-contain ${
+                      actualizandoTarjeta ? "opacity-60" : ""
+                    }`}
+                  />
+                )}
+              </button>
+              {!soloImagen && (
+                <div className="absolute right-1.5 top-1.5 flex flex-col gap-1.5">
+                  {PANELES.map(({ valor, etiqueta, Icono }) => (
+                    <button
+                      key={valor}
+                      type="button"
+                      aria-label={etiqueta}
+                      aria-pressed={panel === valor}
+                      onClick={() => setPanel(panel === valor ? null : valor)}
+                      className={`${CLASE_BOTON_FLOTANTE} ${
+                        panel === valor ? "bg-fill-primary text-on-primary" : "bg-black/70 text-text-accent"
+                      }`}
+                    >
+                      <Icono size={19} />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-label="Foto de fondo"
+                    onClick={tocarFoto}
+                    className={`${CLASE_BOTON_FLOTANTE} bg-black/70 text-text-accent`}
+                  >
+                    <IconCamera size={19} />
+                  </button>
+                </div>
               )}
-              {previewUrl && (
-                <span
-                  aria-hidden="true"
-                  className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+              {soloImagen && previewUrl && (
+                <button
+                  type="button"
+                  aria-label="Ampliar la imagen"
+                  onClick={() => setVerImagenCompleta(true)}
+                  className={`${CLASE_BOTON_FLOTANTE} absolute bottom-2 left-2 bg-black/70 text-text-accent`}
                 >
-                  <IconArrowsMaximize size={15} />
-                </span>
+                  <IconArrowsMaximize size={17} />
+                </button>
               )}
               {actualizandoTarjeta && previewUrl && (
-                <span className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">
+                <span className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">
                   Actualizando...
                 </span>
               )}
+              <input
+                ref={inputFotoFondoRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={manejarSeleccionFotoFondo}
+              />
             </div>
 
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <span className="text-[11px] text-text-secondary">Formato</span>
-              <div className="flex flex-wrap gap-1.5">
-                {FORMATOS_TARJETA.map((f) => (
-                  <Chip key={f.valor} activo={formato === f.valor} onClick={() => setFormato(f.valor)}>
-                    {f.etiqueta}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <span className="text-[11px] text-text-secondary">Estilo de tarjeta</span>
-              <div className="flex flex-wrap gap-1.5">
-                {PLANTILLAS_TARJETA.map((p) => (
-                  <Chip
-                    key={p.valor}
-                    activo={!usarFoto && plantilla === p.valor}
-                    onClick={() => {
-                      setUsarFoto(false);
-                      elegirPlantilla(p.valor);
-                    }}
-                  >
-                    {p.etiqueta}
-                  </Chip>
-                ))}
-                <Chip activo={usarFoto} onClick={tocarFoto}>
-                  {usarFoto ? "Foto · cambiar" : "Foto"}
-                </Chip>
-                <input
-                  ref={inputFotoFondoRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={manejarSeleccionFotoFondo}
-                />
-              </div>
-            </div>
-
-            {!usarFoto && (
-              <div className="flex shrink-0 flex-col gap-1.5">
-                <span className="text-[11px] text-text-secondary">Mapa</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ESTILOS_MAPA.map((m) => (
-                    <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
-                      {m.etiqueta}
-                    </Chip>
-                  ))}
-                </div>
+            {!soloImagen && panel && (
+              <div className="flex shrink-0 flex-col gap-2 rounded-app bg-surface-2 p-3">
+                {panel === "estilo" && (
+                  <>
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {PLANTILLAS_TARJETA.map((p) => (
+                        <Chip
+                          key={p.valor}
+                          activo={!usarFoto && plantilla === p.valor}
+                          onClick={() => {
+                            setUsarFoto(false);
+                            elegirPlantilla(p.valor);
+                          }}
+                        >
+                          {p.etiqueta}
+                        </Chip>
+                      ))}
+                      <Chip activo={usarFoto} onClick={tocarFoto}>
+                        {usarFoto ? "Foto · cambiar" : "Foto"}
+                      </Chip>
+                    </div>
+                    {!usarFoto && (
+                      <>
+                        <span className="text-center text-[11px] text-text-secondary">Mapa</span>
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {ESTILOS_MAPA.map((m) => (
+                            <Chip key={m.valor} activo={estiloMapa === m.valor} onClick={() => setEstiloMapa(m.valor)}>
+                              {m.etiqueta}
+                            </Chip>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+                {panel === "datos" && (
+                  <>
+                    {ESTADISTICAS_TARJETA.map((s) => (
+                      <FilaInterruptor
+                        key={s.clave}
+                        titulo={s.etiqueta}
+                        activo={statsVisibles[s.clave]}
+                        onCambio={() => alternarEstadistica(s.clave)}
+                      />
+                    ))}
+                    {datos.descanso && (
+                      <FilaInterruptor titulo="Descanso" activo={mostrarDescanso} onCambio={setMostrarDescanso} />
+                    )}
+                  </>
+                )}
+                {panel === "extras" && (
+                  <>
+                    <FilaInterruptor
+                      titulo="Etiqueta de velocidad máxima"
+                      activo={etiquetaVelMax}
+                      onCambio={setEtiquetaVelMax}
+                    />
+                    {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
+                      <FilaInterruptor
+                        titulo="Etiquetas de lugares"
+                        detalle={
+                          usarFoto || estiloMapa === "satelite" ? undefined : "En Calles y Oscuro el mapa ya trae los nombres"
+                        }
+                        activo={etiquetasLugares}
+                        onCambio={setEtiquetasLugares}
+                      />
+                    )}
+                    {insigniasDisponibles.length > 0 && (
+                      <FilaInterruptor
+                        titulo="Insignias de logro"
+                        activo={mostrarInsignias}
+                        onCambio={setMostrarInsignias}
+                      />
+                    )}
+                    <FilaInterruptor titulo="Ruta por velocidad" activo={rutaPorVelocidad} onCambio={setRutaPorVelocidad} />
+                    <FilaInterruptor titulo="Ocultar inicio y fin" activo={ocultarExtremos} onCambio={setOcultarExtremos} />
+                  </>
+                )}
+                {panel === "formato" && (
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {FORMATOS_TARJETA.map((f) => (
+                      <Chip key={f.valor} activo={formato === f.valor} onClick={() => setFormato(f.valor)}>
+                        {f.etiqueta}
+                      </Chip>
+                    ))}
+                  </div>
+                )}
+                {panel === "texto" && camposTexto}
               </div>
             )}
-
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <span className="text-[11px] text-text-secondary">Estadísticas visibles</span>
-              <div className="flex flex-wrap gap-1.5">
-                {ESTADISTICAS_TARJETA.map((s) => (
-                  <Chip key={s.clave} activo={statsVisibles[s.clave]} onClick={() => alternarEstadistica(s.clave)}>
-                    {s.etiqueta}
-                  </Chip>
-                ))}
-                {datos.descanso && (
-                  <Chip activo={mostrarDescanso} onClick={() => setMostrarDescanso((v) => !v)}>
-                    Descanso
-                  </Chip>
-                )}
-              </div>
-            </div>
-
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <FilaInterruptor
-                titulo="Ruta por velocidad"
-                detalle="Más clara donde fuiste más rápido"
-                activo={rutaPorVelocidad}
-                onCambio={setRutaPorVelocidad}
-              />
-              <FilaInterruptor
-                titulo="Ocultar inicio y fin"
-                detalle="Recorta hasta 200 m en cada punta de la ruta dibujada"
-                activo={ocultarExtremos}
-                onCambio={setOcultarExtremos}
-              />
-              <FilaInterruptor
-                titulo="Etiqueta de velocidad máxima"
-                detalle="Marca en la ruta dónde fuiste más rápido"
-                activo={etiquetaVelMax}
-                onCambio={setEtiquetaVelMax}
-              />
-              {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
-                <FilaInterruptor
-                  titulo="Etiquetas de lugares"
-                  detalle={
-                    usarFoto || estiloMapa === "satelite"
-                      ? "Nombre de los sectores por donde pasaste"
-                      : "En Calles y Oscuro el mapa ya trae sus propios nombres de calles"
-                  }
-                  activo={etiquetasLugares}
-                  onCambio={setEtiquetasLugares}
-                />
-              )}
-              {insigniasDisponibles.length > 0 && (
-                <FilaInterruptor
-                  titulo="Insignias de logro"
-                  detalle={insigniasDisponibles.join(" · ")}
-                  activo={mostrarInsignias}
-                  onCambio={setMostrarInsignias}
-                />
-              )}
-            </div>
           </>
         )}
 
@@ -1426,40 +1485,22 @@ export function CompartirRecorridoModal({
           </button>
         )}
 
-        <input
-          type="text"
-          autoComplete="off"
-          {...noAutofillTitulo}
-          placeholder="Título (opcional)"
-          value={titulo}
-          maxLength={60}
-          onChange={(e) => setTitulo(e.target.value)}
-          className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-        />
-        <textarea
-          autoComplete="off"
-          {...noAutofillComentario}
-          placeholder="Un breve comentario (opcional)"
-          value={comentario}
-          maxLength={140}
-          rows={2}
-          onChange={(e) => setComentario(e.target.value)}
-          className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-        />
+        {tab !== "imagen" && camposTexto}
         </div>
 
         {/* Botones fijos abajo: siempre a la vista, sin importar cuánto
             scroll haya arriba. */}
+        {!verSoloImagen && (
         <div className="flex shrink-0 flex-col gap-2">
           {error && <p className="text-xs text-fill-warning">{error}</p>}
 
           {tab === "imagen" && (
-            <>
+            <div className="flex gap-2">
               <button
                 type="button"
                 disabled={compartiendo || cargandoInicial || !blob || actualizandoTarjeta}
                 onClick={compartirEnRedes}
-                className="btn-hero flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm disabled:opacity-50"
+                className="btn-hero flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-sm disabled:opacity-50"
               >
                 <IconShare size={16} />
                 {compartiendo ? "Preparando..." : actualizandoTarjeta ? "Actualizando..." : "Compartir"}
@@ -1468,12 +1509,12 @@ export function CompartirRecorridoModal({
                 type="button"
                 disabled={estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta}
                 onClick={publicarEnPost}
-                className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-4 py-2 text-sm text-text-accent disabled:opacity-50"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-app border border-border-accent px-3 py-2 text-sm text-text-accent disabled:opacity-50"
               >
                 <IconUpload size={16} />
                 {estado === "publicando" ? "Publicando..." : "Publicar en Post"}
               </button>
-            </>
+            </div>
           )}
           {tab === "video" && (
             <div className="flex justify-center">
@@ -1501,6 +1542,7 @@ export function CompartirRecorridoModal({
             </button>
           )}
         </div>
+        )}
       </div>
       {/* Pantalla completa propia (mismo motivo que EditorEncuadreFoto): si
           esto se anidara dentro de la caja de 320px de la vista previa,
