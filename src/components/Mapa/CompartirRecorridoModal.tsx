@@ -321,7 +321,8 @@ export function CompartirRecorridoModal({
   const musicaImagen = musicaActiva ? cancionImagen : null;
   const [duracionImagen, setDuracionImagen] = useState(15);
   const [eligiendoMusicaImagen, setEligiendoMusicaImagen] = useState(false);
-  const [segundosVideoImagen, setSegundosVideoImagen] = useState<number | null>(null);
+  // Avance (0 a 100) mientras se crea el video.
+  const [avanceVideoImagen, setAvanceVideoImagen] = useState<number | null>(null);
   const videoImagenRef = useRef<{ imagen: Blob; clave: string; video: VideoImagen } | null>(null);
   const abortarVideoImagenRef = useRef<AbortController | null>(null);
   // Cerrar la ventana a mitad de la grabación la cancela.
@@ -336,14 +337,14 @@ export function CompartirRecorridoModal({
     const control = new AbortController();
     abortarVideoImagenRef.current = control;
     setPanel(null);
-    setSegundosVideoImagen(duracionImagen);
+    setAvanceVideoImagen(0);
     try {
       const video = await generarVideoImagenMusica({
         imagen: blob,
         musicaUrl: musicaImagen.cancion.archivo,
         inicioSeg: musicaImagen.inicioSeg,
         duracionSeg: duracionImagen,
-        onProgreso: setSegundosVideoImagen,
+        onProgreso: setAvanceVideoImagen,
         senal: control.signal,
       });
       videoImagenRef.current = { imagen: blob, clave, video };
@@ -352,7 +353,7 @@ export function CompartirRecorridoModal({
       if (!control.signal.aborted) setError("No se pudo crear el video con música. Inténtalo de nuevo.");
       return null;
     } finally {
-      setSegundosVideoImagen(null);
+      setAvanceVideoImagen(null);
     }
   }
 
@@ -1114,19 +1115,19 @@ export function CompartirRecorridoModal({
                   </button>
                 ))}
               </div>
-              {musicaImagen && segundosVideoImagen === null && (
+              {musicaImagen && avanceVideoImagen === null && (
                 <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[70%] items-center gap-1 rounded-full border border-border-accent bg-black/70 px-2 py-1 text-[11px] text-text-accent">
                   <IconMusic size={12} className="shrink-0" />
                   <span className="truncate">{musicaImagen.cancion.nombre}</span>
                   <span className="shrink-0">· {duracionImagen} s</span>
                 </span>
               )}
-              {segundosVideoImagen !== null && (
+              {avanceVideoImagen !== null && (
                 <span
                   role="status"
                   className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/80 px-3 py-1.5 text-xs text-white"
                 >
-                  Creando video… {segundosVideoImagen} s
+                  Creando video… {avanceVideoImagen} %
                 </span>
               )}
               {actualizandoTarjeta && previewUrl && (

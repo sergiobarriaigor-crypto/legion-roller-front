@@ -23,6 +23,7 @@
     "emoji-picker-react": "^4.19.1",
     "leaflet": "^1.9.4",
     "maplibre-gl": "^6.2.0",
+    "mediabunny": "1.66.5",
     "next": "16.2.10",
     "react": "19.2.4",
     "react-dom": "19.2.4",
