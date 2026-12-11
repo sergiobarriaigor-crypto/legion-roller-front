@@ -2304,10 +2304,6 @@ async function prepararFotoFondoUnaVez(origen: string, ancho: number, alto: numb
   return lista;
 }
 
-// TEMPORAL (diagnóstico de la demora en el teléfono): milisegundos por etapa
-// de la última tarjeta generada. Quitar junto con el contador del modal.
-export const tiemposTarjeta = { bajar: 0, dibujar: 0, guardar: 0 };
-
 // Versión con las opciones del modal de compartir (formato, plantilla, estilo
 // de mapa, privacidad, etc.). Con OPCIONES_TARJETA_DEFECTO sale prácticamente
 // la misma tarjeta de siempre.
@@ -2373,13 +2369,11 @@ async function generarTarjetaConOpciones(
     return nuevo;
   };
 
-  const inicioBajar = performance.now();
   const [logoInicial, fondoDataUrl, mapa] = await Promise.all([
     cargarLogoOptimizado(),
     cargarFondoTarjeta(),
     generarMapa(),
   ]);
-  tiemposTarjeta.bajar = performance.now() - inicioBajar;
   // El logo es obligatorio: si no cargó (red inestable), se reintenta una vez
   // y, si vuelve a fallar, se falla la generación en vez de dejar salir una
   // tarjeta sin marca -- el modal muestra "No se pudo generar la tarjeta".
@@ -2490,7 +2484,6 @@ export async function crearMiniaturaTarjeta(blob: Blob, anchoMax = 900): Promise
 function rasterizarSvgATarjeta(svg: string, alto: number, tipo = "image/png"): Promise<Blob> {
   const svgDataUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
-  const inicioDibujar = performance.now();
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -2513,12 +2506,8 @@ function rasterizarSvgATarjeta(svg: string, alto: number, tipo = "image/png"): P
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
       ctx.drawImage(img, 0, 0);
-      tiemposTarjeta.dibujar = performance.now() - inicioDibujar;
-      const inicioGuardar = performance.now();
       try {
-        const blob = lienzoABlob(canvas, tipo);
-        tiemposTarjeta.guardar = performance.now() - inicioGuardar;
-        resolve(blob);
+        resolve(lienzoABlob(canvas, tipo));
       } catch {
         reject(new Error("No se pudo generar la imagen"));
       }
