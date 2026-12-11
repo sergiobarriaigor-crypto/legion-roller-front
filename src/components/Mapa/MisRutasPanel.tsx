@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MapContainer, TileLayer, Polyline, CircleMarker } from "react-leaflet";
-import AtribucionCompacta from "@/components/Mapa/AtribucionCompacta";
 import {
   IconX,
   IconChevronLeft,
@@ -391,7 +390,6 @@ function FichaRecorrido({
             doubleClickZoom={false}
             touchZoom={false}
           >
-            <AtribucionCompacta />
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
