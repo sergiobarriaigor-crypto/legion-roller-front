@@ -50,6 +50,7 @@ import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPan
 import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
 import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
 import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
+import { PanelMapaAmpliado } from "@/components/Mapa/PanelMapaAmpliado";
 import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
@@ -1762,6 +1763,42 @@ export function MapaView() {
             <IconCurrentLocation size={20} />
           </button>
         </div>
+
+        {pantallaCompleta && (
+          <PanelMapaAmpliado km={modo ? distanciaActualKm : null}>
+            {mensaje && <p className="text-xs text-fill-warning">{mensaje}</p>}
+            {!modo ? (
+              <>
+                <BotonRecorrido variante="patinar" onClick={() => activarModo("patinando")}>
+                  <span className="btn-logo btn-logo-patin" aria-hidden="true" />
+                  Patinando
+                </BotonRecorrido>
+                {rodadaActiva && rodadaActivableAhora && (
+                  <BotonRecorrido
+                    variante="patinar"
+                    onClick={unirseARodadaActiva}
+                    disabled={verificandoCercaniaRodada}
+                    className="disabled:opacity-60"
+                  >
+                    <span className="btn-logo btn-logo-ruta" aria-hidden="true" />
+                    Estoy en ruta
+                  </BotonRecorrido>
+                )}
+                {resumen && (
+                  <p className="text-xs text-fill-success">
+                    Recorrido guardado: {resumen.distanciaKm.toFixed(2)} km
+                  </p>
+                )}
+              </>
+            ) : (
+              <ControlDescanso vertical>
+                <BotonRecorrido variante="finalizar" onClick={finalizarModo}>
+                  {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
+                </BotonRecorrido>
+              </ControlDescanso>
+            )}
+          </PanelMapaAmpliado>
+        )}
       </div>
 
       {!pantallaCompleta && emergenciasActivas.length > 0 && (

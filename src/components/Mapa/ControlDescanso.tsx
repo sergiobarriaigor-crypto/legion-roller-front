@@ -35,7 +35,8 @@ function TiempoEnDescanso({ desde }: { desde: number }) {
   );
 }
 
-export function ControlDescanso({ children }: { children: ReactNode }) {
+// `vertical`: apilados, con «Descanso» arriba (panel del mapa ampliado).
+export function ControlDescanso({ children, vertical }: { children: ReactNode; vertical?: boolean }) {
   const { desde, reanudadoEn } = useSyncExternalStore(
     suscribirDescanso,
     obtenerEstadoDescanso,
@@ -51,7 +52,7 @@ export function ControlDescanso({ children }: { children: ReactNode }) {
           {new Date(reanudadoEn).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}
         </p>
       )}
-      <div className="grid grid-cols-[1fr_1.15fr] gap-2.5">
+      <div className={vertical ? "flex flex-col-reverse gap-2" : "grid grid-cols-[1fr_1.15fr] gap-2.5"}>
         {children}
         <BotonRecorrido
           variante={desde === null ? "descanso" : "continuar"}
