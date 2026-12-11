@@ -135,7 +135,7 @@ export function VisorImagenCompleta({
       aria-label="Imagen a pantalla completa"
       // El padding de arriba reserva una franja negra para el botón de cerrar:
       // sin ella la X cae sobre la esquina de la imagen (donde va el logo).
-      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black pb-3 pt-14"
+      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black pb-2 pt-12"
       style={{ touchAction: "none" }}
       // Sin esto el clic sube hasta el fondo del modal de compartir y lo cierra.
       onClick={(e) => e.stopPropagation()}
@@ -162,9 +162,11 @@ export function VisorImagenCompleta({
         onPointerDown={(e) => e.stopPropagation()}
         onPointerUp={(e) => e.stopPropagation()}
         aria-label="Cerrar imagen a pantalla completa"
-        className="absolute right-3 top-1.5 flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white"
+        className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center"
       >
-        <IconX size={22} />
+        <span className="flex h-7 w-7 items-center justify-center rounded-full border border-border-accent bg-surface-1/70 text-text-accent">
+          <IconX size={15} />
+        </span>
       </button>
       {actualizando && (
         <span className="absolute bottom-6 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">

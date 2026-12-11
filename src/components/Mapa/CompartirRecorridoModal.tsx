@@ -14,7 +14,6 @@ import {
   IconVolume,
   IconVolumeOff,
   IconCirclePlus,
-  IconArrowsMaximize,
   IconPalette,
   IconChartBar,
   IconTag,
@@ -302,16 +301,13 @@ export function CompartirRecorridoModal({
   const [usarFoto, setUsarFoto] = useState(false);
   const inputFotoFondoRef = useRef<HTMLInputElement>(null);
   const [actualizandoTarjeta, setActualizandoTarjeta] = useState(false);
-  // Visor a pantalla completa con zoom (botón de ampliar). Es solo una capa
+  // Visor a pantalla completa con zoom (tocar la imagen). Es solo una capa
   // encima: todo el estado de las opciones sigue en este componente.
   const [verImagenCompleta, setVerImagenCompleta] = useState(false);
-  // Pestaña «Imagen»: panel abierto (null = ninguno, la imagen ocupa todo el
-  // alto) y si se está viendo solo la imagen (tocarla alterna).
+  // Pestaña «Imagen»: panel de opciones abierto (null = ninguno).
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [soloImagen, setSoloImagen] = useState(false);
   // Mapas ya armados, mientras la ventana siga abierta.
   const [cacheMapa] = useState<CacheMapaTarjeta>(() => new Map());
-  const verSoloImagen = tab === "imagen" && soloImagen;
   // Arrastre de la barrita del panel de opciones (mismo gesto que la ventana).
   const [arrastrePanel, setArrastrePanel] = useState(0);
   const inicioArrastrePanelRef = useRef<number | null>(null);
@@ -973,41 +969,39 @@ export function CompartirRecorridoModal({
           >
             <span className="h-1.5 w-12 rounded-full bg-text-muted" />
           </button>
-          {!verSoloImagen && <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>}
+          <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>
         </div>
 
-        {!verSoloImagen && (
-          <div className="flex shrink-0 gap-1.5 rounded-app bg-surface-2 p-1">
-            <button
-              type="button"
-              onClick={() => elegirTab("imagen")}
-              className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
-                tab === "imagen" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-              }`}
-            >
-              Imagen
-            </button>
-            <button
-              type="button"
-              onClick={() => elegirTab("video")}
-              className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
-                tab === "video" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-              }`}
-            >
-              Video
-            </button>
-            <button
-              type="button"
-              onClick={() => elegirTab("video3d")}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-app py-1.5 text-xs font-semibold ${
-                tab === "video3d" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-              }`}
-            >
-              <IconCube3dSphere size={13} />
-              3D
-            </button>
-          </div>
-        )}
+        <div className="flex shrink-0 gap-1.5 rounded-app bg-surface-2 p-1">
+          <button
+            type="button"
+            onClick={() => elegirTab("imagen")}
+            className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
+              tab === "imagen" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
+            }`}
+          >
+            Imagen
+          </button>
+          <button
+            type="button"
+            onClick={() => elegirTab("video")}
+            className={`flex-1 rounded-app py-1.5 text-xs font-semibold ${
+              tab === "video" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
+            }`}
+          >
+            Video
+          </button>
+          <button
+            type="button"
+            onClick={() => elegirTab("video3d")}
+            className={`flex flex-1 items-center justify-center gap-1 rounded-app py-1.5 text-xs font-semibold ${
+              tab === "video3d" ? "bg-fill-primary text-on-primary" : "text-text-secondary"
+            }`}
+          >
+            <IconCube3dSphere size={13} />
+            3D
+          </button>
+        </div>
 
         {/* Contenido con scroll propio (entre las pestañas fijas de arriba y
             los botones fijos de abajo). */}
@@ -1015,54 +1009,42 @@ export function CompartirRecorridoModal({
         {tab === "imagen" && (
           <>
             {/* La imagen ocupa el alto libre, con los botones de opciones
-                encima. Tocarla la deja sola; tocarla otra vez los devuelve. */}
+                encima. Un toque la abre en grande. */}
             <div className="relative min-h-[300px] flex-1">
               <button
                 type="button"
-                aria-label={soloImagen ? "Mostrar las opciones" : "Ver solo la imagen"}
-                onClick={() => (panel && !soloImagen ? setPanel(null) : setSoloImagen((v) => !v))}
+                aria-label="Ver la imagen en grande"
+                onClick={() => previewUrl && setVerImagenCompleta(true)}
                 className="absolute inset-0 rounded-app bg-surface-2"
               >
                 {!previewUrl && <span className="text-xs text-text-secondary">Generando tarjeta...</span>}
                 {previewUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={soloImagen ? (previewCompletaUrl ?? previewUrl) : previewUrl}
+                    src={previewUrl}
                     alt="Vista previa del recorrido"
-                    className={`absolute left-2 top-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] object-contain ${
-                      soloImagen ? "" : "object-top"
-                    } ${actualizandoTarjeta ? "opacity-60" : ""}`}
+                    className={`absolute left-2 top-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] object-contain object-top ${
+                      actualizandoTarjeta ? "opacity-60" : ""
+                    }`}
                   />
                 )}
               </button>
-              {!soloImagen && (
-                <div className="absolute right-1.5 top-1.5 flex flex-col gap-1.5">
-                  {PANELES.map(({ valor, etiqueta, Icono }) => (
-                    <button
-                      key={valor}
-                      type="button"
-                      aria-label={etiqueta}
-                      aria-pressed={panel === valor}
-                      onClick={() => setPanel(panel === valor ? null : valor)}
-                      className={`${CLASE_BOTON_FLOTANTE} ${
-                        panel === valor ? "bg-fill-primary text-on-primary" : "bg-black/70 text-text-accent"
-                      }`}
-                    >
-                      <Icono size={19} />
-                    </button>
-                  ))}
-                </div>
-              )}
-              {soloImagen && previewUrl && (
-                <button
-                  type="button"
-                  aria-label="Ampliar la imagen"
-                  onClick={() => setVerImagenCompleta(true)}
-                  className={`${CLASE_BOTON_FLOTANTE} absolute bottom-2 left-2 bg-black/70 text-text-accent`}
-                >
-                  <IconArrowsMaximize size={17} />
-                </button>
-              )}
+              <div className="absolute right-1.5 top-1.5 flex flex-col gap-1.5">
+                {PANELES.map(({ valor, etiqueta, Icono }) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    aria-label={etiqueta}
+                    aria-pressed={panel === valor}
+                    onClick={() => setPanel(panel === valor ? null : valor)}
+                    className={`${CLASE_BOTON_FLOTANTE} ${
+                      panel === valor ? "bg-fill-primary text-on-primary" : "bg-black/70 text-text-accent"
+                    }`}
+                  >
+                    <Icono size={19} />
+                  </button>
+                ))}
+              </div>
               {actualizandoTarjeta && previewUrl && (
                 <span className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">
                   Actualizando...
@@ -1419,7 +1401,6 @@ export function CompartirRecorridoModal({
 
         {/* Botones fijos abajo: siempre a la vista, sin importar cuánto
             scroll haya arriba. */}
-        {!verSoloImagen && (
         <div className="flex shrink-0 flex-col gap-2">
           {error && <p className="text-xs text-fill-warning">{error}</p>}
 
@@ -1471,10 +1452,9 @@ export function CompartirRecorridoModal({
             </button>
           )}
         </div>
-        )}
         {/* Panel que sube desde abajo, encima de la imagen y los botones: así
             la imagen no cambia de tamaño. Se cierra deslizando la barrita. */}
-        {tab === "imagen" && !soloImagen && panel && (
+        {tab === "imagen" && panel && (
           <div
             className={`absolute inset-x-0 bottom-0 z-10 flex max-h-[55%] flex-col rounded-t-2xl border-t border-border-accent bg-surface-2 starting:translate-y-full ${
               arrastrePanel ? "" : "transition-[translate,transform] duration-200"
