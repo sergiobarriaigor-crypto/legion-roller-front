@@ -20,7 +20,6 @@ import {
   IconTag,
   IconCrop,
   IconPencil,
-  IconCamera,
 } from "@tabler/icons-react";
 import { apiGet, apiUpload, apiPost, ApiError } from "@/lib/api";
 import {
@@ -30,6 +29,7 @@ import {
   OPCIONES_TARJETA_DEFECTO,
   crearMiniaturaTarjeta,
   type DatosTarjetaRecorrido,
+  type CacheMapaTarjeta,
   type EstiloMapaTarjeta,
   type FormatoTarjeta,
   type OpcionesTarjetaRecorrido,
@@ -309,6 +309,8 @@ export function CompartirRecorridoModal({
   // alto) y si se está viendo solo la imagen (tocarla alterna).
   const [panel, setPanel] = useState<Panel | null>(null);
   const [soloImagen, setSoloImagen] = useState(false);
+  // Mapas ya armados, mientras la ventana siga abierta.
+  const [cacheMapa] = useState<CacheMapaTarjeta>(() => new Map());
   const verSoloImagen = tab === "imagen" && soloImagen;
 
   const insigniasDisponibles = useMemo(
@@ -423,13 +425,13 @@ export function CompartirRecorridoModal({
   // mantiene visible; recién se reemplaza cuando la nueva está lista, así
   // nunca queda en blanco.
   useEffect(() => {
-    const demora = primeraVezRef.current ? 0 : 350;
+    const demora = primeraVezRef.current ? 0 : 150;
     primeraVezRef.current = false;
 
     const timeoutId = setTimeout(() => {
       const idGeneracion = ++generacionIdRef.current;
       setActualizandoTarjeta(true);
-      generarTarjetaRecorrido(mostrarDescanso ? datos : { ...datos, descanso: undefined }, opcionesTarjeta)
+      generarTarjetaRecorrido(mostrarDescanso ? datos : { ...datos, descanso: undefined }, opcionesTarjeta, cacheMapa)
         .then(async (nuevoBlob) => {
           if (generacionIdRef.current !== idGeneracion) return; // ya hay una más nueva en curso
           // Miniatura bien reducida para la vista previa (la imagen de 1600 px
@@ -1024,14 +1026,6 @@ export function CompartirRecorridoModal({
                       <Icono size={19} />
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    aria-label="Foto de fondo"
-                    onClick={tocarFoto}
-                    className={`${CLASE_BOTON_FLOTANTE} bg-black/70 text-text-accent`}
-                  >
-                    <IconCamera size={19} />
-                  </button>
                 </div>
               )}
               {soloImagen && previewUrl && (

@@ -594,7 +594,11 @@ interface MapaGenerado {
   zoom: number;
   centroPxX: number;
   centroPxY: number;
+  // Alguno de los tiles no cargó: el mapa tiene huecos.
+  incompleto?: boolean;
 }
+
+export type CacheMapaTarjeta = Map<string, MapaGenerado>;
 
 // Variante de MapaGenerado para el pipeline de mosaicos de seguimiento (ver
 // Fase A / prepararTodosLosMosaicosSeguimiento): en vez de PNG codificado en
@@ -805,7 +809,7 @@ async function generarMapaEnZoom(
       `[render-diag] ${tEtiqueta} toDataURL (${canvas.width}x${canvas.height}) = ${tDataUrlMs.toFixed(1)}ms tAbsMs=${performance.now().toFixed(0)}`,
     );
 
-    return { dataUrl, zoom, centroPxX, centroPxY };
+    return { dataUrl, zoom, centroPxX, centroPxY, incompleto: fallidos > 0 };
   } catch (err) {
     if (etiquetaDiagnostico) {
       console.warn(`[mosaico] ${etiquetaDiagnostico} excepción: ${err instanceof Error ? err.message : String(err)}`);
@@ -2266,8 +2270,9 @@ function construirSvg(
 export async function generarTarjetaRecorrido(
   datos: DatosTarjetaRecorrido,
   opciones?: OpcionesTarjetaRecorrido,
+  cacheMapa?: CacheMapaTarjeta,
 ): Promise<Blob> {
-  if (opciones) return generarTarjetaConOpciones(datos, opciones);
+  if (opciones) return generarTarjetaConOpciones(datos, opciones, cacheMapa);
 
   const [logoDataUrl, fondoDataUrl, mapa] = await Promise.all([
     cargarImagenComoDataUrl("/logo-legion-roller.png"),
@@ -2284,6 +2289,7 @@ export async function generarTarjetaRecorrido(
 async function generarTarjetaConOpciones(
   datos: DatosTarjetaRecorrido,
   opciones: OpcionesTarjetaRecorrido,
+  cacheMapa?: CacheMapaTarjeta,
 ): Promise<Blob> {
   const puntosVisibles = opciones.ocultarExtremos ? recortarExtremosRuta(datos.puntos) : datos.puntos;
   const extras: ExtrasTarjeta = {
@@ -2317,13 +2323,29 @@ async function generarTarjetaConOpciones(
   // Ya no se pide la capa de etiquetas de calles del satélite (salían
   // borrosas): los nombres de lugares son las casillas propias de
   // construirEtiquetasLugaresSvg, activables desde el modal.
-  const generarMapa = (): Promise<MapaGenerado | null> => {
+  const componerMapa = (): Promise<MapaGenerado | null> => {
     if (opciones.plantilla === "mapaCompleto") {
       const z = zonasMapaCompleto(alto);
       return generarMapaTarjetaCompleta(puntosVisibles, ANCHO, alto, z.arriba, z.abajo, opciones.estiloMapa);
     }
     const altoMapa = opciones.formato === "vertical" ? MAPA_ALTO : layout.mapaAlto;
     return generarMapaReal(puntosVisibles, MAPA_ANCHO, altoMapa, false, opciones.estiloMapa);
+  };
+  // El mapa no cambia al elegir datos o extras: se reutiliza el ya armado. Uno
+  // con huecos (tiles que no cargaron) no se guarda, así se reintenta.
+  const claveMapa = [
+    opciones.plantilla,
+    opciones.formato,
+    opciones.estiloMapa,
+    opciones.ocultarExtremos,
+    datos.puntos.length,
+  ].join("|");
+  const generarMapa = async (): Promise<MapaGenerado | null> => {
+    const guardado = cacheMapa?.get(claveMapa);
+    if (guardado) return guardado;
+    const nuevo = await componerMapa();
+    if (nuevo && !nuevo.incompleto) cacheMapa?.set(claveMapa, nuevo);
+    return nuevo;
   };
 
   const [logoInicial, fondoDataUrl, mapa] = await Promise.all([
@@ -2341,7 +2363,8 @@ async function generarTarjetaConOpciones(
     opciones.plantilla === "mapaCompleto"
       ? construirSvgMapaCompleto(datos, logoDataUrl, mapa, extras, alto)
       : construirSvg(datos, logoDataUrl, fondoDataUrl, mapa, undefined, layout, extras);
-  return rasterizarSvgATarjeta(svg, alto);
+  // JPG: se arma bastante más rápido que el PNG y pesa varias veces menos.
+  return rasterizarSvgATarjeta(svg, alto, "image/jpeg");
 }
 
 // El logo original es de 1024x1024 (~1.8 MB): incrustarlo tal cual en el SVG
@@ -2420,7 +2443,7 @@ export async function crearMiniaturaTarjeta(blob: Blob, anchoMax = 900): Promise
     const alto = Math.round((bmp.height * anchoMax) / bmp.width);
     const lienzo = reducirEnPasos(bmp, bmp.width, bmp.height, anchoMax, alto);
     bmp.close();
-    return await new Promise<Blob | null>((resolve) => lienzo.toBlob((b) => resolve(b), "image/png"));
+    return await new Promise<Blob | null>((resolve) => lienzo.toBlob((b) => resolve(b), "image/jpeg", 0.9));
   } catch {
     return null;
   }
@@ -2444,6 +2467,12 @@ function rasterizarSvgATarjeta(svg: string, alto: number, tipo = "image/png"): P
       // viewBox lógico sin cambiar), así que el navegador lo rasteriza nítido
       // directamente a esa resolución — no es un simple estirado de una
       // imagen ya rasterizada en baja resolución.
+      // El JPG no tiene transparencia: las esquinas redondeadas de la
+      // tarjeta saldrían negras sin este relleno.
+      if (tipo === "image/jpeg") {
+        ctx.fillStyle = FONDO_CARD;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(img, 0, 0);
       canvas.toBlob((blob) => {
         if (blob) resolve(blob);
