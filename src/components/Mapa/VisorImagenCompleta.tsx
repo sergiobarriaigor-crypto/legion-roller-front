@@ -1,12 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { IconX } from "@tabler/icons-react";
 
 const ZOOM_MAX = 5;
-const ZOOM_DOBLE_TOQUE = 2.5;
 const UMBRAL_MOVIMIENTO_PX = 6;
-const VENTANA_DOBLE_TOQUE_MS = 300;
 
 function limitar(valor: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, valor));
@@ -20,9 +17,8 @@ interface Transformacion {
 
 // Visor a pantalla completa de la vista previa de la tarjeta: fondo negro, la
 // imagen ajustada a la pantalla y zoom por pellizco (o rueda del mouse) con
-// arrastre cuando está ampliada; doble toque alterna entre ajustada y
-// ampliada. Se cierra con la X, tocando el fondo negro (solo sin zoom) o con
-// Escape. Es solo visual: quien lo usa conserva todo su estado, así al
+// arrastre cuando está ampliada. Un toque la cierra (si está ampliada, primero
+// vuelve a su tamaño) y también Escape. Es solo visual: quien lo usa conserva todo su estado, así al
 // cerrarlo el panel de opciones queda exactamente como estaba.
 export function VisorImagenCompleta({
   src,
@@ -40,12 +36,6 @@ export function VisorImagenCompleta({
   const punteros = useRef(new Map<number, { x: number; y: number }>());
   const pellizco = useRef<{ distancia: number; escala: number } | null>(null);
   const seMovio = useRef(false);
-  // Si el toque empezó sobre el fondo negro y no sobre la imagen. Se guarda
-  // en pointerdown porque con setPointerCapture el target de pointerup ya es
-  // siempre el contenedor.
-  const tocoFondo = useRef(false);
-  const ultimoToqueMs = useRef(0);
-
   useEffect(() => {
     function alTeclear(e: KeyboardEvent) {
       if (e.key === "Escape") onCerrar();
@@ -70,7 +60,6 @@ export function VisorImagenCompleta({
   }
 
   function alPresionar(e: React.PointerEvent<HTMLDivElement>) {
-    if (punteros.current.size === 0) tocoFondo.current = e.target === e.currentTarget;
     e.currentTarget.setPointerCapture(e.pointerId);
     punteros.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (punteros.current.size === 1) seMovio.current = false;
@@ -106,21 +95,16 @@ export function VisorImagenCompleta({
   function alSoltar(e: React.PointerEvent<HTMLDivElement>) {
     punteros.current.delete(e.pointerId);
     if (punteros.current.size < 2) pellizco.current = null;
-    if (punteros.current.size > 0 || seMovio.current) return;
+  }
 
-    // Toque simple sin movimiento. Sobre la imagen, dos toques seguidos
-    // alternan el zoom; sobre el fondo negro (y sin zoom) cierra el visor.
-    const ahora = Date.now();
-    if (tocoFondo.current) {
-      if (transformacion.escala === 1) onCerrar();
-      return;
-    }
-    if (ahora - ultimoToqueMs.current < VENTANA_DOBLE_TOQUE_MS) {
-      setTransformacion((t) => (t.escala > 1 ? { escala: 1, x: 0, y: 0 } : acotar({ escala: ZOOM_DOBLE_TOQUE, x: 0, y: 0 })));
-      ultimoToqueMs.current = 0;
-    } else {
-      ultimoToqueMs.current = ahora;
-    }
+  // Se cierra con el clic y no al levantar el dedo: si el visor desaparece
+  // antes, el clic cae en la vista previa de abajo y lo vuelve a abrir.
+  function alTocar(e: React.MouseEvent<HTMLDivElement>) {
+    // Sin esto el clic sube hasta el fondo del modal de compartir y lo cierra.
+    e.stopPropagation();
+    if (seMovio.current) return;
+    if (transformacion.escala > 1) setTransformacion({ escala: 1, x: 0, y: 0 });
+    else onCerrar();
   }
 
   function alRodar(e: React.WheelEvent<HTMLDivElement>) {
@@ -133,12 +117,9 @@ export function VisorImagenCompleta({
       ref={contenedorRef}
       role="dialog"
       aria-label="Imagen a pantalla completa"
-      // El padding de arriba reserva una franja negra para el botón de cerrar:
-      // sin ella la X cae sobre la esquina de la imagen (donde va el logo).
-      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black pb-2 pt-12"
+      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black py-2"
       style={{ touchAction: "none" }}
-      // Sin esto el clic sube hasta el fondo del modal de compartir y lo cierra.
-      onClick={(e) => e.stopPropagation()}
+      onClick={alTocar}
       onPointerDown={alPresionar}
       onPointerMove={alMover}
       onPointerUp={alSoltar}
@@ -155,19 +136,6 @@ export function VisorImagenCompleta({
           transform: `translate(${transformacion.x}px, ${transformacion.y}px) scale(${transformacion.escala})`,
         }}
       />
-      <button
-        type="button"
-        onClick={onCerrar}
-        // El botón no debe iniciar el arrastre/toque del visor de atrás.
-        onPointerDown={(e) => e.stopPropagation()}
-        onPointerUp={(e) => e.stopPropagation()}
-        aria-label="Cerrar imagen a pantalla completa"
-        className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center"
-      >
-        <span className="flex h-7 w-7 items-center justify-center rounded-full border border-border-accent bg-surface-1/70 text-text-accent">
-          <IconX size={15} />
-        </span>
-      </button>
       {actualizando && (
         <span className="absolute bottom-6 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">
           Actualizando...
