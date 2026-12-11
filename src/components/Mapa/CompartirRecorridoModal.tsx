@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Capacitor } from "@capacitor/core";
 import { Camera, MediaTypeSelection, type MediaResult } from "@capacitor/camera";
 import {
   IconShare,
   IconUpload,
   IconCube3dSphere,
-  IconX,
   IconPhoto,
   IconTrash,
   IconMusic,
@@ -276,6 +276,7 @@ export function CompartirRecorridoModal({
   const [etiquetasLugares, setEtiquetasLugares] = useState(true);
   const [statsVisibles, setStatsVisibles] = useState<StatsVisiblesTarjeta>(OPCIONES_TARJETA_DEFECTO.stats);
   const [mostrarInsignias, setMostrarInsignias] = useState(true);
+  const [etiquetaVelMax, setEtiquetaVelMax] = useState(false);
   // La línea de descanso de la imagen (solo existe en recorridos con pausas).
   const [mostrarDescanso, setMostrarDescanso] = useState(true);
   // Foto propia como fondo de la imagen. Se queda en el teléfono: solo se usa
@@ -310,10 +311,12 @@ export function CompartirRecorridoModal({
       stats: statsVisibles,
       insignias: mostrarInsignias ? insigniasDisponibles : [],
       fotoFondo: usarFoto ? fotoFondo : null,
+      etiquetaVelMax,
     }),
     [
       usarFoto,
       fotoFondo,
+      etiquetaVelMax,
       formato,
       plantilla,
       estiloMapa,
@@ -331,6 +334,34 @@ export function CompartirRecorridoModal({
   function elegirPlantilla(nueva: PlantillaTarjeta) {
     setPlantilla(nueva);
     setEtiquetasLugares(nueva === "legion");
+  }
+
+  // Deslizar el encabezado hacia abajo cierra la ventana; si el recorrido del
+  // dedo es corto, vuelve a su lugar.
+  const [arrastre, setArrastre] = useState(0);
+  const inicioArrastreRef = useRef<number | null>(null);
+
+  function iniciarCierre(e: React.PointerEvent) {
+    inicioArrastreRef.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function moverCierre(e: React.PointerEvent) {
+    if (inicioArrastreRef.current === null) return;
+    setArrastre(Math.max(0, e.clientY - inicioArrastreRef.current));
+  }
+
+  function soltarCierre(e: React.PointerEvent) {
+    if (inicioArrastreRef.current === null) return;
+    const recorrido = e.clientY - inicioArrastreRef.current;
+    inicioArrastreRef.current = null;
+    if (recorrido > 100) onClose();
+    else setArrastre(0);
+  }
+
+  function cancelarCierre() {
+    inicioArrastreRef.current = null;
+    setArrastre(0);
   }
 
   // Tocar «Foto»: la primera vez (o estando ya activa) abre la galería; si ya
@@ -827,26 +858,48 @@ export function CompartirRecorridoModal({
     URL.revokeObjectURL(enlace.href);
   }
 
-  return (
-    // Hoja desde abajo: ocupa casi toda la altura, con el encabezado y las
-    // pestañas fijos arriba, el contenido con scroll propio en el medio y los
-    // botones de compartir fijos abajo (siempre a la vista, sin importar
-    // cuántas opciones haya).
+  if (typeof document === "undefined") return null;
+
+  // En un portal a <body>: así ocupa la pantalla completa de verdad, sin
+  // quedar contenida por el panel de «Mis rutas» ni por el layout.
+  return createPortal(
+    // Pantalla completa, con el encabezado y las pestañas fijos arriba, el
+    // contenido con scroll propio en el medio y los botones de compartir fijos
+    // abajo. Se cierra deslizando hacia abajo la barrita de arriba.
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
       onClick={onClose}
     >
       <div
-        className="card flex w-full max-w-md flex-col gap-3 px-5 pb-4 pt-2"
-        style={{ height: "92vh", borderRadius: "24px 24px 0 0" }}
+        className="card flex w-full max-w-md flex-col gap-3 px-5 pb-4"
+        style={{
+          height: "100dvh",
+          borderRadius: 0,
+          transform: arrastre ? `translateY(${arrastre}px)` : undefined,
+          transition: arrastre ? "none" : "transform 150ms",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto h-1 w-9 shrink-0 rounded-full bg-text-muted" aria-hidden="true" />
-        <div className="flex shrink-0 items-center justify-between">
-          <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="text-text-secondary">
-            <IconX size={18} />
+        <div
+          className="-mx-5 flex shrink-0 cursor-grab touch-none select-none flex-col gap-2 px-5 active:cursor-grabbing"
+          style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
+          onPointerDown={iniciarCierre}
+          onPointerMove={moverCierre}
+          onPointerUp={soltarCierre}
+          onPointerCancel={cancelarCierre}
+        >
+          {/* El click sin puntero (teclado o lector de pantalla) también cierra. */}
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={(e) => {
+              if (e.detail === 0) onClose();
+            }}
+            className="mx-auto flex h-5 w-24 items-center justify-center"
+          >
+            <span className="h-1.5 w-12 rounded-full bg-text-muted" />
           </button>
+          <h2 className="text-sm font-semibold text-text-accent">Compartir recorrido</h2>
         </div>
 
         <div className="flex shrink-0 gap-1.5 rounded-app bg-surface-2 p-1">
@@ -1009,11 +1062,17 @@ export function CompartirRecorridoModal({
                 activo={ocultarExtremos}
                 onCambio={setOcultarExtremos}
               />
-              {!usarFoto && datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
+              <FilaInterruptor
+                titulo="Etiqueta de velocidad máxima"
+                detalle="Marca en la ruta dónde fuiste más rápido"
+                activo={etiquetaVelMax}
+                onCambio={setEtiquetaVelMax}
+              />
+              {datos.sectoresRuta && datos.sectoresRuta.length > 0 && (
                 <FilaInterruptor
                   titulo="Etiquetas de lugares"
                   detalle={
-                    estiloMapa === "satelite"
+                    usarFoto || estiloMapa === "satelite"
                       ? "Nombre de los sectores por donde pasaste"
                       : "En Calles y Oscuro el mapa ya trae sus propios nombres de calles"
                   }
@@ -1441,12 +1500,6 @@ export function CompartirRecorridoModal({
               {compartiendo ? "Preparando..." : "Compartir en redes sociales"}
             </button>
           )}
-
-          <button type="button" onClick={onClose} className="text-xs text-text-secondary underline">
-            {tab === "video3d" && (estadoFlyover?.estado === "pendiente" || estadoFlyover?.estado === "procesando")
-              ? "Cerrar (el video se sigue generando)"
-              : "Cancelar"}
-          </button>
         </div>
       </div>
       {/* Pantalla completa propia (mismo motivo que EditorEncuadreFoto): si
@@ -1522,6 +1575,7 @@ export function CompartirRecorridoModal({
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

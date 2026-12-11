@@ -7,6 +7,7 @@ import {
 } from "./geo";
 import { cargarImagenComoDataUrl } from "./imagenDataUrl";
 import { formatearDuracionSeg } from "./duracion";
+import { velocidadMaximaValidadaV2 } from "./velocidadMaximaValidadaV2";
 
 export interface DatosTarjetaRecorrido {
   puntos: PuntoGps[];
@@ -143,6 +144,8 @@ export interface OpcionesTarjetaRecorrido {
   // Foto propia como fondo (data URL). Si viene, reemplaza al mapa y a la
   // plantilla elegida.
   fotoFondo?: string | null;
+  // Etiqueta sobre la ruta en el punto de la velocidad máxima.
+  etiquetaVelMax?: boolean;
 }
 
 // Lo que ya se veía antes de existir las opciones (4:5, plantilla Legión,
@@ -1536,6 +1539,7 @@ interface ExtrasTarjeta {
   etiquetasLugares: boolean;
   insignias: string[];
   estiloMapa: EstiloMapaTarjeta;
+  etiquetaVelMax?: boolean;
 }
 
 interface ItemStatTarjeta {
@@ -1713,7 +1717,8 @@ function construirEtiquetasLugaresSvg(
   y: (lat: number) => number,
   limites: { x0: number; x1: number; y0: number; y1: number },
 ): string {
-  if (!extras.etiquetasLugares || !datos.sectoresRuta) return "";
+  const velMax = etiquetaVelMaxSvg(datos, extras, x, y, limites);
+  if (!extras.etiquetasLugares || !datos.sectoresRuta) return velMax;
   const total = datos.distanciaKm;
   const recorte = Math.min(RECORTE_EXTREMOS_KM, total * 0.2);
   const lugares = datos.sectoresRuta.filter(
@@ -1735,7 +1740,37 @@ function construirEtiquetasLugaresSvg(
         <text x="${cx}" y="${cy + 6}" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="${DORADO}">${escapeXml(nombre)}</text>
       `;
     })
-    .join("");
+    .join("") + velMax;
+}
+
+// Etiqueta de la velocidad máxima, ENCIMA del punto donde ocurrió (las de
+// lugares van debajo). Mismo cálculo y mismo rojo que el video. Si el punto
+// cae en un extremo oculto, no se dibuja.
+function etiquetaVelMaxSvg(
+  datos: DatosTarjetaRecorrido,
+  extras: ExtrasTarjeta,
+  x: (lon: number) => number,
+  y: (lat: number) => number,
+  limites: { x0: number; x1: number; y0: number; y1: number },
+): string {
+  if (!extras.etiquetaVelMax) return "";
+  const { punto } = velocidadMaximaValidadaV2(datos.puntos);
+  if (!punto || !extras.puntosVisibles.includes(punto)) return "";
+  const texto = `Máx. ${Math.round(datos.velocidadMaxima)} km/h`;
+  const ANCHO_ETIQUETA = Math.round(texto.length * 10.2 + 30);
+  const ALTO = 32;
+  const MARGEN = 8;
+  const px = x(punto.lon);
+  const py = y(punto.lat);
+  const cx = Math.min(Math.max(px, limites.x0 + ANCHO_ETIQUETA / 2 + MARGEN), limites.x1 - ANCHO_ETIQUETA / 2 - MARGEN);
+  // Si arriba del punto no hay espacio (borde o insignias), va debajo.
+  const arriba = py - 14 - ALTO / 2;
+  const cy = Math.min(arriba >= limites.y0 + ALTO / 2 + MARGEN ? arriba : py + 14 + ALTO / 2, limites.y1 - ALTO / 2 - MARGEN);
+  return `
+    <circle cx="${px}" cy="${py}" r="8" fill="#e2453c" stroke="#ffffff" stroke-width="2.5"/>
+    <rect x="${cx - ANCHO_ETIQUETA / 2}" y="${cy - ALTO / 2}" width="${ANCHO_ETIQUETA}" height="${ALTO}" rx="${ALTO / 2}" fill="#0d0a06" fill-opacity="0.85" stroke="#e2453c" stroke-width="2"/>
+    <text x="${cx}" y="${cy + 6}" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#ffffff">${escapeXml(texto)}</text>
+  `;
 }
 
 function leyendaInicioFinSvg(cx: number, cy: number): string {
@@ -1972,6 +2007,7 @@ function construirSvgFoto(
 
       <g filter="url(#sombraTexto)">${trazo}</g>
       ${marcadoresRutaSvg(puntos, x, y, extras.ocultarExtremos)}
+      ${construirEtiquetasLugaresSvg(datos, extras, x, y, { x0: 0, x1: ANCHO, y0: rutaY0, y1: techoDatos - 20 })}
 
       <g filter="url(#sombraTexto)">
         <image href="${logoDataUrl}" x="${ANCHO - tamLogo - 24}" y="20" width="${tamLogo}" height="${tamLogo}" />
@@ -2201,7 +2237,7 @@ function construirSvg(
         }
         ${posicionActual ? `<circle cx="${x(posicionActual.lon)}" cy="${y(posicionActual.lat)}" r="9" fill="${DORADO}" stroke="#0d0a06" stroke-width="3" filter="url(#resplandorDorado)"/>` : ""}
         ${atribucionSvg}
-        ${extras ? construirEtiquetasLugaresSvg(datos, extras, x, y, { x0: MAPA_X, x1: MAPA_X + MAPA_ANCHO, y0: mapaY, y1: mapaY + mapaAlto }) : ""}
+        ${extras ? construirEtiquetasLugaresSvg(datos, extras, x, y, { x0: MAPA_X, x1: MAPA_X + MAPA_ANCHO, y0: mapaY + (extras.insignias.length > 0 ? 50 : 0), y1: mapaY + mapaAlto }) : ""}
         ${extras ? construirInsigniasSvg(extras.insignias, MAPA_X + 14, mapaY + 14) : ""}
         ${extras?.rutaPorVelocidad ? construirLeyendaVelocidadSvg(MAPA_X + 14, mapaY + mapaAlto - 44) : ""}
       </g>
@@ -2258,6 +2294,7 @@ async function generarTarjetaConOpciones(
     etiquetasLugares: opciones.etiquetasLugares,
     insignias: opciones.insignias,
     estiloMapa: opciones.estiloMapa,
+    etiquetaVelMax: opciones.etiquetaVelMax,
   };
   const layout =
     opciones.formato === "story" ? LAYOUT_STORY : opciones.formato === "cuadrado" ? LAYOUT_CUADRADO : LAYOUT_COMPACTO;
