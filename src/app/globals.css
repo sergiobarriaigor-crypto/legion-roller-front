@@ -146,6 +146,26 @@ body {
 .btn-logo-ruta {
   --logo: url("/logo-boton-ruta.png");
 }
+/* En el mapa ampliado los botones van más chicos para tapar menos. */
+.panel-ampliado .btn-recorrido {
+  min-height: 40px;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 0.75rem;
+}
+.panel-ampliado .btn-recorrido svg {
+  width: 16px;
+  height: 16px;
+}
+.panel-ampliado .btn-logo {
+  width: 26px;
+  height: 26px;
+}
+.panel-ampliado .btn-recorrido-patinar {
+  min-height: 44px;
+  border-radius: 9999px;
+}
+
 /* Opciones de «¿Quieres mapear tu ruta?». */
 .btn-recorrido-principal {
   border: 1.5px solid var(--text-accent);

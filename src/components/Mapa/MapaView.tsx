@@ -1765,8 +1765,10 @@ export function MapaView() {
         </div>
 
         {pantallaCompleta && (
-          <PanelMapaAmpliado km={modo ? distanciaActualKm : null}>
-            {mensaje && <p className="text-xs text-fill-warning">{mensaje}</p>}
+          <PanelMapaAmpliado key={modo ?? "sin-modo"} km={modo ? distanciaActualKm : null}>
+            {mensaje && (
+              <p className="rounded-app bg-page-bg/95 px-2 py-1 text-xs text-fill-warning">{mensaje}</p>
+            )}
             {!modo ? (
               <>
                 <BotonRecorrido variante="patinar" onClick={() => activarModo("patinando")}>
@@ -1785,7 +1787,7 @@ export function MapaView() {
                   </BotonRecorrido>
                 )}
                 {resumen && (
-                  <p className="text-xs text-fill-success">
+                  <p className="rounded-app bg-page-bg/95 px-2 py-1 text-xs text-fill-success">
                     Recorrido guardado: {resumen.distanciaKm.toFixed(2)} km
                   </p>
                 )}
