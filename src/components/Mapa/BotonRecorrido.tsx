@@ -11,7 +11,7 @@ export function BotonRecorrido({
   className,
   children,
 }: {
-  variante: "patinar" | "finalizar" | "descanso" | "continuar";
+  variante: "patinar" | "finalizar" | "descanso" | "continuar" | "principal" | "secundario";
   onClick: () => void;
   disabled?: boolean;
   className?: string;

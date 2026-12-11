@@ -146,6 +146,18 @@ body {
 .btn-logo-ruta {
   --logo: url("/logo-boton-ruta.png");
 }
+/* Opciones de «¿Quieres mapear tu ruta?». */
+.btn-recorrido-principal {
+  border: 1.5px solid var(--text-accent);
+  background: linear-gradient(180deg, #e0b24e, #b9852c);
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(201, 154, 61, 0.5);
+}
+.btn-recorrido-secundario {
+  border: 1px solid rgba(201, 154, 61, 0.45);
+  color: var(--text-primary);
+}
 /* Presionado: dorado, mientras se mantiene el dedo y un instante después. */
 .btn-recorrido:active,
 .btn-recorrido-pulsado {

@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconPlus, IconMinus } from "@tabler/icons-react";
+import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconPlus, IconMinus, IconRouteOff } from "@tabler/icons-react";
 import type { Mapa3DHandle } from "@/components/Mapa/Mapa3D";
 import { type OtroMiembro, ContenidoPopupMiembro } from "@/components/Mapa/TarjetaMiembroMapa";
 import { HTML_PUNTO_PARTIDA, htmlIconoAvatar, TAM_AVATAR } from "@/lib/iconosMapa";
@@ -1032,6 +1032,18 @@ export function MapaView() {
     if (grabacionActiva) grabacionActiva.mapeado = false;
   }
 
+  // Espera un instante antes de cerrar la pregunta, para que se alcance a ver el
+  // botón encendido. El primer toque manda: un segundo toque se ignora.
+  const respondiendoMapeoRef = useRef(false);
+  function responderMapeo(confirmar: () => void) {
+    if (respondiendoMapeoRef.current) return;
+    respondiendoMapeoRef.current = true;
+    setTimeout(() => {
+      respondiendoMapeoRef.current = false;
+      confirmar();
+    }, 250);
+  }
+
   async function finalizarModo() {
     const tokenActual = tokenRef.current;
     const modoActual = modo;
@@ -2009,20 +2021,14 @@ export function MapaView() {
           <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
             <h2 className="text-sm font-semibold text-text-accent">¿Quieres mapear tu ruta?</h2>
             <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={confirmarMapeoSi}
-                className="btn-hero rounded-app px-4 py-2 text-sm"
-              >
+              <BotonRecorrido variante="principal" onClick={() => responderMapeo(confirmarMapeoSi)}>
+                <IconMap2 size={18} aria-hidden="true" />
                 Sí, mapear ruta
-              </button>
-              <button
-                type="button"
-                onClick={confirmarMapeoNo}
-                className="rounded-app border border-border px-4 py-2 text-sm text-text-primary"
-              >
+              </BotonRecorrido>
+              <BotonRecorrido variante="secundario" onClick={() => responderMapeo(confirmarMapeoNo)}>
+                <IconRouteOff size={18} aria-hidden="true" />
                 No, gracias
-              </button>
+              </BotonRecorrido>
             </div>
           </div>
         </div>
