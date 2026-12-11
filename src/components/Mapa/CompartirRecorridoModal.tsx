@@ -48,6 +48,7 @@ import {
   type EstiloFlyover,
 } from "@/lib/flyover";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { generarVideoImagenMusica, type VideoImagen } from "@/lib/videoImagenMusica";
 import { compartirArchivoNativo } from "@/lib/compartirNativo";
 import { useSession } from "@/context/SessionContext";
 import { crearHistoria } from "@/lib/historias";
@@ -91,14 +92,17 @@ const ESTADISTICAS_TARJETA: { clave: keyof StatsVisiblesTarjeta; etiqueta: strin
 ];
 
 // Pestaña «Imagen»: cada botón redondo sobre la imagen abre un panel.
-type Panel = "estilo" | "datos" | "extras" | "formato" | "texto";
+type Panel = "estilo" | "datos" | "extras" | "formato" | "musica" | "texto";
 const PANELES: { valor: Panel; etiqueta: string; Icono: typeof IconPalette }[] = [
   { valor: "estilo", etiqueta: "Estilo", Icono: IconPalette },
+  { valor: "formato", etiqueta: "Formato", Icono: IconCrop },
   { valor: "datos", etiqueta: "Datos", Icono: IconChartBar },
   { valor: "extras", etiqueta: "Extras", Icono: IconTag },
-  { valor: "formato", etiqueta: "Formato", Icono: IconCrop },
+  { valor: "musica", etiqueta: "Música", Icono: IconMusic },
   { valor: "texto", etiqueta: "Título y comentario", Icono: IconPencil },
 ];
+// Duraciones del video «imagen + canción».
+const DURACIONES_VIDEO_IMAGEN = [10, 15, 30];
 const CLASE_BOTON_FLOTANTE = "flex h-10 w-10 items-center justify-center rounded-full border border-border-accent";
 
 function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -281,7 +285,8 @@ export function CompartirRecorridoModal({
   // Opciones de la tarjeta de imagen (pestaña Imagen). Arrancan en lo que ya
   // se veía antes de existir las opciones: 4:5, plantilla Legión, satélite,
   // todas las estadísticas.
-  const [formato, setFormato] = useState<FormatoTarjeta>(OPCIONES_TARJETA_DEFECTO.formato);
+  // Arranca en Story; se cambia con el botón de formato.
+  const [formato, setFormato] = useState<FormatoTarjeta>("story");
   const [plantilla, setPlantilla] = useState<PlantillaTarjeta>(OPCIONES_TARJETA_DEFECTO.plantilla);
   const [estiloMapa, setEstiloMapa] = useState<EstiloMapaTarjeta>(OPCIONES_TARJETA_DEFECTO.estiloMapa);
   const [rutaPorVelocidad, setRutaPorVelocidad] = useState(OPCIONES_TARJETA_DEFECTO.rutaPorVelocidad);
@@ -308,6 +313,46 @@ export function CompartirRecorridoModal({
   const [panel, setPanel] = useState<Panel | null>(null);
   // Mapas ya armados, mientras la ventana siga abierta.
   const [cacheMapa] = useState<CacheMapaTarjeta>(() => new Map());
+  // Música de la pestaña «Imagen»: con canción elegida, Compartir y Publicar
+  // convierten la imagen en un video corto (ver videoImagenMusica.ts).
+  const [musicaImagen, setMusicaImagen] = useState<{ cancion: CancionHistoria; inicioSeg: number } | null>(null);
+  const [duracionImagen, setDuracionImagen] = useState(15);
+  const [eligiendoMusicaImagen, setEligiendoMusicaImagen] = useState(false);
+  const [segundosVideoImagen, setSegundosVideoImagen] = useState<number | null>(null);
+  const videoImagenRef = useRef<{ imagen: Blob; clave: string; video: VideoImagen } | null>(null);
+  const abortarVideoImagenRef = useRef<AbortController | null>(null);
+  // Cerrar la ventana a mitad de la grabación la cancela.
+  useEffect(() => () => abortarVideoImagenRef.current?.abort(), []);
+
+  // Devuelve null si se canceló o falló (el error queda a la vista).
+  async function prepararVideoImagen(): Promise<VideoImagen | null> {
+    if (!blob || !musicaImagen) return null;
+    const clave = `${musicaImagen.cancion.id}|${musicaImagen.inicioSeg}|${duracionImagen}`;
+    const guardado = videoImagenRef.current;
+    if (guardado && guardado.imagen === blob && guardado.clave === clave) return guardado.video;
+    const control = new AbortController();
+    abortarVideoImagenRef.current = control;
+    setPanel(null);
+    setSegundosVideoImagen(duracionImagen);
+    try {
+      const video = await generarVideoImagenMusica({
+        imagen: blob,
+        musicaUrl: musicaImagen.cancion.archivo,
+        inicioSeg: musicaImagen.inicioSeg,
+        duracionSeg: duracionImagen,
+        onProgreso: setSegundosVideoImagen,
+        senal: control.signal,
+      });
+      videoImagenRef.current = { imagen: blob, clave, video };
+      return video;
+    } catch {
+      if (!control.signal.aborted) setError("No se pudo crear el video con música. Inténtalo de nuevo.");
+      return null;
+    } finally {
+      setSegundosVideoImagen(null);
+    }
+  }
+
   // Arrastre de la barrita del panel de opciones (mismo gesto que la ventana).
   const [arrastrePanel, setArrastrePanel] = useState(0);
   const inicioArrastrePanelRef = useRef<number | null>(null);
@@ -780,13 +825,28 @@ export function CompartirRecorridoModal({
   }
 
   async function publicarEnPost() {
-    const esVideo = tab === "video";
-    const archivo = esVideo ? videoBlob : blob;
+    let esVideo = tab === "video";
+    let archivo = esVideo ? videoBlob : blob;
+    let extensionVideo = "webm";
     if (!token || !archivo) return;
     setEstado("publicando");
     setError("");
+    if (tab === "imagen" && musicaImagen) {
+      const video = await prepararVideoImagen();
+      if (!video) {
+        setEstado("editando");
+        return;
+      }
+      esVideo = true;
+      archivo = video.blob;
+      extensionVideo = video.extension;
+    }
     try {
-      const nombreArchivo = esVideo ? "recorrido.webm" : archivo.type === "image/jpeg" ? "recorrido.jpg" : "recorrido.png";
+      const nombreArchivo = esVideo
+        ? `recorrido.${extensionVideo}`
+        : archivo.type === "image/jpeg"
+          ? "recorrido.jpg"
+          : "recorrido.png";
       const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
       await apiPost(
         "/posts",
@@ -840,7 +900,13 @@ export function CompartirRecorridoModal({
     let nombreArchivo: string;
     let tipoArchivo: string;
 
-    if (tab === "video3d") {
+    if (tab === "imagen" && musicaImagen) {
+      const video = await prepararVideoImagen();
+      if (!video) return;
+      blobActivo = video.blob;
+      nombreArchivo = `recorrido-legion-roller.${video.extension}`;
+      tipoArchivo = video.blob.type;
+    } else if (tab === "video3d") {
       if (!estadoFlyover?.videoUrl) return;
       try {
         const controlador = new AbortController();
@@ -1045,6 +1111,21 @@ export function CompartirRecorridoModal({
                   </button>
                 ))}
               </div>
+              {musicaImagen && segundosVideoImagen === null && (
+                <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[70%] items-center gap-1 rounded-full border border-border-accent bg-black/70 px-2 py-1 text-[11px] text-text-accent">
+                  <IconMusic size={12} className="shrink-0" />
+                  <span className="truncate">{musicaImagen.cancion.nombre}</span>
+                  <span className="shrink-0">· {duracionImagen} s</span>
+                </span>
+              )}
+              {segundosVideoImagen !== null && (
+                <span
+                  role="status"
+                  className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/80 px-3 py-1.5 text-xs text-white"
+                >
+                  Creando video… {segundosVideoImagen} s
+                </span>
+              )}
               {actualizandoTarjeta && previewUrl && (
                 <span className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">
                   Actualizando...
@@ -1408,21 +1489,27 @@ export function CompartirRecorridoModal({
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={compartiendo || cargandoInicial || !blob || actualizandoTarjeta}
+                disabled={compartiendo || estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta}
                 onClick={compartirEnRedes}
                 className="btn-hero flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-sm disabled:opacity-50"
               >
                 <IconShare size={16} />
-                {compartiendo ? "Preparando..." : actualizandoTarjeta ? "Actualizando..." : "Compartir"}
+                {compartiendo
+                ? "Preparando..."
+                : actualizandoTarjeta
+                  ? "Actualizando..."
+                  : musicaImagen
+                    ? "Compartir video"
+                    : "Compartir"}
               </button>
               <button
                 type="button"
-                disabled={estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta}
+                disabled={estado === "publicando" || compartiendo || cargandoInicial || !blob || actualizandoTarjeta}
                 onClick={publicarEnPost}
                 className="flex flex-1 items-center justify-center gap-1.5 rounded-app border border-border-accent px-3 py-2 text-sm text-text-accent disabled:opacity-50"
               >
                 <IconUpload size={16} />
-                {estado === "publicando" ? "Publicando..." : "Publicar en Post"}
+                {estado === "publicando" ? "Publicando..." : musicaImagen ? "Publicar video" : "Publicar en Post"}
               </button>
             </div>
           )}
@@ -1561,6 +1648,38 @@ export function CompartirRecorridoModal({
                     ))}
                   </div>
                 )}
+                {panel === "musica" && (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEligiendoMusicaImagen(true)}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-app border border-border-accent px-3 py-2 text-left text-xs text-text-accent"
+                      >
+                        <IconMusic size={16} className="shrink-0" />
+                        <span className="truncate">{musicaImagen ? musicaImagen.cancion.nombre : "Elegir canción"}</span>
+                      </button>
+                      {musicaImagen && (
+                        <button
+                          type="button"
+                          aria-label="Quitar canción"
+                          onClick={() => setMusicaImagen(null)}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-app border border-border text-text-secondary"
+                        >
+                          <IconTrash size={16} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <span className="text-[11px] text-text-secondary">Duración</span>
+                      {DURACIONES_VIDEO_IMAGEN.map((s) => (
+                        <Chip key={s} activo={duracionImagen === s} onClick={() => setDuracionImagen(s)}>
+                          {s} s
+                        </Chip>
+                      ))}
+                    </div>
+                  </>
+                )}
                 {panel === "texto" && camposTexto}
             </div>
           </div>
@@ -1578,6 +1697,18 @@ export function CompartirRecorridoModal({
           actualizando={actualizandoTarjeta}
           onCerrar={() => setVerImagenCompleta(false)}
         />
+      )}
+      {eligiendoMusicaImagen && (
+        <div className="fixed inset-0 z-[60]" onClick={(e) => e.stopPropagation()}>
+          <SelectorMusicaHistoria
+            duracionHistoriaSeg={duracionImagen}
+            onSeleccionar={(cancion, inicioSeg) => {
+              setMusicaImagen({ cancion, inicioSeg });
+              setEligiendoMusicaImagen(false);
+            }}
+            onCerrar={() => setEligiendoMusicaImagen(false)}
+          />
+        </div>
       )}
       {mostrarSelectorMusica && (
         <div className="fixed inset-0 z-[60]" onClick={(e) => e.stopPropagation()}>
