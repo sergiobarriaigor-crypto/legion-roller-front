@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copiar-motor-mapa.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copiar-motor-mapa.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -19,6 +21,7 @@
     "@capacitor/geolocation": "^8.2.1",
     "@capacitor/push-notifications": "^8.1.2",
     "@capacitor/share": "^8.0.1",
+    "@maplibre/maplibre-gl-leaflet": "0.1.4",
     "@tabler/icons-react": "^3.44.0",
     "emoji-picker-react": "^4.19.1",
     "leaflet": "^1.9.4",

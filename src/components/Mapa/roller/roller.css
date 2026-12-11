@@ -1,0 +1,25 @@
+/* Los créditos del mapa vectorial son largos: se acomodan a la derecha para no
+   quedar bajo los botones de la izquierda. */
+.mapa-roller .leaflet-control-attribution {
+  max-width: calc(100vw - 11rem);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: right;
+}
+
+/* Ficha de vía, con los colores del prototipo. */
+.popup-roller .leaflet-popup-content-wrapper {
+  background: #0f1824;
+  color: #f2ead8;
+  border: 1px solid rgba(201, 154, 61, 0.3);
+  border-radius: 12px;
+}
+.popup-roller .leaflet-popup-content {
+  margin: 10px 14px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  min-width: 180px;
+}
+.popup-roller .leaflet-popup-tip {
+  display: none;
+}

@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconPlus, IconMinus, IconRouteOff } from "@tabler/icons-react";
+import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconRollerSkating, IconPlus, IconMinus, IconRouteOff } from "@tabler/icons-react";
 import type { Mapa3DHandle } from "@/components/Mapa/Mapa3D";
 import { type OtroMiembro, ContenidoPopupMiembro } from "@/components/Mapa/TarjetaMiembroMapa";
 import { HTML_PUNTO_PARTIDA, htmlIconoAvatar, TAM_AVATAR } from "@/lib/iconosMapa";
@@ -56,6 +56,9 @@ import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
+import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
+import type { Simbolo, VistaRoller } from "@/lib/mapaRoller/estilo";
 
 const MAX_CARACTERES_RECONOCIMIENTO = 100;
 
@@ -70,6 +73,8 @@ const CENTRO_DEFECTO: [number, number] = [-41.4, -72.96];
 // ignorando la exploración. Una variable de módulo sobrevive a ese
 // desmontaje/remontaje (se reinicia solo con una recarga real de página).
 let ultimaVistaMapa: { lat: number; lon: number; zoom: number } | null = null;
+// Vista elegida en el Modo Roller: también sobrevive al cambio de pestaña.
+let ultimaVistaRoller: VistaRoller = "vias";
 let siguiendoAlRemontar = true;
 
 // También a nivel de módulo, y por el mismo motivo: la última posición GPS
@@ -155,9 +160,10 @@ const CAPAS_MAPA = {
   },
 } as const;
 
-// "3d" no tiene url/attribution de tile raster (usa un estilo vectorial de
-// MapLibre, ver Mapa3D.tsx) — solo "estandar"/"satelite" indexan CAPAS_MAPA.
-type CapaMapa = keyof typeof CAPAS_MAPA | "3d";
+// "3d" y "roller" no tienen url/attribution de tile raster (usan un estilo
+// vectorial de MapLibre, ver Mapa3D.tsx y roller/CapaRoller.tsx) — solo
+// "estandar"/"satelite" indexan CAPAS_MAPA.
+type CapaMapa = keyof typeof CAPAS_MAPA | "3d" | "roller";
 
 // Capa de referencia (transparente, solo calles/nombres/límites) que se superpone
 // a la vista satélite para no perder la orientación — mismo servicio gratuito de
@@ -177,6 +183,16 @@ const Mapa3D = dynamic(() => import("@/components/Mapa/Mapa3D").then((m) => m.Ma
     </div>
   ),
 });
+
+// MapLibre 6 (Modo Roller) necesita WebGL2.
+function soportaWebGL2(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+}
 
 // Chequeo liviano (sin importar maplibre-gl) para decidir si se ofrece la
 // opción "3D" en el selector de capas.
@@ -387,6 +403,11 @@ export function MapaView() {
     null,
   );
   const [soportaWebGL3D] = useState(soportaWebGL);
+  const [soportaRoller] = useState(soportaWebGL2);
+  const [vistaRoller, setVistaRoller] = useState<VistaRoller>(ultimaVistaRoller);
+  const [ocultasRoller, setOcultasRoller] = useState<ReadonlySet<Simbolo>>(() => new Set());
+  // Lo lee el callback de posición, que no ve el estado actualizado.
+  const rollerActivoRef = useRef(false);
   const mapa3DRef = useRef<Mapa3DHandle | null>(null);
 
   const [miFotoUrl, setMiFotoUrl] = useState<string | null>(null);
@@ -777,7 +798,9 @@ export function MapaView() {
         // Modo seguimiento: recentra el mapa en cada posición nueva, como en
         // la navegación de Google Maps, mientras el usuario no lo haya
         // desactivado arrastrando el mapa a mano.
-        mapRef.current.panTo([punto.lat, punto.lon]);
+        // En Modo Roller sin animación: redibujar el mapa vectorial en cada
+        // cuadro del desplazamiento gasta mucha más batería.
+        mapRef.current.panTo([punto.lat, punto.lon], rollerActivoRef.current ? { animate: false } : undefined);
       }
     };
 
@@ -1318,6 +1341,21 @@ export function MapaView() {
     setCapaMapa(nueva);
   }
 
+  useEffect(() => {
+    rollerActivoRef.current = capaMapa === "roller";
+  }, [capaMapa]);
+
+  function alFallarRoller() {
+    setCapaMapa("estandar");
+    setMensaje("Modo Roller no disponible; volviste al mapa estándar.");
+  }
+
+  function cambiarVistaRoller(vista: VistaRoller) {
+    ultimaVistaRoller = vista;
+    setVistaRoller(vista);
+    setOcultasRoller(new Set());
+  }
+
   function alFallarMapa3D() {
     setCapaMapa("estandar");
     setMensaje("No se pudo cargar el mapa 3D en este dispositivo.");
@@ -1472,7 +1510,7 @@ export function MapaView() {
   // Color vía estilo inline (no clase de Tailwind) para que gane sin
   // ambigüedad frente a cualquier otra regla de color en cascada.
   const estiloControlesMapa =
-    capaMapa === "satelite" || capaMapa === "3d"
+    capaMapa !== "estandar"
       ? { color: "#e7c168", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.8))" }
       : { color: "#000000", filter: "drop-shadow(0 0 3px rgba(255,255,255,0.9))" };
 
@@ -1519,11 +1557,15 @@ export function MapaView() {
           zoomControl={false}
           style={{ height: "100%", width: "100%" }}
         >
-          <TileLayer
-            key={capaMapa}
-            attribution={CAPAS_MAPA[capaMapa].attribution}
-            url={CAPAS_MAPA[capaMapa].url}
-          />
+          {capaMapa === "roller" ? (
+            <CapaRoller vista={vistaRoller} ocultas={ocultasRoller} onFallo={alFallarRoller} />
+          ) : (
+            <TileLayer
+              key={capaMapa}
+              attribution={CAPAS_MAPA[capaMapa].attribution}
+              url={CAPAS_MAPA[capaMapa].url}
+            />
+          )}
           {capaMapa === "satelite" && (
             // Capa transparente con calles/nombres/límites, para no perder la
             // orientación sobre la imagen satelital (pedido del usuario).
@@ -1653,6 +1695,16 @@ export function MapaView() {
         </MapContainer>
         )}
 
+        {capaMapa === "roller" && (
+          <PanelRoller
+            vista={vistaRoller}
+            ocultas={ocultasRoller}
+            onVista={cambiarVistaRoller}
+            onOcultas={setOcultasRoller}
+            ampliado={pantallaCompleta}
+          />
+        )}
+
         {/* Cubre el mapa (que por debajo ya está en CENTRO_DEFECTO) mientras se
             espera la primera respuesta real del GPS de toda la sesión, para
             que el usuario nunca llegue a ver ese centro por defecto. */}
@@ -1712,6 +1764,7 @@ export function MapaView() {
               {capaMapa === "estandar" && <IconMap2 size={20} />}
               {capaMapa === "satelite" && <IconSatellite size={20} />}
               {capaMapa === "3d" && <IconCube3dSphere size={20} />}
+              {capaMapa === "roller" && <IconRollerSkating size={20} />}
             </button>
             {mostrarSelectorCapa && (
               <div className="card absolute bottom-11 right-0 z-10 flex w-36 flex-col gap-0.5 p-1.5">
@@ -1736,6 +1789,15 @@ export function MapaView() {
                     className={`flex items-center gap-2 rounded-[var(--radius)] px-2.5 py-1.5 text-left text-xs ${capaMapa === "3d" ? "bg-amber-bg text-amber-text" : "text-text-secondary"}`}
                   >
                     <IconCube3dSphere size={16} /> 3D
+                  </button>
+                )}
+                {soportaRoller && (
+                  <button
+                    type="button"
+                    onClick={() => seleccionarCapa("roller")}
+                    className={`flex items-center gap-2 rounded-[var(--radius)] px-2.5 py-1.5 text-left text-xs ${capaMapa === "roller" ? "bg-amber-bg text-amber-text" : "text-text-secondary"}`}
+                  >
+                    <IconRollerSkating size={16} /> Roller
                   </button>
                 )}
               </div>
