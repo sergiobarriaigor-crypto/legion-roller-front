@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
 import { obtenerPosicionActual } from "@/lib/geolocacionNativa";
+import { comprimirFotoReporte, type FotoReporte } from "@/lib/comprimirImagen";
 import { ApiError } from "@/lib/api";
 import {
   aceptarNormas,
@@ -24,6 +25,7 @@ import {
   normasAceptadas,
   ocultarReporte,
   retirarReporte,
+  subirFotoReporte,
   svgDe,
   votarReporte,
   type FiltroReportes,
@@ -69,6 +71,8 @@ export function CapaReportes({
   const [aviso, setAviso] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [pendientes, setPendientes] = useState<ReporteNuevo[]>(() => leerBorradores(miembroId));
+  const [foto, setFoto] = useState<(FotoReporte & { vista: string }) | null>(null);
+  const [procesandoFoto, setProcesandoFoto] = useState(false);
   const marcadoresRef = useRef<L.LayerGroup | null>(null);
   const consultaRef = useRef(0);
 
@@ -127,8 +131,8 @@ export function CapaReportes({
           icon: L.divIcon({
             className: "",
             html: `<div class="rep${r.confirmado ? "" : " sin-confirmar"}" style="--c:${colorDe(r)}">${svgDe(r.tipo)}</div>`,
-            iconSize: [34, 34],
-            iconAnchor: [17, 41],
+            iconSize: [46, 46],
+            iconAnchor: [23, 54],
           }),
           title: `${CATEGORIAS[r.tipo].nombre}${r.confirmado ? "" : " (sin confirmar)"}`,
           zIndexOffset: -500,
@@ -177,8 +181,8 @@ export function CapaReportes({
       L.divIcon({
         className: "",
         html: `<div class="rep" style="--c:#e7c168">${svgDe(formulario.tipo)}</div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 41],
+        iconSize: [46, 46],
+        iconAnchor: [23, 54],
       }),
     );
     const radio = L.circle([posicion.lat, posicion.lon], {
@@ -212,7 +216,29 @@ export function CapaReportes({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eligiendo, map]);
 
+  function descartarFoto() {
+    setFoto((actual) => {
+      if (actual) URL.revokeObjectURL(actual.vista);
+      return null;
+    });
+  }
+
+  async function prepararFoto(archivo: File) {
+    setProcesandoFoto(true);
+    setAviso(null);
+    try {
+      const lista = await comprimirFotoReporte(archivo);
+      descartarFoto();
+      setFoto({ ...lista, vista: URL.createObjectURL(lista.ampliada) });
+    } catch {
+      setAviso("No se pudo preparar la foto. Prueba con otra.");
+    } finally {
+      setProcesandoFoto(false);
+    }
+  }
+
   function cerrar() {
+    descartarFoto();
     setHoja(null);
     setAviso(null);
     setEligiendo(false);
@@ -222,6 +248,7 @@ export function CapaReportes({
     setPosicion(aqui);
     setPunto(aqui);
     setFormulario(FORMULARIO_INICIAL);
+    descartarFoto();
     setAviso(null);
     try {
       const { aceptadas } = await normasAceptadas(token);
@@ -284,6 +311,7 @@ export function CapaReportes({
     setOcupado(true);
     setAviso(null);
     try {
+      if (foto) Object.assign(datos, await subirFotoReporte(foto, token));
       const { creado, reporte } = await crearReporte(datos, token);
       if (creado) {
         cerrar();
@@ -297,8 +325,9 @@ export function CapaReportes({
         setAviso(error.message);
       } else {
         guardarPendientes([...pendientes, datos]);
+        const sinSuFoto = !!foto && !datos.fotoUrl;
         cerrar();
-        setMensaje("Sin señal: quedó guardado en el teléfono para enviarlo después.");
+        setMensaje(sinSuFoto ? "Sin señal: quedó guardado en el teléfono, sin la foto, para enviarlo después." : "Sin señal: quedó guardado en el teléfono para enviarlo después.");
       }
     } finally {
       setOcupado(false);
@@ -419,6 +448,10 @@ export function CapaReportes({
                 lugar={posicion && punto && (posicion.lat !== punto.lat || posicion.lon !== punto.lon) ? "Punto elegido" : "Tu ubicación"}
                 enviando={ocupado}
                 aviso={aviso}
+                foto={foto && { vista: foto.vista, kb: Math.max(1, Math.round((foto.miniatura.size + foto.ampliada.size) / 1024)) }}
+                procesandoFoto={procesandoFoto}
+                onFoto={(archivo) => void prepararFoto(archivo)}
+                onQuitarFoto={descartarFoto}
                 onCambiar={setFormulario}
                 onElegirEnMapa={() => {
                   if (!punto) return;

@@ -55,6 +55,12 @@ function Ficha({ r, token, onCambio }: { r: ReporteModeracion; token: string; on
         Reportado {r.hace}, {r.confirmaciones} confirmaciones.
       </p>
       {r.comentario && <p className="text-xs text-text-secondary">“{r.comentario}”</p>}
+      {r.fotoMini && r.foto && (
+        <a href={r.foto} target="_blank" rel="noreferrer" className="block w-fit">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={r.fotoMini} alt="Foto del reporte" loading="lazy" className="h-28 rounded-lg border border-border-accent object-cover" />
+        </a>
+      )}
       {r.denuncias.length > 0 && (
         <p className="text-xs text-fill-warning">
           {r.denuncias.length} denuncia{r.denuncias.length > 1 ? "s" : ""}: {[...new Set(r.denuncias)].join(" · ")}

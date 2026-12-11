@@ -59,3 +59,73 @@ export async function comprimirFotoChat(archivo: File): Promise<Blob> {
     img.src = url;
   });
 }
+// Foto de respaldo de un reporte del mapa (Modo Roller): deliberadamente liviana
+// para que abra rápido y no sature la red ni el servidor. Salen dos tamaños de la
+// misma foto: una miniatura (la que se ve al abrir el reporte) y una ampliada
+// (al tocarla). El reencode por canvas descarta el GPS y demás datos EXIF.
+const LADO_MINIATURA_REPORTE = 320;
+const LADO_AMPLIADA_REPORTE = 960;
+const CALIDAD_MINIATURA_REPORTE = 0.6;
+// Si la ampliada pesa más de esto se reintenta con menos calidad (fotos muy
+// detalladas, p. ej. asfalto con mucha textura).
+const PESO_OBJETIVO_AMPLIADA = 120 * 1024;
+const CALIDADES_AMPLIADA = [0.6, 0.5, 0.4];
+
+export interface FotoReporte {
+  miniatura: Blob;
+  ampliada: Blob;
+}
+
+export async function comprimirFotoReporte(archivo: File): Promise<FotoReporte> {
+  let orientacion = 1;
+  try {
+    orientacion = leerOrientacionExif(await archivo.arrayBuffer());
+  } catch {
+    // sigue con orientación normal si el archivo no se puede leer
+  }
+
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("No se pudo leer la imagen"));
+      el.src = url;
+    });
+    const { ancho: anchoOriginal, alto: altoOriginal } = dimensionesTransformadas(
+      orientacion,
+      img.naturalWidth,
+      img.naturalHeight,
+    );
+    const generar = (lado: number, calidad: number) =>
+      new Promise<Blob>((resolve, reject) => {
+        const escala = Math.min(1, lado / anchoOriginal, lado / altoOriginal);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(anchoOriginal * escala));
+        canvas.height = Math.max(1, Math.round(altoOriginal * escala));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("No se pudo procesar la imagen"));
+          return;
+        }
+        ctx.scale(escala, escala);
+        aplicarTransformCanvas(ctx, orientacion, img.naturalWidth, img.naturalHeight);
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error("No se pudo comprimir la imagen"))),
+          "image/jpeg",
+          calidad,
+        );
+      });
+
+    const miniatura = await generar(LADO_MINIATURA_REPORTE, CALIDAD_MINIATURA_REPORTE);
+    let ampliada = await generar(LADO_AMPLIADA_REPORTE, CALIDADES_AMPLIADA[0]);
+    for (const calidad of CALIDADES_AMPLIADA.slice(1)) {
+      if (ampliada.size <= PESO_OBJETIVO_AMPLIADA) break;
+      ampliada = await generar(LADO_AMPLIADA_REPORTE, calidad);
+    }
+    return { miniatura, ampliada };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

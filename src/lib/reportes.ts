@@ -1,6 +1,7 @@
 // Reportes comunitarios de Modo Roller: categorías (iconos y colores de la
 // maqueta aprobada), llamadas al servidor y borradores sin señal.
-import { apiDelete, apiGet, apiPost, ApiError } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiUpload, ApiError } from "@/lib/api";
+import type { FotoReporte } from "@/lib/comprimirImagen";
 
 export type TipoReporte =
   | "bache"
@@ -18,42 +19,42 @@ export const CATEGORIAS: Record<TipoReporte, { nombre: string; vigencia: string;
   bache: {
     nombre: "Bache o grieta",
     vigencia: "90 días",
-    icono: '<ellipse cx="12" cy="12" rx="6" ry="4"/><path d="M6 12l-3-3M18 12l3 3M12 8l2-5M11 16l-2 5"/>',
+    icono: '<path class="g" d="M4 3h16l2.5 18h-21z"/><ellipse class="cu" cx="12" cy="16.5" rx="5.2" ry="2.6"/><path class="cus" d="M12 4.8l-1.6 3.6 3.2 2.4-1.8 3" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   mojado: {
     nombre: "Pavimento mojado",
     vigencia: "6 horas",
-    icono: '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
+    icono: '<path class="g" d="M12 2s7 7.5 7 12.5a7 7 0 0 1-14 0C5 9.5 12 2 12 2z"/>',
   },
   piedras: {
     nombre: "Piedras sueltas",
     vigencia: "7 días",
-    icono: '<path d="M3 19l3-5 4 1 1 4zM13 19l1-4 5-1 2 5zM8 12l2-5 4 1 1 5-4 1z"/>',
+    icono: '<circle class="g" cx="7.5" cy="16.5" r="4.5"/><circle class="g" cx="17" cy="17.5" r="3.8"/><circle class="g" cx="12" cy="8.5" r="4.5"/>',
   },
   obstaculo: {
     nombre: "Obstáculo",
     vigencia: "48 horas",
-    icono: '<path d="M5 18l2-7 6-3 5 4 1 6z"/><path d="M3 18h18"/>',
+    icono: '<path class="g" d="M12 2.5L22.5 20.5H1.5z"/><rect class="cu" x="10.8" y="8.5" width="2.4" height="6.2" rx="1.1"/><circle class="cu" cx="12" cy="17.6" r="1.4"/>',
   },
   obra: {
     nombre: "Trabajos en la vía",
     vigencia: "30 días",
-    icono: '<path d="M12 4l5 15H7zM9 14h6M4 19h16"/>',
+    icono: '<path class="g" d="M12 2.5l5 14.5H7z"/><rect class="g" x="3.5" y="17.5" width="17" height="3.5" rx="1.2"/><path class="cus" d="M8.8 9.5h6.4M7.7 13.2h8.6" stroke-width="2"/>',
   },
   rejilla: {
     nombre: "Rejilla",
     vigencia: "365 días",
-    icono: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 12h16"/>',
+    icono: '<rect class="g" x="3" y="3" width="18" height="18" rx="3.5"/><path class="cus" d="M9 3v18M15 3v18M3 12h18" stroke-width="2.2"/>',
   },
   desnivel: {
     nombre: "Desnivel peligroso",
     vigencia: "180 días",
-    icono: '<path d="M3 9h9v8h9"/><path d="M17 4v7M14 8l3 3 3-3"/>',
+    icono: '<path class="g" d="M2 5h9.5v7H22v7H2z"/><path class="gs" d="M16.5 3.5v5.5M14 6.8l2.5 2.6 2.5-2.6" stroke-width="2"/>',
   },
   excelente: {
     nombre: "Excelente pavimento",
     vigencia: "180 días",
-    icono: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>',
+    icono: '<path class="g" d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.4 6.1 20.6l1.2-6.6L2.5 9.4l6.6-.9z"/>',
   },
 };
 export const TIPOS = Object.keys(CATEGORIAS) as TipoReporte[];
@@ -74,6 +75,7 @@ export const DISTANCIA_MAXIMA_M = 500;
 export const MOTIVOS_DENUNCIA = [
   "La información es falsa",
   "Contenido ofensivo",
+  "Foto inapropiada",
   "Está duplicado",
   "Muestra datos de otra persona",
 ];
@@ -85,6 +87,9 @@ export interface Reporte {
   lat: number;
   lon: number;
   comentario: string | null;
+  // Foto de respaldo opcional: miniatura (se ve al abrir) y ampliada (al tocarla).
+  fotoMini: string | null;
+  foto: string | null;
   confirmado: boolean;
   confirmaciones: number;
   hace: string;
@@ -107,6 +112,8 @@ export interface ReporteNuevo {
   posLat: number;
   posLon: number;
   comentario?: string;
+  fotoMiniUrl?: string;
+  fotoUrl?: string;
 }
 
 export interface Area {
@@ -131,6 +138,13 @@ export function listarReportes(
     filtro,
   });
   return apiGet<{ reportes: Reporte[]; grupos: GrupoReportes[] }>(`/reportes?${q}`, token);
+}
+
+// Sube las dos versiones ya achicadas; el servidor las valida al crear el reporte.
+export async function subirFotoReporte(foto: FotoReporte, token: string) {
+  const mini = await apiUpload<{ url: string }>("/uploads", foto.miniatura, token, "mini.jpg");
+  const grande = await apiUpload<{ url: string }>("/uploads", foto.ampliada, token, "foto.jpg");
+  return { fotoMiniUrl: mini.url, fotoUrl: grande.url };
 }
 
 export const crearReporte = (datos: ReporteNuevo, token: string) =>
@@ -178,6 +192,8 @@ export interface ReporteModeracion {
   lat: number;
   lon: number;
   comentario: string | null;
+  fotoMini: string | null;
+  foto: string | null;
   estado: "sin_confirmar" | "confirmado" | "oculto" | "archivado";
   causaArchivo: "vencido" | "resuelto" | "autor" | "moderacion" | null;
   confirmaciones: number;

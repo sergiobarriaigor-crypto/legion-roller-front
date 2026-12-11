@@ -1,31 +1,91 @@
-/* Marcadores en forma de gota, para no confundirlos con los datos del mapa
-   (círculos). Mismo diseño de la maqueta aprobada. */
+/* Marcadores en forma de burbuja (estilo aprobado «A»): círculo de color con el
+   dibujo sólido en blanco y una punta que señala el lugar. Los reportes sin
+   confirmar llevan borde punteado y un «?». */
 .rep {
-  width: 34px;
-  height: 34px;
-  border-radius: 50% 50% 50% 6px;
-  transform: rotate(-45deg);
-  background: #0f1824;
-  border: 3px solid var(--c);
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--c);
+  border: 3px solid #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
 }
-.rep svg {
-  transform: rotate(45deg);
-  width: 19px;
-  height: 19px;
-  fill: none;
-  stroke: #f2ead8;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.rep::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top: 9px solid #fff;
+  border-bottom: 0;
+}
+.rep.sin-punta::after {
+  display: none;
 }
 .rep.sin-confirmar {
   border-style: dashed;
-  opacity: 0.72;
+  opacity: 0.85;
 }
+.rep.sin-confirmar::before {
+  content: "?";
+  position: absolute;
+  right: -7px;
+  top: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  color: #111;
+  font: 800 12px/18px system-ui, sans-serif;
+  text-align: center;
+  z-index: 2;
+}
+
+/* Dibujos: .g relleno, .gs trazo, .cu / .cus recortes del color de fondo. */
+.rep svg,
+.rep-categoria svg {
+  flex: none;
+}
+.rep svg {
+  width: 25px;
+  height: 25px;
+  --f: #fff;
+  --k: var(--c);
+}
+.rep-categoria svg {
+  width: 24px;
+  height: 24px;
+  --f: var(--c);
+  --k: var(--surface-1);
+}
+.rep-categoria[aria-pressed="true"] svg {
+  --k: var(--surface-2);
+}
+.rep svg .g,
+.rep-categoria svg .g {
+  fill: var(--f);
+}
+.rep svg .gs,
+.rep-categoria svg .gs {
+  fill: none;
+  stroke: var(--f);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rep svg .cu,
+.rep-categoria svg .cu {
+  fill: var(--k);
+}
+.rep svg .cus,
+.rep-categoria svg .cus {
+  fill: none;
+  stroke: var(--k);
+}
+
 .rep-grupo {
   width: 40px;
   height: 40px;
@@ -38,14 +98,4 @@
   justify-content: center;
   font-weight: 800;
   font-size: 14px;
-}
-.rep-categoria svg {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  fill: none;
-  stroke: var(--c);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }

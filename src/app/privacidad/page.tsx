@@ -111,6 +111,12 @@ export default function PoliticaPrivacidadPage() {
           Los avisos que dejan de estar vigentes salen del mapa y quedan archivados, no se borran. Si
           tu cuenta se elimina, figuran como de «Usuario eliminado».
         </p>
+        <p>
+          Puedes agregar una foto de respaldo, que es opcional. Antes de subirla se reduce en tu
+          teléfono y se eliminan los datos que trae (ubicación, modelo del teléfono y fecha). La ven
+          los integrantes al abrir el aviso y el equipo moderador. Se borra 30 días después de que el
+          aviso se archive u oculte; el aviso queda sin la foto.
+        </p>
       </Seccion>
 
       <Seccion titulo="Para qué usamos tu información">

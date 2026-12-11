@@ -1,7 +1,9 @@
 "use client";
 
 // Hojas que suben desde abajo: normas, nuevo reporte, detalle y denuncia.
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Capacitor } from "@capacitor/core";
+import { elegirDeGaleriaNativa, tomarFotoNativa } from "@/lib/camaraNativa";
 import {
   CATEGORIAS,
   COLOR_BUENO,
@@ -71,8 +73,12 @@ export function NuevoReporte({
   lugar,
   enviando,
   aviso,
+  foto,
+  procesandoFoto,
   onCambiar,
   onElegirEnMapa,
+  onFoto,
+  onQuitarFoto,
   onPublicar,
   onCerrar,
 }: {
@@ -80,11 +86,30 @@ export function NuevoReporte({
   lugar: string;
   enviando: boolean;
   aviso: string | null;
+  foto: { vista: string; kb: number } | null;
+  procesandoFoto: boolean;
   onCambiar: (valor: Formulario) => void;
   onElegirEnMapa: () => void;
+  onFoto: (archivo: File) => void;
+  onQuitarFoto: () => void;
   onPublicar: () => void;
   onCerrar: () => void;
 }) {
+  const camaraRef = useRef<HTMLInputElement>(null);
+  const galeriaRef = useRef<HTMLInputElement>(null);
+  async function elegir(origen: "camara" | "galeria") {
+    if (Capacitor.isNativePlatform()) {
+      const archivo = origen === "camara" ? await tomarFotoNativa() : await elegirDeGaleriaNativa();
+      if (archivo) onFoto(archivo);
+      return;
+    }
+    (origen === "camara" ? camaraRef : galeriaRef).current?.click();
+  }
+  const alElegirArchivo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = "";
+    if (archivo) onFoto(archivo);
+  };
   return (
     <>
       <h2 className="text-base font-bold text-text-primary">¿Qué hay en este lugar?</h2>
@@ -136,8 +161,35 @@ export function NuevoReporte({
         placeholder="Un detalle corto, opcional (máx. 140)"
         className="mt-3 w-full resize-none rounded-xl border border-border-accent bg-surface-2 px-3 py-2 text-[13px] text-text-primary"
       />
-      {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
-      <button type="button" className={PRINCIPAL} disabled={enviando} onClick={onPublicar}>
+      <h3 className="pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-wider text-text-secondary">Foto de respaldo (opcional)</h3>
+      {foto ? (
+        <div className="relative overflow-hidden rounded-xl border border-border-accent">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={foto.vista} alt="Foto del reporte" className="h-36 w-full object-cover" />
+          <span className="absolute bottom-2 left-2 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-bold text-white">
+            Se enviará como ~{foto.kb} KB
+          </span>
+          <button
+            type="button"
+            onClick={onQuitarFoto}
+            className="absolute right-2 top-2 rounded-full bg-black/65 px-3 py-1.5 text-[11px] font-bold text-white"
+          >
+            Quitar foto
+          </button>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <button type="button" disabled={procesandoFoto} onClick={() => void elegir("camara")} className={`min-h-11 flex-1 px-2 py-2 ${OPCION} disabled:opacity-50`}>
+            {procesandoFoto ? "Preparando…" : "Tomar foto"}
+          </button>
+          <button type="button" disabled={procesandoFoto} onClick={() => void elegir("galeria")} className={`min-h-11 flex-1 px-2 py-2 ${OPCION} disabled:opacity-50`}>
+            Galería
+          </button>
+        </div>
+      )}
+      <input ref={camaraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={alElegirArchivo} />
+      <input ref={galeriaRef} type="file" accept="image/*" className="hidden" onChange={alElegirArchivo} />      {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
+      <button type="button" className={PRINCIPAL} disabled={enviando || procesandoFoto} onClick={onPublicar}>
         {enviando ? "Publicando…" : "Publicar reporte"}
       </button>
       <button type="button" className={SECUNDARIO} onClick={onCerrar}>
@@ -169,6 +221,7 @@ export function Detalle({
   onRetirar: () => void;
 }) {
   const [porRetirar, setPorRetirar] = useState(false);
+  const [verFoto, setVerFoto] = useState(false);
   const c = CATEGORIAS[reporte.tipo];
   const bueno = reporte.tipo === "excelente";
   const color = colorDe(reporte);
@@ -182,7 +235,7 @@ export function Detalle({
       )}
       <div className="flex items-center gap-3">
         <div
-          className={`rep shrink-0 ${reporte.confirmado ? "" : "sin-confirmar"}`}
+          className={`rep sin-punta shrink-0 ${reporte.confirmado ? "" : "sin-confirmar"}`}
           style={conColor(color)}
           dangerouslySetInnerHTML={{ __html: svgDe(reporte.tipo) }}
         />
@@ -195,6 +248,28 @@ export function Detalle({
         </div>
       </div>
       {reporte.comentario && <p className="pt-2.5 text-xs text-text-secondary">“{reporte.comentario}”</p>}
+      {reporte.fotoMini && reporte.foto && (
+        <>
+          <button
+            type="button"
+            onClick={() => setVerFoto(true)}
+            aria-label="Ampliar la foto"
+            className="relative mt-2.5 block w-full overflow-hidden rounded-xl border border-border-accent"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={reporte.fotoMini} alt="Foto del reporte" loading="lazy" decoding="async" className="h-32 w-full object-cover" />
+            <span className="absolute bottom-2 left-2 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-bold text-white">Toca para ampliar</span>
+          </button>
+          {verFoto && (
+            <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black" data-no-swipe>
+              <button type="button" aria-label="Cerrar la foto" onClick={() => setVerFoto(false)} className="absolute inset-0" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={reporte.foto} alt="Foto del reporte, ampliada" className="pointer-events-none relative max-h-full max-w-full object-contain" />
+              <span className="pointer-events-none absolute bottom-6 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">Toca para cerrar</span>
+            </div>
+          )}
+        </>
+      )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pt-2.5 text-xs">
         <dt className="text-text-secondary">Reportado</dt>
         <dd className="text-text-primary">
