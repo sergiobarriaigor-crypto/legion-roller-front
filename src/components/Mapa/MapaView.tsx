@@ -51,6 +51,7 @@ import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
 import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
 import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
 import { PanelMapaAmpliado } from "@/components/Mapa/PanelMapaAmpliado";
+import { formatearDuracionSeg } from "@/lib/duracion";
 import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
@@ -1903,7 +1904,7 @@ export function MapaView() {
             {resumen && (
               <p className="text-xs text-fill-success">
                 Recorrido guardado: {resumen.distanciaKm.toFixed(2)} km en{" "}
-                {Math.round(resumen.duracionSeg / 60)} min.
+                {formatearDuracionSeg(resumen.duracionSeg)}.
               </p>
             )}
           </div>

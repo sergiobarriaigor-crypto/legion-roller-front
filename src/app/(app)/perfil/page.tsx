@@ -585,7 +585,7 @@ export default function PerfilPage() {
                     <p className="text-[10px] text-text-muted">distancia</p>
                   </div>
                   <div>
-                    <p className="text-sm text-text-primary">{Math.round(r.duracionSeg / 60)} min</p>
+                    <p className="text-sm text-text-primary">{formatearDuracion(Math.round(r.duracionSeg / 60))}</p>
                     <p className="text-[10px] text-text-muted">tiempo</p>
                   </div>
                   <div>

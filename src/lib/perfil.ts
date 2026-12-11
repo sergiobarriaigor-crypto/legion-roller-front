@@ -9,13 +9,7 @@ export interface StatsPerfil {
   duracionMinutos: number;
 }
 
-export function formatearDuracion(minutos: number): string {
-  const horas = Math.floor(minutos / 60);
-  const min = minutos % 60;
-  if (horas === 0) return `${min} min`;
-  if (min === 0) return `${horas} h`;
-  return `${horas} h ${min} min`;
-}
+export { formatearDuracion } from "./duracion";
 
 export interface EstadoPerfil {
   texto: string;

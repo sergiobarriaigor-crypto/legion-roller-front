@@ -24,6 +24,7 @@ import { NombreLugar } from "@/components/Mapa/NombreLugar";
 import { CompartirRecorridoModal } from "@/components/Mapa/CompartirRecorridoModal";
 import { Toast } from "@/components/Toast";
 import { resumirTiempos } from "@/lib/descanso";
+import { formatearDuracionSeg } from "@/lib/duracion";
 
 interface Recorrido {
   id: number;
@@ -356,19 +357,19 @@ function FichaRecorrido({
 
       <div className="grid grid-cols-2 gap-2">
         <TarjetaStat etiqueta="Distancia" valor={`${recorrido.distanciaKm.toFixed(2)} km`} destacada />
-        <TarjetaStat etiqueta="Tiempo total" valor={`${Math.round(recorrido.duracionSeg / 60)} min`} />
+        <TarjetaStat etiqueta="Tiempo total" valor={formatearDuracionSeg(recorrido.duracionSeg)} />
         <TarjetaStat etiqueta="Vel. promedio" valor={`${Math.round(velocidadPromedio)} km/h`} />
         <TarjetaStat etiqueta="Vel. máxima" valor={`${Math.round(velocidadMaximaCompleta ?? velocidadMaxima)} km/h`} />
         {tiempos && (
           <>
-            <TarjetaStat etiqueta="Tiempo en movimiento" valor={`${Math.round(tiempos.movimientoSeg / 60)} min`} />
+            <TarjetaStat etiqueta="Tiempo en movimiento" valor={formatearDuracionSeg(tiempos.movimientoSeg)} />
             <TarjetaStat
               etiqueta="Vel. en movimiento"
               valor={
                 tiempos.velocidadMovimiento === null ? "—" : `${Math.round(tiempos.velocidadMovimiento)} km/h`
               }
             />
-            <TarjetaStat etiqueta="Descanso" valor={`${Math.round(tiempos.descansoSeg / 60)} min`} />
+            <TarjetaStat etiqueta="Descanso" valor={formatearDuracionSeg(tiempos.descansoSeg)} />
             <TarjetaStat etiqueta="Pausas" valor={String(tiempos.cantidad)} />
           </>
         )}
@@ -678,7 +679,7 @@ export function MisRutasPanel({
                           className="text-xs text-blue-text"
                         />
                         <span className="text-xs text-text-secondary">
-                          {r.distanciaKm.toFixed(2)} km — {Math.round(r.duracionSeg / 60)} min
+                          {r.distanciaKm.toFixed(2)} km — {formatearDuracionSeg(r.duracionSeg)}
                         </span>
                       </div>
                     </button>

@@ -6,6 +6,7 @@ import {
   type ClasificacionTramo,
 } from "./geo";
 import { cargarImagenComoDataUrl } from "./imagenDataUrl";
+import { formatearDuracionSeg } from "./duracion";
 
 export interface DatosTarjetaRecorrido {
   puntos: PuntoGps[];
@@ -1549,7 +1550,7 @@ function construirListaStats(
 ): ItemStatTarjeta[] {
   const todas: ItemStatTarjeta[] = [
     { clave: "distancia", valor: `${distanciaKm.toFixed(2)} km`, etiqueta: "DISTANCIA", icono: iconoDistancia },
-    { clave: "tiempo", valor: `${Math.round(duracionSeg / 60)} min`, etiqueta: "TIEMPO TOTAL", icono: iconoTiempo },
+    { clave: "tiempo", valor: formatearDuracionSeg(duracionSeg), etiqueta: "TIEMPO TOTAL", icono: iconoTiempo },
     { clave: "promedio", valor: `${Math.round(datos.velocidadPromedio)} km/h`, etiqueta: "VEL. PROMEDIO", icono: iconoVelocidad },
     { clave: "maxima", valor: `${Math.round(datos.velocidadMaxima)} km/h`, etiqueta: "VEL. MÁXIMA", icono: iconoRayo },
   ];
@@ -1774,7 +1775,7 @@ function zonasMapaCompleto(alto: number) {
 
 // GPS-06: linea con las estadisticas de descanso, comun a las dos plantillas.
 function lineaDescansoTarjetaSvg(descanso: NonNullable<DatosTarjetaRecorrido["descanso"]>, y: number): string {
-  const texto = `En movimiento ${Math.round(descanso.movimientoSeg / 60)} min · Descanso ${Math.round(descanso.descansoSeg / 60)} min · ${descanso.pausas} ${descanso.pausas === 1 ? "pausa" : "pausas"}`;
+  const texto = `En movimiento ${formatearDuracionSeg(descanso.movimientoSeg)} · Descanso ${formatearDuracionSeg(descanso.descansoSeg)} ·${descanso.pausas} ${descanso.pausas === 1 ? "pausa" : "pausas"}`;
   return `<text x="${ANCHO / 2}" y="${y}" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" font-weight="600" fill="#f2ead8">${escapeXml(texto)}</text>`;
 }
 
@@ -1821,15 +1822,25 @@ function construirSvgMapaCompleto(
           : "";
       // Número grande y unidad chica al lado, con el tamaño ajustado al ancho
       // de la columna para que las cifras nunca se pisen entre sí.
-      const [numero, ...unidadPartes] = s.valor.split(" ");
-      const unidad = unidadPartes.join(" ");
+      // Los números van grandes y las unidades chicas («3 h 15 min» incluido).
+      const partes = s.valor.split(" ");
+      const largoNumeros = partes.filter((p) => /^\d/.test(p)).join("").length;
+      const largoUnidades = partes.filter((p) => !/^\d/.test(p)).join(" ").length;
       const fuente = Math.min(
         fuenteValor,
-        Math.floor((anchoColumna - 24) / (numero.length * 0.62 + (unidad.length + 1) * 0.28)),
+        Math.floor((anchoColumna - 24) / (largoNumeros * 0.62 + (largoUnidades + partes.length - 1) * 0.28)),
       );
+      const valorSvg = partes
+        .map((p, n) => {
+          const dx = n === 0 ? "" : ` dx="6"`;
+          return /^\d/.test(p)
+            ? `<tspan${dx} font-size="${fuente}" font-weight="800" fill="#f7f0de">${escapeXml(p)}</tspan>`
+            : `<tspan${dx} font-size="${Math.round(fuente * 0.45)}" font-weight="700" fill="${GRIS_TEXTO}">${escapeXml(p)}</tspan>`;
+        })
+        .join("");
       return `
         ${separador}
-        <text x="${cx}" y="${valorY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fuente}" font-weight="800" fill="#f7f0de">${escapeXml(numero)}<tspan dx="6" font-size="${Math.round(fuente * 0.45)}" font-weight="700" fill="${GRIS_TEXTO}">${escapeXml(unidad)}</tspan></text>
+        <text x="${cx}" y="${valorY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fuente}">${valorSvg}</text>
         <text x="${cx}" y="${etiquetaY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="1.5" fill="${DORADO}">${escapeXml(s.etiqueta)}</text>
       `;
     })
@@ -2009,7 +2020,7 @@ function construirSvg(
         <rect x="${cajaX}" y="${cajaStatsY}" width="${anchoCaja}" height="${cajaStatsAlto}" rx="16" fill="${FONDO_CAJA}" stroke="${DORADO_BORDE}" stroke-width="1.5" opacity="0.9" filter="url(#resplandorDorado)"/>
         <rect x="${cajaX}" y="${cajaStatsY}" width="${anchoCaja}" height="${cajaStatsAlto}" rx="16" fill="${FONDO_CAJA}" stroke="${DORADO_BORDE}" stroke-width="1.2"/>
         ${s.icono(cx, iconoY)}
-        <text x="${cx}" y="${valorY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="34" font-weight="800" fill="${DORADO}">${escapeXml(s.valor)}</text>
+        <text x="${cx}" y="${valorY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${Math.min(34, Math.floor((anchoCaja - 14) / (s.valor.length * 0.5)))}" font-weight="800" fill="${DORADO}">${escapeXml(s.valor)}</text>
         <text x="${cx}" y="${etiquetaY}" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="600" letter-spacing="0.3" fill="${GRIS_TEXTO}">${escapeXml(s.etiqueta)}</text>
       `;
     })
@@ -3441,7 +3452,7 @@ function dibujarCuadroVideo(
     ctx.fillStyle = DORADO;
     ctx.font = "800 46px Arial, sans-serif";
     ctx.fillText(
-      `${distanciaMostrar.toFixed(2)} km · ${Math.round(duracionMostrar / 60)} min`,
+      `${distanciaMostrar.toFixed(2)} km · ${formatearDuracionSeg(duracionMostrar)}`,
       ANCHO_VIDEO / 2,
       ALTO_VIDEO - 190,
     );
@@ -3668,7 +3679,7 @@ function dibujarCuadroVideo(
   ctx.fillText("DISTANCIA", 28, 76);
   ctx.fillStyle = DORADO;
   ctx.font = "800 38px Arial, sans-serif";
-  ctx.fillText(`${Math.round(duracionMostrar / 60)} min`, ANCHO_VIDEO / 2 + 20, 52);
+  ctx.fillText(formatearDuracionSeg(duracionMostrar), ANCHO_VIDEO / 2 + 20, 52);
   ctx.fillStyle = GRIS_TEXTO;
   ctx.font = "600 15px Arial, sans-serif";
   ctx.fillText("TIEMPO", ANCHO_VIDEO / 2 + 20, 76);
