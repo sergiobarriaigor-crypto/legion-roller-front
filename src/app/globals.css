@@ -164,6 +164,16 @@ body {
 .panel-ampliado .btn-recorrido-patinar {
   min-height: 44px;
   border-radius: 9999px;
+  background: rgba(11, 18, 28, 0.65);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+/* Vidrio: el mapa se alcanza a ver a través de los botones. */
+.panel-ampliado .btn-recorrido-finalizar,
+.panel-ampliado .btn-recorrido-descanso {
+  border-color: rgba(231, 193, 104, 0.6);
+  background: rgba(11, 18, 28, 0.35);
+  color: #fff;
 }
 
 /* Opciones de «¿Quieres mapear tu ruta?». */
@@ -180,7 +190,8 @@ body {
 }
 /* Presionado: dorado, mientras se mantiene el dedo y un instante después. */
 .btn-recorrido:active,
-.btn-recorrido-pulsado {
+.btn-recorrido-pulsado,
+.panel-ampliado .btn-recorrido.btn-recorrido-pulsado {
   border-color: var(--text-accent);
   background: var(--fill-primary);
   color: var(--on-primary);

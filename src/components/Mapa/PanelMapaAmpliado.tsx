@@ -23,7 +23,7 @@ export function PanelMapaAmpliado({ km, children }: { km: number | null; childre
         type="button"
         aria-label="Mostrar botones"
         onClick={() => setAbierto(true)}
-        className="absolute bottom-2 left-2 z-[1000] flex h-11 items-center gap-2 rounded-full border-[1.5px] border-border-accent bg-page-bg px-4 text-sm font-semibold text-text-accent shadow-[0_0_12px_rgba(201,154,61,0.55)] active:scale-95"
+        className="absolute bottom-2 left-2 z-[1000] flex h-11 items-center gap-2 rounded-full border-[1.5px] border-border-accent bg-page-bg/65 backdrop-blur-sm px-4 text-sm font-semibold text-text-accent shadow-[0_0_12px_rgba(201,154,61,0.55)] active:scale-95"
       >
         <span className="btn-logo btn-logo-patin" style={{ width: 24, height: 24 }} aria-hidden="true" />
         {distancia} km
@@ -33,7 +33,7 @@ export function PanelMapaAmpliado({ km, children }: { km: number | null; childre
   }
 
   return (
-    <div className={`${POSICION} w-36 gap-1.5 rounded-card border border-border bg-page-bg/95 p-1.5`}>
+    <div className={`${POSICION} w-36 gap-1.5 rounded-card border-[1.5px] border-border-accent bg-page-bg/65 p-1.5 backdrop-blur-sm`}>
       <div className="flex items-center justify-between gap-2">
         <p className="pl-1 text-base font-bold text-text-accent">
           {distancia} <span className="text-xs font-normal text-text-primary">km</span>
