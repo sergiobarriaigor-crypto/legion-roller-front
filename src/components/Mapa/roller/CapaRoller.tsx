@@ -72,6 +72,8 @@ export function CapaRoller({
     }
 
     function mostrarFicha(e: L.LeafletMouseEvent) {
+      // Mientras se elige el lugar de un reporte, el toque es para el pin.
+      if (map.getContainer().classList.contains("eligiendo-punto")) return;
       const gl = visorRef.current?.mapaGL();
       if (!gl?.isStyleLoaded()) return;
       const p = gl.project([e.latlng.lng, e.latlng.lat]);

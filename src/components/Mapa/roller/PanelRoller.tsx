@@ -2,6 +2,13 @@
 
 import { useState } from "react";
 import { COLORES, seccionesLeyenda, type Simbolo, type VistaRoller } from "@/lib/mapaRoller/estilo";
+import type { FiltroReportes } from "@/lib/reportes";
+
+const FILTROS: { valor: FiltroReportes; nombre: string }[] = [
+  { valor: "todo", nombre: "Todo" },
+  { valor: "cuidado", nombre: "Precauciones" },
+  { valor: "bueno", nombre: "Buen pavimento" },
+];
 
 const VISTAS: { valor: VistaRoller; nombre: string }[] = [
   { valor: "vias", nombre: "Tipo de vía" },
@@ -15,12 +22,16 @@ export function PanelRoller({
   onVista,
   onOcultas,
   ampliado,
+  filtroReportes,
+  onFiltroReportes,
 }: {
   vista: VistaRoller;
   ocultas: ReadonlySet<Simbolo>;
   onVista: (vista: VistaRoller) => void;
   onOcultas: (ocultas: ReadonlySet<Simbolo>) => void;
   ampliado: boolean;
+  filtroReportes: FiltroReportes;
+  onFiltroReportes: (filtro: FiltroReportes) => void;
 }) {
   const [leyendaAbierta, setLeyendaAbierta] = useState(false);
 
@@ -73,6 +84,21 @@ export function PanelRoller({
             <span>Leyenda</span>
             <span>▾</span>
           </button>
+          <h3 className="pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-text-secondary">Reportes de patinadores</h3>
+          <div role="group" aria-label="Filtro de reportes" className="flex gap-1.5">
+            {FILTROS.map((f) => (
+              <button
+                key={f.valor}
+                type="button"
+                aria-pressed={filtroReportes === f.valor}
+                onClick={() => onFiltroReportes(f.valor)}
+                className={`flex-1 rounded-xl border border-border-accent px-1 py-2 text-xs ${filtroReportes === f.valor ? "bg-surface-2 font-bold text-text-accent" : "text-text-primary"}`}
+              >
+                {f.nombre}
+              </button>
+            ))}
+          </div>
+          <p className="py-1 text-[11px] text-text-secondary">Las gotas son reportes; con borde punteado, sin confirmar.</p>
           {seccionesLeyenda(vista).map((s) => (
             <div key={s.titulo}>
               <h3 className="pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-text-secondary">{s.titulo}</h3>

@@ -24,6 +24,7 @@ import { IconCrop } from "@tabler/icons-react";
 import { Avatar } from "@/components/Avatar";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { BarraFormatoTexto } from "@/components/BarraFormatoTexto";
+import { ModeracionReportes } from "@/components/Admin/ModeracionReportes";
 import { renderizarTextoFormateado } from "@/lib/textoFormateado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
@@ -113,7 +114,7 @@ const FORM_VACIO = {
   audiencia: "todos" as string,
 };
 
-type SubTab = "publicaciones" | "integrantes";
+type SubTab = "publicaciones" | "integrantes" | "reportes";
 
 export default function AdminPage() {
   const { sesion } = useSession();
@@ -586,9 +587,20 @@ export default function AdminPage() {
         >
           Integrantes
         </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("reportes")}
+          className={`flex-1 rounded-app px-3 py-2 text-sm ${
+            subTab === "reportes" ? "btn-hero" : "card text-text-secondary"
+          }`}
+        >
+          Reportes
+        </button>
       </div>
 
       {error && <p className="text-xs text-fill-warning">{error}</p>}
+
+      {subTab === "reportes" && token && <ModeracionReportes token={token} />}
 
       {subTab === "publicaciones" && (
         <>

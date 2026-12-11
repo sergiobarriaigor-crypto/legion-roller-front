@@ -99,6 +99,20 @@ export default function PoliticaPrivacidadPage() {
         </p>
       </Seccion>
 
+      <Seccion titulo="Reportes del mapa">
+        <p>
+          Si publicas un aviso en el mapa (un bache, pavimento mojado, etc.) guardamos el lugar del
+          aviso, su categoría, tu comentario, la fecha y qué cuenta lo creó, así como las
+          confirmaciones y denuncias. Los demás integrantes no ven tu nombre; el equipo moderador sí
+          puede consultarlo, y esa consulta queda registrada. La ubicación desde la que reportas se
+          usa solo para comprobar la distancia y no se guarda.
+        </p>
+        <p>
+          Los avisos que dejan de estar vigentes salen del mapa y quedan archivados, no se borran. Si
+          tu cuenta se elimina, figuran como de «Usuario eliminado».
+        </p>
+      </Seccion>
+
       <Seccion titulo="Para qué usamos tu información">
         <ul className="list-disc space-y-1 pl-5">
           <li>Crear y proteger tu cuenta, y verificar que sos parte del grupo.</li>

@@ -1,0 +1,51 @@
+/* Marcadores en forma de gota, para no confundirlos con los datos del mapa
+   (círculos). Mismo diseño de la maqueta aprobada. */
+.rep {
+  width: 34px;
+  height: 34px;
+  border-radius: 50% 50% 50% 6px;
+  transform: rotate(-45deg);
+  background: #0f1824;
+  border: 3px solid var(--c);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+.rep svg {
+  transform: rotate(45deg);
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: #f2ead8;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rep.sin-confirmar {
+  border-style: dashed;
+  opacity: 0.72;
+}
+.rep-grupo {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: #0f1824;
+  border: 2px solid #e7c168;
+  color: #f2ead8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+}
+.rep-categoria svg {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

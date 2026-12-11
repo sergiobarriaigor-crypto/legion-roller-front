@@ -58,6 +58,8 @@ import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
 import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
+import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
+import type { FiltroReportes } from "@/lib/reportes";
 import type { Simbolo, VistaRoller } from "@/lib/mapaRoller/estilo";
 
 const MAX_CARACTERES_RECONOCIMIENTO = 100;
@@ -406,6 +408,7 @@ export function MapaView() {
   const [soportaRoller] = useState(soportaWebGL2);
   const [vistaRoller, setVistaRoller] = useState<VistaRoller>(ultimaVistaRoller);
   const [ocultasRoller, setOcultasRoller] = useState<ReadonlySet<Simbolo>>(() => new Set());
+  const [filtroReportes, setFiltroReportes] = useState<FiltroReportes>("todo");
   // Lo lee el callback de posición, que no ve el estado actualizado.
   const rollerActivoRef = useRef(false);
   const mapa3DRef = useRef<Mapa3DHandle | null>(null);
@@ -1566,6 +1569,9 @@ export function MapaView() {
               url={CAPAS_MAPA[capaMapa].url}
             />
           )}
+          {capaMapa === "roller" && token && sesion?.id != null && (
+            <CapaReportes token={token} miembroId={sesion.id} filtro={filtroReportes} ampliado={pantallaCompleta} />
+          )}
           {capaMapa === "satelite" && (
             // Capa transparente con calles/nombres/límites, para no perder la
             // orientación sobre la imagen satelital (pedido del usuario).
@@ -1702,6 +1708,8 @@ export function MapaView() {
             onVista={cambiarVistaRoller}
             onOcultas={setOcultasRoller}
             ampliado={pantallaCompleta}
+            filtroReportes={filtroReportes}
+            onFiltroReportes={setFiltroReportes}
           />
         )}
 
