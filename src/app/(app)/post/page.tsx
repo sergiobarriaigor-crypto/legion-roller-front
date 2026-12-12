@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
-import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop } from "@tabler/icons-react";
+import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconSend, IconX } from "@tabler/icons-react";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { useSession } from "@/context/SessionContext";
 import { useBorradorPost } from "@/context/BorradorPostContext";
@@ -417,6 +417,36 @@ export default function PostPage() {
     return <p className="text-sm text-text-secondary">Cargando...</p>;
   }
 
+  function abrirSelectorFotos() {
+    if (Capacitor.isNativePlatform()) {
+      elegirFotosNativo();
+    } else {
+      fotoInputRef.current?.click();
+    }
+  }
+
+  const tarjetaFoto = (url: string, i: number, clase: string) => (
+    <div key={url} className={`relative min-h-0 overflow-hidden ${clase}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="Foto elegida" className="h-full w-full object-cover" />
+      <button
+        type="button"
+        onClick={() => quitarFoto(i)}
+        aria-label="Quitar foto"
+        className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
+      >
+        <IconX size={14} />
+      </button>
+      <button
+        type="button"
+        onClick={() => setEncuadrando({ index: i, url })}
+        aria-label="Ajustar encuadre"
+        className="absolute bottom-2 left-2 flex h-7 w-7 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
+      >
+        <IconCrop size={14} />
+      </button>
+    </div>
+  );
   return (
     <div className="flex flex-col gap-3">
       <BarraHistorias />
@@ -432,15 +462,127 @@ export default function PostPage() {
               Comparte tu experiencia
             </button>
           ) : (
-            <form onSubmit={publicar} className="flex flex-col gap-2">
+            <form onSubmit={publicar} className="flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <Avatar fotoUrl={null} nombre={sesion?.nombre ?? ""} tamano={40} />
+                <div>
+                  <p className="text-sm font-semibold text-text-primary">Nueva publicación</p>
+                  <p className="text-xs text-text-secondary">Comparte tu experiencia con la Legión</p>
+                </div>
+              </div>
+
+              <input
+                ref={fotoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={onFotosElegidas}
+                className="hidden"
+              />
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept="video/*"
+                onChange={onVideoElegido}
+                className="hidden"
+              />
+
+              <div className="relative h-[250px] overflow-hidden rounded-[22px] bg-surface-2">
+                {tipoMedia === "video" ? (
+                  <>
+                    {videoUrl && <video src={videoUrl} controls className="h-full w-full object-cover" />}
+                    <span className="absolute left-2 top-2 z-10 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-[11px] font-bold text-text-accent">
+                      Video
+                    </span>
+                    <button
+                      type="button"
+                      onClick={quitarVideo}
+                      aria-label="Quitar video"
+                      className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
+                    >
+                      <IconX size={14} />
+                    </button>
+                  </>
+                ) : fotos.length === 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={subiendoFotos || subiendoVideo}
+                      onClick={abrirSelectorFotos}
+                      className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-border-accent/55 bg-[radial-gradient(circle_at_50%_35%,rgba(201,154,61,0.22),#152234_70%)] disabled:opacity-70"
+                    >
+                      {subiendoFotos || subiendoVideo ? (
+                        <p className="text-sm font-semibold text-text-primary">
+                          {subiendoVideo ? "Subiendo video..." : "Subiendo..."}
+                        </p>
+                      ) : (
+                        <>
+                          <span className="flex h-16 w-16 items-center justify-center rounded-full border border-border-accent/50 bg-bg-accent text-text-accent">
+                            <IconCamera size={30} />
+                          </span>
+                          <span className="text-[15px] font-bold text-text-primary">Agrega tus fotos</span>
+                          <span className="text-xs text-text-secondary">
+                            Hasta {MAX_FOTOS_POR_POST} · toca para elegir
+                          </span>
+                        </>
+                      )}
+                    </button>
+                    {!subiendoFotos && !subiendoVideo && (
+                      <button
+                        type="button"
+                        onClick={() => videoInputRef.current?.click()}
+                        className="absolute bottom-3 right-3 z-10 flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/70 px-3 py-2 text-xs text-text-primary"
+                      >
+                        <IconVideo size={16} className="text-text-accent" />
+                        Usar video
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div
+                      className={`grid h-full w-full gap-1 ${
+                        fotos.length === 1
+                          ? "grid-cols-1"
+                          : fotos.length === 2
+                            ? "grid-cols-2"
+                            : "grid-cols-[1.35fr_1fr] grid-rows-2"
+                      }`}
+                    >
+                      {fotos.map((url, i) =>
+                        tarjetaFoto(url, i, fotos.length === 3 && i === 0 ? "row-span-2" : ""),
+                      )}
+                    </div>
+                    <span className="absolute left-2 top-2 z-10 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-[11px] font-bold text-text-accent">
+                      {fotos.length}/{MAX_FOTOS_POR_POST}
+                    </span>
+                    {fotos.length < MAX_FOTOS_POR_POST && !subiendoFotos && (
+                      <button
+                        type="button"
+                        onClick={abrirSelectorFotos}
+                        className="absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/75 px-3 py-2 text-xs text-text-primary"
+                      >
+                        <IconPlus size={15} className="text-text-accent" />
+                        Agregar
+                      </button>
+                    )}
+                    {subiendoFotos && (
+                      <div className="absolute inset-0 z-20 flex items-center justify-center bg-page-bg/60 text-sm font-semibold text-text-primary">
+                        Subiendo...
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
               <input
                 type="text"
                 autoComplete="off"
                 {...noAutofillTitulo}
-                placeholder="Título"
+                placeholder="Ponle un título"
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
-                className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
+                className="w-full border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
               />
               <textarea
                 ref={resenaRef}
@@ -450,11 +592,11 @@ export default function PostPage() {
                 value={resena}
                 onChange={(e) => setResena(e.target.value)}
                 rows={3}
-                className="resize-none overflow-hidden rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
+                className="w-full resize-none overflow-hidden bg-transparent px-0.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
               />
 
               {ubicacion ? (
-                <div className="flex w-fit items-center gap-1 rounded-full bg-surface-2 px-3 py-1 text-xs text-text-secondary">
+                <div className="flex w-fit items-center gap-1 rounded-full bg-surface-2 px-3 py-1.5 text-xs text-text-secondary">
                   <IconMapPin size={14} />
                   {ubicacion}
                   <button
@@ -476,119 +618,28 @@ export default function PostPage() {
                 <button
                   type="button"
                   onClick={() => setMostrarSelectorUbicacion(true)}
-                  className="flex w-fit items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-text-secondary"
+                  className="flex w-fit items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs text-text-secondary"
                 >
                   <IconMapPin size={14} />
                   Agregar ubicación
                 </button>
               )}
 
-              {tipoMedia === "video" ? (
-                <div className="flex flex-col gap-1">
-                  {subiendoVideo ? (
-                    <p className="text-xs text-text-secondary">Subiendo video...</p>
-                  ) : (
-                    videoUrl && <video src={videoUrl} controls className="w-full rounded-app" />
-                  )}
-                  <button
-                    type="button"
-                    onClick={quitarVideo}
-                    className="w-fit text-xs text-fill-warning underline"
-                  >
-                    Quitar video
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {fotos.length > 0 && (
-                    <div className="flex gap-2">
-                      {fotos.map((url, i) => (
-                        <div key={url} className="relative">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={url} alt="Foto elegida" className="h-16 w-16 rounded-app object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => quitarFoto(i)}
-                            className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-page-bg text-xs text-fill-warning"
-                          >
-                            ✕
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEncuadrando({ index: i, url })}
-                            aria-label="Ajustar encuadre"
-                            className="absolute -bottom-1 -left-1 flex h-5 w-5 items-center justify-center rounded-full bg-page-bg text-text-secondary"
-                          >
-                            <IconCrop size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-3">
-                    {fotos.length < MAX_FOTOS_POR_POST && (
-                      <>
-                        <input
-                          ref={fotoInputRef}
-                          type="file"
-                          accept="image/*"
-                          multiple
-                          onChange={onFotosElegidas}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          disabled={subiendoFotos}
-                          onClick={() => (Capacitor.isNativePlatform() ? elegirFotosNativo() : fotoInputRef.current?.click())}
-                          className="rounded-app border border-border px-4 py-2 text-sm text-text-secondary disabled:opacity-60"
-                        >
-                          {subiendoFotos
-                            ? "Subiendo..."
-                            : fotos.length === 0
-                              ? `Agregar fotos (hasta ${MAX_FOTOS_POR_POST}, opcional)`
-                              : "Agregar más fotos"}
-                        </button>
-                      </>
-                    )}
-                    {fotos.length === 0 && (
-                      <>
-                        <input
-                          ref={videoInputRef}
-                          type="file"
-                          accept="video/*"
-                          onChange={onVideoElegido}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => videoInputRef.current?.click()}
-                          className="flex items-center gap-1 text-xs text-text-secondary underline"
-                        >
-                          <IconVideo size={14} />
-                          Agregar video en su lugar
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </>
-              )}
-
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={enviando || subiendoVideo || subiendoFotos}
-                  className="btn-hero flex-1 rounded-app px-4 py-2 text-sm disabled:opacity-60"
-                >
-                  {enviando ? "Publicando..." : "Publicar"}
-                </button>
-                <button
-                  type="button"
-                  onClick={limpiarCompose}
-                  className="rounded-app border border-border px-4 py-2 text-sm text-text-secondary"
-                >
-                  Cancelar
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={enviando || subiendoVideo || subiendoFotos}
+                className="btn-hero flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px] px-4 text-[15px] disabled:opacity-60"
+              >
+                {enviando ? "Publicando..." : "Publicar"}
+                {!enviando && <IconSend size={18} />}
+              </button>
+              <button
+                type="button"
+                onClick={limpiarCompose}
+                className="w-full py-1 text-center text-sm text-text-secondary"
+              >
+                Cancelar
+              </button>
             </form>
           )}
         </div>
@@ -631,7 +682,12 @@ export default function PostPage() {
       {error && <p className="text-xs text-fill-warning">{error}</p>}
 
       {posts.length === 0 && (
-        <p className="text-sm text-text-secondary">Todavía no hay publicaciones.</p>
+        <div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-legion-roller-mini.png" alt="" className="h-16 w-16 opacity-60" />
+          <p className="text-sm font-semibold text-text-primary">Aún no hay publicaciones</p>
+          <p className="text-xs text-text-secondary">Sé el primero en compartir tu experiencia con la Legión.</p>
+        </div>
       )}
 
       {posts.map((p) => {
