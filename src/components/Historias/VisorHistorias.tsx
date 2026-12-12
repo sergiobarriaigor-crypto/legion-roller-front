@@ -32,6 +32,7 @@ import { PanelSocialHistoria } from "@/components/Historias/PanelSocialHistoria"
 import { PanelEcosHistoria } from "@/components/Historias/PanelEcosHistoria";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { compartirConLink } from "@/lib/compartir";
+import { POSTER_TRANSPARENTE } from "@/lib/videoMiniatura";
 
 const DURACION_FOTO_MS = DURACION_FOTO_HISTORIA_SEG * 1000;
 const UMBRAL_SWIPE_CIERRE_PX = 80;
@@ -591,6 +592,7 @@ export function VisorHistorias({
                 ref={videoRef}
                 key={historia.id}
                 src={historia.mediaUrl}
+                poster={POSTER_TRANSPARENTE}
                 className="h-full w-full object-cover"
                 autoPlay
                 muted={!!historia.musicaUrl}

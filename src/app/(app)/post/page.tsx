@@ -22,6 +22,7 @@ import { generarTarjetaCompartirPost } from "@/lib/tarjetaPost";
 import { forzarHttps } from "@/lib/imagenDataUrl";
 import { compartirConLink } from "@/lib/compartir";
 import { Toast } from "@/components/Toast";
+import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 const MAX_FOTOS_POR_POST = 3;
 const DURACION_MAXIMA_VIDEO_SEG = 50;
@@ -490,7 +491,15 @@ export default function PostPage() {
               <div className="relative h-[250px] overflow-hidden rounded-[22px] bg-surface-2">
                 {tipoMedia === "video" ? (
                   <>
-                    {videoUrl && <video src={videoUrl} controls className="h-full w-full object-cover" />}
+                    {videoUrl && (
+                      <video
+                        src={urlConPrimerCuadro(videoUrl)}
+                        controls
+                        preload="metadata"
+                        playsInline
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     <span className="absolute left-2 top-2 z-10 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-[11px] font-bold text-text-accent">
                       Video
                     </span>
@@ -732,7 +741,13 @@ export default function PostPage() {
             <p className="text-sm text-text-secondary">{p.resena}</p>
 
             {p.tipo === "video" && p.videoUrl ? (
-              <video src={p.videoUrl} controls className="w-full rounded-app" />
+              <video
+                src={urlConPrimerCuadro(p.videoUrl)}
+                controls
+                preload="metadata"
+                playsInline
+                className="w-full rounded-app"
+              />
             ) : (
               <CarruselFotos fotos={p.fotos} alt={p.titulo} />
             )}

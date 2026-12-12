@@ -2,6 +2,7 @@
 
 import { IconX } from "@tabler/icons-react";
 import type { Historia } from "@/lib/historias";
+import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 // Ventana emergente que aparece al tocar una notificación de mención en la
 // campana — vista previa de la historia + la decisión de republicarla o no.
@@ -33,10 +34,11 @@ export function PopupMencion({
         <div className="relative max-h-64 w-full bg-black">
           {historia.tipo === "video" ? (
             <video
-              src={historia.mediaUrl}
+              src={urlConPrimerCuadro(historia.mediaUrl)}
               className="mx-auto max-h-64 w-auto object-contain"
               muted
               playsInline
+              preload="metadata"
             />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element

@@ -36,6 +36,7 @@ import {
   type FiltroFecha,
 } from "@/lib/tiempo";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 interface RecorridoResumen {
   id: number;
@@ -484,7 +485,13 @@ export default function PerfilPage() {
             >
               {p.tipo === "video" && p.videoUrl ? (
                 <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-app bg-surface-2">
-                  <video src={p.videoUrl} muted preload="metadata" className="h-full w-full object-cover" />
+                  <video
+                    src={urlConPrimerCuadro(p.videoUrl)}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-cover"
+                  />
                   <IconPlayerPlay
                     size={18}
                     className="absolute inset-0 m-auto text-white"
