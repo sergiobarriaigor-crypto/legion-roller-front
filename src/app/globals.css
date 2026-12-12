@@ -445,3 +445,19 @@ body {
 .popup-patinador .leaflet-popup-tip-container {
   display: none;
 }
+
+/* Barra de progreso sin porcentaje (video 3D): el servidor no informa el avance real. */
+@keyframes barraIndeterminada {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+.barra-indeterminada {
+  animation: barraIndeterminada 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra-indeterminada {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}

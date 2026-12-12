@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
+import { CintaVideoRecorrido } from "@/components/CintaVideoRecorrido";
 import { EmergenciaBanner } from "@/components/EmergenciaBanner";
 import { SwipeNavigator } from "@/components/SwipeNavigator";
 import { useSession } from "@/context/SessionContext";
@@ -132,6 +133,7 @@ export default function AppGroupLayout({
             altura útil a algo que ya es de por sí una pantalla larga para
             navegar (los mensajes) -- se oculta ahí, igual que hacen
             WhatsApp/Telegram/Messenger. "/chat" (la lista) la sigue mostrando. */}
+        {sesion.rol !== "visitante" && <CintaVideoRecorrido ocultarCinta={enConversacionChat} />}
         {!enConversacionChat && <BottomNav />}
       </div>
     </EmergenciaProvider>

@@ -19,6 +19,11 @@ import {
   IconTag,
   IconCrop,
   IconPencil,
+  IconCheck,
+  IconMapPin,
+  IconPlayerPlay,
+  IconBuildingSkyscraper,
+  IconWorld,
 } from "@tabler/icons-react";
 import { apiGet, apiUpload, apiPost, ApiError } from "@/lib/api";
 import {
@@ -38,8 +43,15 @@ import {
 import { calcularInsignias } from "@/lib/insigniasRecorrido";
 import { generarVideoRecorridoV2, type EtapaVideoRecorridoV2 } from "@/lib/video2dV2/generarVideoRecorridoV2";
 import { verificarCompatibilidadV2 } from "@/lib/video2dV2/compatibilidadV2";
+import {
+  descartarTrabajoVideo,
+  iniciarTrabajoVideo,
+  marcarModalVideoVisible,
+  useTrabajoVideo,
+} from "@/lib/videoRecorridoTrabajo";
 import { EditorEncuadreFoto } from "@/components/EditorEncuadreFoto";
 import { VisorImagenCompleta } from "@/components/Mapa/VisorImagenCompleta";
+import { VistaPreviaTrazado } from "@/components/Mapa/VistaPreviaTrazado";
 import {
   solicitarFlyover,
   estadoFlyoverPorRecorrido,
@@ -163,12 +175,15 @@ export function CompartirRecorridoModal({
   onClose,
   onPublicado,
   distanciaMaximaPreviaKm,
+  tabInicial,
 }: {
   datos: DatosTarjetaRecorrido;
   recorridoId: number;
   token: string | null;
   onClose: () => void;
   onPublicado?: () => void;
+  // Pestaña con la que abre (la cinta global abre directo en "video").
+  tabInicial?: Tab;
   // Distancia del recorrido más largo entre los otros del usuario -- solo
   // para la insignia "Tu recorrido más largo" de la tarjeta de imagen.
   distanciaMaximaPreviaKm?: number;
@@ -210,17 +225,31 @@ export function CompartirRecorridoModal({
   // título/comentario, que no se dibujan en la tarjeta), se genera una sola
   // vez bajo demanda al entrar a la pestaña "Video" — a diferencia de la
   // imagen no se regenera solo, porque tarda varios segundos reales.
-  const [tab, setTab] = useState<Tab>("imagen");
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
-  const [generandoVideo, setGenerandoVideo] = useState(false);
+  const [tab, setTab] = useState<Tab>(tabInicial ?? "imagen");
+  // El video ya NO se genera con estado local de esta ventana: el trabajo vive
+  // en videoRecorridoTrabajo.ts, así sigue corriendo si se cierra la ventana o
+  // se navega por la app (la cinta global muestra el avance). Acá solo se lee,
+  // y solo si el trabajo es de ESTE recorrido.
+  const trabajoVideo = useTrabajoVideo();
+  const trabajoEsMio = trabajoVideo.contexto?.recorridoId === recorridoId;
+  const videoUrl = trabajoEsMio ? trabajoVideo.url : null;
+  const videoBlob = trabajoEsMio ? trabajoVideo.blob : null;
+  const generandoVideo = trabajoEsMio && trabajoVideo.estado === "generando";
+  // Otro recorrido ya está generando su video: solo se genera uno a la vez.
+  const otroVideoGenerando = !trabajoEsMio && trabajoVideo.estado === "generando";
   // Etapa simple de progreso (Preparando/Generando/Finalizando) -- ver
   // generarVideoRecorridoV2.ts. El motor clásico (V1, usado como fallback)
   // no reporta etapas propias, así que para ese camino se deja fija en
   // "generando" durante toda la espera.
-  const [etapaVideo, setEtapaVideo] = useState<EtapaVideoRecorridoV2>("preparando");
-  const [errorVideo, setErrorVideo] = useState("");
-  const videoBlobUrlRef = useRef<string | null>(null);
+  const etapaVideo = trabajoVideo.etapa;
+  const porcentajeVideo = trabajoVideo.porcentaje;
+  const errorVideo = trabajoEsMio && trabajoVideo.estado === "error" ? trabajoVideo.error : "";
+
+  // Mientras esta ventana está abierta, la cinta y el aviso globales se ocultan.
+  useEffect(() => {
+    marcarModalVideoVisible(true);
+    return () => marcarModalVideoVisible(false);
+  }, []);
   // Fotos opcionales del video (nunca obligatorias, ver tarjetaRecorrido.ts)
   // -- se eligen ANTES de generar, en la pantalla de configuración de la
   // pestaña "Video". Las dos secciones son independientes entre sí (se puede
@@ -261,15 +290,6 @@ export function CompartirRecorridoModal({
   // acciones son independientes entre sí (no se bloquean mutuamente).
   const [publicandoHistoria, setPublicandoHistoria] = useState(false);
 
-  // Menú "+" de opciones para compartir (Imagen/Video) -- reemplaza los
-  // botones apilados de antes por un menú flotante chico, anclado al botón,
-  // con las opciones que apliquen a la pestaña activa. posMenuCompartir se
-  // mide en el momento de abrir (coordenadas reales del botón en pantalla)
-  // para que el menú aparezca justo arriba de él.
-  const [menuCompartirAbierto, setMenuCompartirAbierto] = useState(false);
-  const [posMenuCompartir, setPosMenuCompartir] = useState<{ top: number; left: number } | null>(null);
-  const botonCompartirRef = useRef<HTMLButtonElement>(null);
-
   // Video 3D (flyover): a diferencia del video de arriba, se renderiza en el
   // servidor (navegador headless + MapLibre) porque muchos celulares no
   // soportan WebGL/GPU -- tarda 1-3 min, así que en vez de una barra de
@@ -281,6 +301,12 @@ export function CompartirRecorridoModal({
   const [errorFlyover, setErrorFlyover] = useState("");
   const [estiloFlyover, setEstiloFlyover] = useState<EstiloFlyover>("edificios");
   const pollingFlyoverRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const flyoverGenerando =
+    !!estadoFlyover && (estadoFlyover.estado === "pendiente" || estadoFlyover.estado === "procesando");
+  const flyoverListo = estadoFlyover?.estado === "listo" && !!estadoFlyover.videoUrl;
+  const flyoverError = estadoFlyover?.estado === "error";
+  // El servidor solo informa pendiente / procesando / listo y la duración depende del
+  // largo del recorrido: no se muestra un porcentaje inventado, sino una barra animada.
 
   // Opciones de la tarjeta de imagen (pestaña Imagen). Arrancan en lo que ya
   // se veía antes de existir las opciones: 4:5, plantilla Legión, satélite,
@@ -541,7 +567,6 @@ export function CompartirRecorridoModal({
     return () => {
       if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
       if (miniUrlRef.current) URL.revokeObjectURL(miniUrlRef.current);
-      if (videoBlobUrlRef.current) URL.revokeObjectURL(videoBlobUrlRef.current);
       detenerPollingFlyover();
     };
   }, []);
@@ -613,59 +638,46 @@ export function CompartirRecorridoModal({
   // falla a mitad de generación, se muestra el error y el usuario puede
   // tocar "Generar video" de nuevo para reintentar V2 -- nunca se cae a V1
   // automáticamente después de un intento de V2 ya iniciado.
-  async function generarVideo() {
-    if (videoBlob || generandoVideo) return;
-    setGenerandoVideo(true);
-    setErrorVideo("");
-    setEtapaVideo("preparando");
-    try {
-      const conMusica = !!musicaElegida;
+  //
+  // La generación corre en videoRecorridoTrabajo.ts (fuera de esta ventana):
+  // si se cierra la ventana o se navega por la app, sigue y la cinta global
+  // muestra el avance. La lógica de qué motor usar no cambia.
+  function generarVideo() {
+    if (videoBlob || generandoVideo || otroVideoGenerando) return;
+    const conMusica = !!musicaElegida;
+    const fotoFinal = fotoFinalDataUrl ?? undefined;
+    const fotosPin = fotosPinDataUrl.length ? fotosPinDataUrl : undefined;
+    const musica = musicaElegida;
+    const avatarUrl = miFotoUrl;
+    const nombreUsuario = sesion?.nombre;
+    void iniciarTrabajoVideo({ recorridoId, token, datos, distanciaMaximaPreviaKm }, async (control) => {
       const preflight = verificarCompatibilidadV2(conMusica);
-      let nuevoBlob: Blob;
       if (preflight.compatible) {
         const resultado = await generarVideoRecorridoV2(datos, {
-          fotoFinalDataUrl: fotoFinalDataUrl ?? undefined,
-          fotosPinDataUrl: fotosPinDataUrl.length ? fotosPinDataUrl : undefined,
-          musicaUrl: musicaElegida?.cancion.archivo,
-          musicaInicioSeg: musicaElegida?.inicioSeg,
-          onEtapa: setEtapaVideo,
+          fotoFinalDataUrl: fotoFinal,
+          fotosPinDataUrl: fotosPin,
+          musicaUrl: musica?.cancion.archivo,
+          musicaInicioSeg: musica?.inicioSeg,
+          onEtapa: control.onEtapa,
+          onDuracionEsperada: control.onDuracionEsperada,
         });
-        nuevoBlob = resultado.blob;
-      } else {
-        console.warn("[video-v2] preflight incompatible, usando V1:", preflight.motivo);
-        setEtapaVideo("generando");
-        nuevoBlob = await generarVideoRecorrido(datos, {
-          fotoFinalDataUrl: fotoFinalDataUrl ?? undefined,
-          fotosPinDataUrl: fotosPinDataUrl.length ? fotosPinDataUrl : undefined,
-          avatarUrl: miFotoUrl,
-          nombreUsuario: sesion?.nombre,
-          musicaUrl: musicaElegida?.cancion.archivo,
-          musicaInicioSeg: musicaElegida?.inicioSeg,
-        });
+        return resultado.blob;
       }
-      if (videoBlobUrlRef.current) URL.revokeObjectURL(videoBlobUrlRef.current);
-      const url = URL.createObjectURL(nuevoBlob);
-      videoBlobUrlRef.current = url;
-      setVideoBlob(nuevoBlob);
-      setVideoUrl(url);
-    } catch (err) {
-      console.error("[video-error]", err);
-      // DIAGNÓSTICO TEMPORAL: muestra el error real en pantalla porque en el
-      // celular no hay forma de ver la consola -- reemplazar por un mensaje
-      // amigable apenas se identifique la causa real.
-      const detalle = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-      setErrorVideo(`Error al generar video: ${detalle}`);
-    } finally {
-      setGenerandoVideo(false);
-    }
+      console.warn("[video-v2] preflight incompatible, usando V1:", preflight.motivo);
+      control.onEtapa("generando");
+      return generarVideoRecorrido(datos, {
+        fotoFinalDataUrl: fotoFinal,
+        fotosPinDataUrl: fotosPin,
+        avatarUrl,
+        nombreUsuario,
+        musicaUrl: musica?.cancion.archivo,
+        musicaInicioSeg: musica?.inicioSeg,
+      });
+    });
   }
 
   function generarVideoDeNuevo() {
-    if (videoBlobUrlRef.current) URL.revokeObjectURL(videoBlobUrlRef.current);
-    videoBlobUrlRef.current = null;
-    setVideoBlob(null);
-    setVideoUrl(null);
-    setErrorVideo("");
+    descartarTrabajoVideo();
   }
 
   // Ya NO pasa por EditorEncuadreFoto -- ese editor fuerza un recorte fijo
@@ -813,21 +825,6 @@ export function CompartirRecorridoModal({
     }
   }
 
-  function alternarMenuCompartir() {
-    if (menuCompartirAbierto) {
-      setMenuCompartirAbierto(false);
-      return;
-    }
-    const rect = botonCompartirRef.current?.getBoundingClientRect();
-    if (rect) setPosMenuCompartir({ top: rect.top - 8, left: rect.left + rect.width / 2 });
-    setMenuCompartirAbierto(true);
-  }
-
-  function ejecutarYcerrar(accion: () => void) {
-    setMenuCompartirAbierto(false);
-    accion();
-  }
-
   async function publicarEnPost() {
     let esVideo = tab === "video";
     let archivo = esVideo ? videoBlob : blob;
@@ -870,16 +867,35 @@ export function CompartirRecorridoModal({
     }
   }
 
-  // Solo tiene sentido en la pestaña "Video" -- no existe un equivalente
-  // "compartir la imagen en Historia" porque las Historias de esta app son
-  // siempre foto/video capturado por el usuario, no una tarjeta generada.
+  // Pestaña "Video": sube el video generado. Pestaña "Imagen": sube la tarjeta
+  // como foto de Historia; si hay música elegida se arma el mismo video corto
+  // que usan "Compartir" y "Publicar" y se sube como video.
   async function compartirEnHistoria() {
-    if (!token || !videoBlob) return;
+    if (!token) return;
     setPublicandoHistoria(true);
     setError("");
     try {
-      const subida = await apiUpload<{ url: string }>("/uploads", videoBlob, token, "recorrido.webm");
-      await crearHistoria({ tipo: "video", mediaUrl: subida.url, ubicacion: datos.sector }, token);
+      let archivo: Blob | null = null;
+      let tipoHistoria: "foto" | "video" = "video";
+      let nombreArchivo = "recorrido.webm";
+      if (tab === "imagen") {
+        if (musicaImagen) {
+          const video = await prepararVideoImagen();
+          if (video) {
+            archivo = video.blob;
+            nombreArchivo = `recorrido.${video.extension}`;
+          }
+        } else if (blob) {
+          archivo = blob;
+          tipoHistoria = "foto";
+          nombreArchivo = blob.type === "image/jpeg" ? "recorrido.jpg" : "recorrido.png";
+        }
+      } else {
+        archivo = videoBlob;
+      }
+      if (!archivo) return;
+      const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
+      await crearHistoria({ tipo: tipoHistoria, mediaUrl: subida.url, ubicacion: datos.sector }, token);
       onPublicado?.();
       onClose();
     } catch (err) {
@@ -1060,6 +1076,12 @@ export function CompartirRecorridoModal({
             }`}
           >
             Video
+            {/* Aviso dentro de la ventana: el video sigue generándose aunque se
+                mire otra pestaña. */}
+            {generandoVideo && tab !== "video" && <span className="ml-1 font-normal">{porcentajeVideo} %</span>}
+            {!generandoVideo && !!videoUrl && tab !== "video" && (
+              <IconCheck size={12} className="ml-1 inline text-text-accent" />
+            )}
           </button>
           <button
             type="button"
@@ -1152,311 +1174,319 @@ export function CompartirRecorridoModal({
             se le da scroll propio para esta sub-pantalla, así "Generar video"
             nunca queda tapado sin forma de llegar a él. La vista previa real
             (video ya generado, 3D) sigue con su tamaño fijo normal. */}
-        {tab !== "imagen" && (
-        <div
-          className={`relative flex shrink-0 rounded-app bg-surface-2 ${
-            tab === "video" && !generandoVideo && !videoUrl
-              ? "items-start justify-center overflow-y-auto py-3"
-              : "items-center justify-center overflow-hidden"
-          }`}
-          style={{ height: 320 }}
-        >
-          {tab === "video" && (
-            <>
-              {generandoVideo && (
-                <p className="px-6 text-center text-xs text-text-secondary">{ETIQUETAS_ETAPA_VIDEO[etapaVideo]}</p>
-              )}
-              {!generandoVideo && videoUrl && (
-                <>
-                  <video
-                    src={videoUrl}
-                    className="h-full w-full object-contain"
-                    autoPlay
-                    loop
-                    muted={previewSilenciado}
-                    playsInline
-                  />
-                  {musicaElegida && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewSilenciado((s) => !s)}
-                      aria-label={previewSilenciado ? "Activar sonido" : "Silenciar"}
-                      className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white"
-                    >
-                      {previewSilenciado ? <IconVolumeOff size={16} /> : <IconVolume size={16} />}
-                    </button>
-                  )}
-                </>
-              )}
-              {!generandoVideo && !videoUrl && (
-                <div className="flex flex-col items-center gap-3 px-6 text-center">
-                  {errorVideo && <p className="text-xs text-fill-warning">{errorVideo}</p>}
-                  <p className="text-xs text-text-secondary">
-                    El mapa se dibuja solo, con tu velocidad máxima marcada en el recorrido.
-                  </p>
-                  <input
-                    ref={inputFotoFinalRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={manejarSeleccionFotoFinal}
-                  />
-                  <input
-                    ref={inputFotoPinRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={manejarSeleccionFotoPin}
-                  />
-                  {archivoEditandoFoto && (
-                    <EditorEncuadreFoto
-                      archivo={archivoEditandoFoto}
-                      aspecto={tipoFotoEditando === "final" ? "vertical" : "circular"}
-                      onConfirmar={confirmarFotoEditada}
-                      onCancelar={() => {
-                        setArchivoEditandoFoto(null);
-                        setTipoFotoEditando(null);
-                      }}
-                    />
-                  )}
-                  {!archivoEditandoFoto && (
-                    <>
-                      {/* 3 tiles chicos en vez de 3 bloques apilados con
-                          título -- cada uno agrega su tipo (deshabilitado al
-                          llegar al máximo); lo ya elegido se ve en la tira de
-                          miniaturas de abajo, no acá. */}
-                      <div className="grid w-full grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          disabled={!!fotoFinalDataUrl}
-                          onClick={() => inputFotoFinalRef.current?.click()}
-                          className="flex flex-col items-center gap-1 rounded-app border border-border-accent py-2 text-text-accent disabled:opacity-30"
-                        >
-                          <IconPhoto size={18} />
-                          <span className="text-[10px]">Cierre</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={fotosPinDataUrl.length >= LIMITE_FOTOS_PIN}
-                          onClick={() =>
-                            Capacitor.isNativePlatform() ? manejarSeleccionFotoPinNativa() : inputFotoPinRef.current?.click()
-                          }
-                          className="flex flex-col items-center gap-1 rounded-app border border-border-accent py-2 text-text-accent disabled:opacity-30"
-                        >
-                          <IconPhoto size={18} />
-                          <span className="text-[10px]">En el mapa</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!!musicaElegida}
-                          onClick={() => setMostrarSelectorMusica(true)}
-                          className="flex flex-col items-center gap-1 rounded-app border border-border-accent py-2 text-text-accent disabled:opacity-30"
-                        >
-                          <IconMusic size={18} />
-                          <span className="text-[10px]">Música</span>
-                        </button>
-                      </div>
-                      {avisoFotosPin && <p className="text-xs text-fill-warning">{avisoFotosPin}</p>}
-                      {(fotoFinalDataUrl || fotosPinDataUrl.length > 0 || musicaElegida) && (
-                        <div className="flex flex-wrap items-center justify-center gap-2">
-                          {fotoFinalDataUrl && (
-                            <div className="relative">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={fotoFinalDataUrl}
-                                alt="Foto de cierre elegida"
-                                className="h-10 w-10 rounded-app border border-border-accent object-cover"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setFotoFinalDataUrl(null)}
-                                aria-label="Quitar foto de cierre"
-                                className="absolute -right-1 -top-1 rounded-full bg-surface-2 p-0.5 text-text-secondary"
-                              >
-                                <IconTrash size={10} />
-                              </button>
-                            </div>
-                          )}
-                          {fotosPinDataUrl.map((foto, i) => (
-                            <div key={i} className="relative">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={foto}
-                                alt="Foto elegida"
-                                className="h-10 w-10 rounded-full border border-border-accent object-cover"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => quitarFotoPin(i)}
-                                aria-label="Quitar foto"
-                                className="absolute -right-1 -top-1 rounded-full bg-surface-2 p-0.5 text-text-secondary"
-                              >
-                                <IconTrash size={10} />
-                              </button>
-                            </div>
-                          ))}
-                          {musicaElegida && (
-                            <div className="flex items-center gap-1 rounded-full border border-border-accent px-2 py-1 text-[10px] text-text-accent">
-                              <IconMusic size={12} />
-                              <span className="max-w-[70px] truncate">{musicaElegida.cancion.nombre}</span>
-                              <button
-                                type="button"
-                                onClick={() => setMusicaElegida(null)}
-                                aria-label="Quitar música"
-                                className="text-text-secondary"
-                              >
-                                <IconTrash size={10} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={generarVideo}
-                        className="btn-hero rounded-app px-4 py-1.5 text-xs"
-                      >
-                        Generar video
-                      </button>
-                    </>
-                  )}
+        {tab === "video" && (
+          // Opción C (inmersiva): la vista previa ocupa el alto libre; las tres
+          // opciones (cierre, fotos en el mapa, música) quedan en una columna a
+          // la derecha y «Generar video» al centro. Mientras se genera, el
+          // trazado se va pintando según el avance (ver videoRecorridoTrabajo.ts).
+          <div className="relative flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-app bg-surface-2">
+            {!videoUrl && (
+              <>
+                {/* Marca de agua con el logo de la Legión: llena el fondo y, mientras
+                    se genera, respira suave (se apaga con «reducir movimiento»). Va
+                    debajo del trazado, que sigue viéndose encima. */}
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-0 top-[26%] flex -translate-y-1/2 justify-center ${
+                    generandoVideo ? "motion-safe:animate-pulse" : ""
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo-legion-roller-mini.png" alt="" className="w-[46%] max-w-[190px] opacity-40" />
                 </div>
-              )}
-            </>
-          )}
-          {tab === "video3d" && (
-            <>
-              {cargandoFlyover && (
-                <p className="px-6 text-center text-xs text-text-secondary">Un momento...</p>
-              )}
-              {!cargandoFlyover && !estadoFlyover && !errorFlyover && (
-                <div className="flex flex-col items-center gap-3 px-6 text-center">
-                  <p className="text-xs text-text-secondary">
-                    Se genera en el servidor -- funciona en cualquier celular, sin importar si
-                    soporta 3D. Tarda 1-3 min; podés cerrar esta ventana y te avisamos cuando esté.
-                  </p>
-                  <div className="flex gap-1.5 rounded-app bg-surface-2 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setEstiloFlyover("edificios")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "edificios"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      Edificios 3D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEstiloFlyover("satelital")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "satelital"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      Satelital
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={generarFlyover}
-                    className="btn-hero rounded-app px-4 py-1.5 text-xs"
-                  >
-                    Generar video 3D
-                  </button>
+                <div className="absolute inset-0">
+                  <VistaPreviaTrazado puntos={datos.puntos} progreso={generandoVideo ? porcentajeVideo : undefined} />
                 </div>
-              )}
-              {!cargandoFlyover && errorFlyover && (
-                <div className="flex flex-col items-center gap-2.5 px-6 text-center">
-                  <p className="text-xs text-fill-warning">{errorFlyover}</p>
-                  <button
-                    type="button"
-                    onClick={generarFlyover}
-                    className="rounded-app border border-border-accent px-4 py-1.5 text-xs text-text-accent"
-                  >
-                    Reintentar
-                  </button>
-                </div>
-              )}
-              {!cargandoFlyover &&
-                estadoFlyover &&
-                (estadoFlyover.estado === "pendiente" || estadoFlyover.estado === "procesando") && (
-                  <p className="px-6 text-center text-xs text-text-secondary">
-                    Generando tu video 3D... puede tardar 1-3 min. Podés cerrar esta ventana, te
-                    avisamos cuando esté listo.
-                  </p>
-                )}
-              {!cargandoFlyover && estadoFlyover?.estado === "listo" && estadoFlyover.videoUrl && (
+              </>
+            )}
+            {videoUrl && (
+              <>
                 <video
-                  src={estadoFlyover.videoUrl}
-                  className="h-full w-full object-contain"
+                  src={videoUrl}
+                  className="absolute inset-0 h-full w-full object-contain"
                   autoPlay
                   loop
-                  muted
+                  muted={previewSilenciado}
                   playsInline
                 />
-              )}
-              {!cargandoFlyover && estadoFlyover?.estado === "error" && (
-                <div className="flex flex-col items-center gap-2.5 px-6 text-center">
-                  <p className="text-xs text-fill-warning">No se pudo generar el video 3D.</p>
-                  {estadoFlyover.errorMsg && (
-                    // Errores de ffmpeg/Puppeteer llegan acá como texto técnico
-                    // larguísimo (ver flyover-render.service.ts) -- antes se
-                    // mostraba entero y tapaba toda la ventana; ahora queda
-                    // contenido en una caja chica con scroll. El motivo real
-                    // del fallo casi siempre queda al FINAL del mensaje (Node
-                    // arma "Command failed: <comando completo>\n<stderr>", así
-                    // que los primeros ~500 caracteres son solo el comando) --
-                    // por eso se recorta desde el final, no desde el inicio.
-                    <pre className="max-h-32 w-full overflow-y-auto whitespace-pre-wrap break-words rounded-app bg-surface-2 p-2 text-left text-[10px] text-text-muted">
-                      {estadoFlyover.errorMsg.slice(-800)}
-                    </pre>
+                {musicaElegida && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewSilenciado((s) => !s)}
+                    aria-label={previewSilenciado ? "Activar sonido" : "Silenciar"}
+                    className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white"
+                  >
+                    {previewSilenciado ? <IconVolumeOff size={16} /> : <IconVolume size={16} />}
+                  </button>
+                )}
+              </>
+            )}
+
+            <input ref={inputFotoFinalRef} type="file" accept="image/*" className="hidden" onChange={manejarSeleccionFotoFinal} />
+            <input
+              ref={inputFotoPinRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={manejarSeleccionFotoPin}
+            />
+            {archivoEditandoFoto && (
+              <EditorEncuadreFoto
+                archivo={archivoEditandoFoto}
+                aspecto={tipoFotoEditando === "final" ? "vertical" : "circular"}
+                onConfirmar={confirmarFotoEditada}
+                onCancelar={() => {
+                  setArchivoEditandoFoto(null);
+                  setTipoFotoEditando(null);
+                }}
+              />
+            )}
+
+            {!videoUrl && (
+              <div className="absolute left-2 top-2 flex gap-1.5 text-[11px] text-text-primary">
+                <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{datos.distanciaKm.toFixed(1).replace(".", ",")} km</span>
+                <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{Math.max(1, Math.round(datos.duracionSeg / 60))} min</span>
+              </div>
+            )}
+
+            {!videoUrl && !generandoVideo && !archivoEditandoFoto && (
+              <>
+                {/* Columna de opciones: un ícono distinto por opción, con el nombre
+                    debajo, y una marca cuando ya hay algo elegido. */}
+                <div className="absolute right-1.5 top-1.5 flex w-10 flex-col items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={!!fotoFinalDataUrl}
+                    onClick={() => inputFotoFinalRef.current?.click()}
+                    className="flex flex-col items-center gap-0.5 text-[11px] text-text-primary disabled:opacity-60"
+                  >
+                    <span className="relative flex h-10 w-10 items-center justify-center rounded-full border border-border-accent bg-surface-1/85 text-text-accent">
+                      <IconPhoto size={19} />
+                      {fotoFinalDataUrl && <IconCheck size={12} className="absolute -right-0.5 -top-0.5 rounded-full bg-fill-primary p-0.5 text-on-primary" />}
+                    </span>
+                    Cierre
+                  </button>
+                  <button
+                    type="button"
+                    disabled={fotosPinDataUrl.length >= LIMITE_FOTOS_PIN}
+                    aria-label="Fotos en el mapa"
+                    onClick={() =>
+                      Capacitor.isNativePlatform() ? manejarSeleccionFotoPinNativa() : inputFotoPinRef.current?.click()
+                    }
+                    className="flex flex-col items-center gap-0.5 text-[11px] text-text-primary disabled:opacity-60"
+                  >
+                    <span className="relative flex h-10 w-10 items-center justify-center rounded-full border border-border-accent bg-surface-1/85 text-text-accent">
+                      <IconMapPin size={19} />
+                      {fotosPinDataUrl.length > 0 && (
+                        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-fill-primary px-1 text-[10px] text-on-primary">
+                          {fotosPinDataUrl.length}
+                        </span>
+                      )}
+                    </span>
+                    Mapa
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!musicaElegida}
+                    onClick={() => setMostrarSelectorMusica(true)}
+                    className="flex flex-col items-center gap-0.5 text-[11px] text-text-primary disabled:opacity-60"
+                  >
+                    <span className="relative flex h-10 w-10 items-center justify-center rounded-full border border-border-accent bg-surface-1/85 text-text-accent">
+                      <IconMusic size={19} />
+                      {musicaElegida && <IconCheck size={12} className="absolute -right-0.5 -top-0.5 rounded-full bg-fill-primary p-0.5 text-on-primary" />}
+                    </span>
+                    Música
+                  </button>
+                </div>
+
+                <div className="absolute inset-x-0 top-[42%] flex -translate-y-1/2 justify-center px-14">
+                  <button
+                    type="button"
+                    onClick={generarVideo}
+                    disabled={otroVideoGenerando}
+                    className="btn-hero flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm disabled:opacity-50"
+                  >
+                    <IconPlayerPlay size={16} />
+                    Generar video
+                  </button>
+                </div>
+
+                <div className="absolute inset-x-2 bottom-2 flex flex-col items-center gap-2">
+                  {avisoFotosPin && <p className="text-center text-xs text-fill-warning">{avisoFotosPin}</p>}
+                  {errorVideo && <p className="text-center text-xs text-fill-warning">{errorVideo}</p>}
+                  {otroVideoGenerando && (
+                    <p className="text-center text-xs text-text-secondary">
+                      Hay otro video generándose. Espera a que termine.
+                    </p>
                   )}
-                  {/* Una vez que existe CUALQUIER intento anterior para esta ruta
-                      (aunque haya sido error), este selector dejaba de mostrarse
-                      -- "Reintentar" volvía a generar en silencio con el estilo
-                      por defecto ("edificios"), sin importar cuál eligiera el
-                      usuario antes. Se repite acá para poder cambiar de estilo
-                      antes de reintentar. */}
-                  <div className="flex gap-1.5 rounded-app bg-surface-2 p-1">
+                  {(fotoFinalDataUrl || fotosPinDataUrl.length > 0 || musicaElegida) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {fotoFinalDataUrl && (
+                        <div className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={fotoFinalDataUrl}
+                            alt="Foto de cierre elegida"
+                            className="h-10 w-10 rounded-app border border-border-accent object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setFotoFinalDataUrl(null)}
+                            aria-label="Quitar foto de cierre"
+                            className="absolute -right-1 -top-1 rounded-full bg-surface-2 p-0.5 text-text-secondary"
+                          >
+                            <IconTrash size={10} />
+                          </button>
+                        </div>
+                      )}
+                      {fotosPinDataUrl.map((foto, i) => (
+                        <div key={i} className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={foto}
+                            alt="Foto elegida"
+                            className="h-10 w-10 rounded-full border border-border-accent object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => quitarFotoPin(i)}
+                            aria-label="Quitar foto"
+                            className="absolute -right-1 -top-1 rounded-full bg-surface-2 p-0.5 text-text-secondary"
+                          >
+                            <IconTrash size={10} />
+                          </button>
+                        </div>
+                      ))}
+                      {musicaElegida && (
+                        <div className="flex items-center gap-1 rounded-full border border-border-accent bg-surface-1/85 px-2 py-1 text-[10px] text-text-accent">
+                          <IconMusic size={12} />
+                          <span className="max-w-[90px] truncate">{musicaElegida.cancion.nombre}</span>
+                          <button
+                            type="button"
+                            onClick={() => setMusicaElegida(null)}
+                            aria-label="Quitar música"
+                            className="text-text-secondary"
+                          >
+                            <IconTrash size={10} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === "video3d" && (
+          // Mismo diseño que la pestaña «Video»: vista previa grande con el logo y el
+          // trazado, estilos en una columna a la derecha y «Generar video 3D» al centro.
+          // El video se arma en el servidor: aquí solo se pide y se consulta el estado,
+          // y el aviso de «listo» llega por notificación aunque se cierre la ventana.
+          <div className="relative flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-app bg-surface-2">
+            {!flyoverListo && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-0 top-[26%] flex -translate-y-1/2 justify-center ${
+                    flyoverGenerando ? "motion-safe:animate-pulse" : ""
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo-legion-roller-mini.png" alt="" className="w-[46%] max-w-[190px] opacity-40" />
+                </div>
+                <div className="absolute inset-0">
+                  <VistaPreviaTrazado puntos={datos.puntos} />
+                </div>
+                <div className="absolute left-2 top-2 flex gap-1.5 text-[11px] text-text-primary">
+                  <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{datos.distanciaKm.toFixed(1).replace(".", ",")} km</span>
+                  <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{Math.max(1, Math.round(datos.duracionSeg / 60))} min</span>
+                </div>
+              </>
+            )}
+            {flyoverListo && estadoFlyover?.videoUrl && (
+              <video
+                src={estadoFlyover.videoUrl}
+                className="absolute inset-0 h-full w-full object-contain"
+                autoPlay
+                loop
+                muted
+                playsInline
+              />
+            )}
+            {cargandoFlyover && !flyoverGenerando && !flyoverListo && (
+              <p className="absolute inset-x-0 top-[42%] -translate-y-1/2 px-14 text-center text-xs text-text-secondary">
+                Un momento...
+              </p>
+            )}
+            {!flyoverListo && !flyoverGenerando && !cargandoFlyover && (
+              <>
+                <div className="absolute right-1.5 top-1.5 flex w-10 flex-col items-center gap-3">
+                  {(
+                    [
+                      ["edificios", "Edificios", IconBuildingSkyscraper, "Edificios 3D"],
+                      ["satelital", "Satelital", IconWorld, "Satelital"],
+                    ] as const
+                  ).map(([id, nombre, Icono, etiquetaAria]) => (
                     <button
+                      key={id}
                       type="button"
-                      onClick={() => setEstiloFlyover("edificios")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "edificios"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
+                      aria-pressed={estiloFlyover === id}
+                      aria-label={etiquetaAria}
+                      onClick={() => setEstiloFlyover(id)}
+                      className="flex flex-col items-center gap-0.5 text-[11px] text-text-primary"
                     >
-                      Edificios 3D
+                      <span
+                        className={`relative flex h-10 w-10 items-center justify-center rounded-full border border-border-accent ${
+                          estiloFlyover === id ? "bg-fill-primary text-on-primary" : "bg-surface-1/85 text-text-accent"
+                        }`}
+                      >
+                        <Icono size={19} />
+                      </span>
+                      {nombre}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setEstiloFlyover("satelital")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "satelital"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      Satelital
-                    </button>
-                  </div>
+                  ))}
+                </div>
+
+                <div className="absolute inset-x-0 top-[42%] flex -translate-y-1/2 justify-center px-14">
                   <button
                     type="button"
                     onClick={generarFlyover}
-                    className="rounded-app border border-border-accent px-4 py-1.5 text-xs text-text-accent"
+                    className="btn-hero flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm"
                   >
-                    Reintentar
+                    <IconPlayerPlay size={16} />
+                    {flyoverError || errorFlyover ? "Reintentar" : "Generar video 3D"}
                   </button>
                 </div>
-              )}
-            </>
-          )}
-        </div>
+
+                <div className="absolute inset-x-2 bottom-2 flex flex-col items-center gap-2">
+                  {errorFlyover && <p className="text-center text-xs text-fill-warning">{errorFlyover}</p>}
+                  {flyoverError && (
+                    <>
+                      <p className="text-center text-xs text-fill-warning">No se pudo generar el video 3D.</p>
+                      {estadoFlyover?.errorMsg && (
+                        // El motivo real queda al final del mensaje técnico, por eso se
+                        // recorta desde el final y va plegado.
+                        <details className="w-full">
+                          <summary className="cursor-pointer text-center text-[11px] text-text-muted">Detalle técnico</summary>
+                          <pre className="mt-1 max-h-24 w-full overflow-y-auto whitespace-pre-wrap break-words rounded-app bg-surface-1/85 p-2 text-left text-[10px] text-text-muted">
+                            {estadoFlyover.errorMsg.slice(-800)}
+                          </pre>
+                        </details>
+                      )}
+                    </>
+                  )}
+                  {!errorFlyover && !flyoverError && (
+                    <p className="text-center text-[11px] text-text-secondary">
+                      Se genera en el servidor. Te avisaremos con una notificación cuando esté listo: puedes seguir navegando por la app y usar otras apps del celular.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         )}
         {/* Una vez que hay un video "listo" para esta ruta, esa pestaña
             siempre muestra ese video de entrada (ver arriba) -- sin este
@@ -1481,7 +1511,18 @@ export function CompartirRecorridoModal({
           </button>
         )}
 
-        {tab !== "imagen" && camposTexto}
+        {tab === "video3d" && flyoverListo && (
+          <details className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2">
+            <summary className="cursor-pointer text-xs text-text-secondary">Título y comentario (opcional)</summary>
+            <div className="mt-2 flex flex-col gap-3">{camposTexto}</div>
+          </details>
+        )}
+        {tab === "video" && videoUrl && (
+          <details className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2">
+            <summary className="cursor-pointer text-xs text-text-secondary">Título y comentario (opcional)</summary>
+            <div className="mt-2 flex flex-col gap-3">{camposTexto}</div>
+          </details>
+        )}
         </div>
 
         {/* Botones fijos abajo: siempre a la vista, sin importar cuánto
@@ -1493,53 +1534,135 @@ export function CompartirRecorridoModal({
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={compartiendo || estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta}
+                disabled={
+                  compartiendo || publicandoHistoria || estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta
+                }
                 onClick={compartirEnRedes}
-                className="btn-hero flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-sm disabled:opacity-50"
+                className="btn-hero flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs disabled:opacity-40"
               >
-                <IconShare size={16} />
-                {compartiendo
-                ? "Preparando..."
-                : actualizandoTarjeta
-                  ? "Actualizando..."
-                  : musicaImagen
-                    ? "Compartir video"
-                    : "Compartir"}
+                <IconShare size={18} />
+                {compartiendo ? "Preparando..." : actualizandoTarjeta ? "Actualizando..." : "Compartir"}
               </button>
               <button
                 type="button"
-                disabled={estado === "publicando" || compartiendo || cargandoInicial || !blob || actualizandoTarjeta}
+                disabled={
+                  estado === "publicando" || compartiendo || publicandoHistoria || cargandoInicial || !blob || actualizandoTarjeta
+                }
                 onClick={publicarEnPost}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-app border border-border-accent px-3 py-2 text-sm text-text-accent disabled:opacity-50"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-app border border-border-accent px-2 py-2 text-xs text-text-accent disabled:opacity-40"
               >
-                <IconUpload size={16} />
-                {estado === "publicando" ? "Publicando..." : musicaImagen ? "Publicar video" : "Publicar en Post"}
+                <IconUpload size={18} />
+                {estado === "publicando" ? "Publicando..." : "Post"}
               </button>
-            </div>
-          )}
-          {tab === "video" && (
-            <div className="flex justify-center">
               <button
-                ref={botonCompartirRef}
                 type="button"
-                onClick={alternarMenuCompartir}
-                aria-label="Opciones para compartir"
-                aria-expanded={menuCompartirAbierto}
-                className="btn-hero flex h-11 w-11 items-center justify-center rounded-full text-lg"
+                disabled={
+                  publicandoHistoria || estado === "publicando" || compartiendo || cargandoInicial || !blob || actualizandoTarjeta
+                }
+                onClick={compartirEnHistoria}
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-app border border-border-accent px-2 py-2 text-xs text-text-accent disabled:opacity-40"
               >
-                <IconCirclePlus size={22} />
+                <IconCirclePlus size={18} />
+                {publicandoHistoria ? "Compartiendo..." : "Historia"}
               </button>
             </div>
           )}
-          {tab === "video3d" && (
+          {tab === "video" && generandoVideo && (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-baseline justify-between text-xs text-text-secondary">
+                <span>{ETIQUETAS_ETAPA_VIDEO[etapaVideo]}</span>
+                <span className="text-base font-semibold text-text-accent">{porcentajeVideo} %</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={porcentajeVideo}
+                aria-label="Avance del video"
+                className="h-2 overflow-hidden rounded-full bg-surface-2"
+              >
+                <div className="h-2 rounded-full bg-fill-primary" style={{ width: `${porcentajeVideo}%` }} />
+              </div>
+              <p className="text-[11px] text-text-secondary">
+                Puedes seguir usando la app. Te avisamos cuando esté listo. Mantén la app abierta: si la cierras, se pausa.
+              </p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-app border border-border-accent px-3 py-2 text-xs text-text-accent"
+              >
+                Seguir navegando
+              </button>
+            </div>
+          )}
+          {tab === "video" && !generandoVideo && (
+            <div className="flex flex-col gap-1.5">
+              {!videoUrl && !otroVideoGenerando && (
+                <p className="text-center text-[11px] text-text-secondary">Genera el video y compártelo desde aquí</p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={compartiendo || !videoBlob}
+                  onClick={compartirEnRedes}
+                  className="btn-hero flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs disabled:opacity-40"
+                >
+                  <IconShare size={18} />
+                  {compartiendo ? "Preparando..." : "Compartir"}
+                </button>
+                <button
+                  type="button"
+                  disabled={estado === "publicando" || !videoBlob}
+                  onClick={publicarEnPost}
+                  className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-app border border-border-accent px-2 py-2 text-xs text-text-accent disabled:opacity-40"
+                >
+                  <IconUpload size={18} />
+                  {estado === "publicando" ? "Publicando..." : "Post"}
+                </button>
+                <button
+                  type="button"
+                  disabled={publicandoHistoria || !videoBlob}
+                  onClick={compartirEnHistoria}
+                  className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-app border border-border-accent px-2 py-2 text-xs text-text-accent disabled:opacity-40"
+                >
+                  <IconCirclePlus size={18} />
+                  {publicandoHistoria ? "Compartiendo..." : "Historia"}
+                </button>
+              </div>
+            </div>
+          )}
+          {tab === "video3d" && flyoverGenerando && (
+            <div className="flex flex-col gap-2">
+              <div className="text-xs text-text-secondary">Generando tu video 3D en el servidor</div>
+              <div
+                role="progressbar"
+                aria-label="Generando el video 3D"
+                className="h-2 overflow-hidden rounded-full bg-surface-2"
+              >
+                <div className="barra-indeterminada h-2 w-2/5 rounded-full bg-fill-primary" />
+              </div>
+              <p className="text-[11px] text-text-secondary">
+                Puede tardar varios minutos según el largo del recorrido. Te avisaremos con una notificación cuando esté
+                listo: puedes seguir navegando por la app y usar otras apps del celular.
+              </p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-app border border-border-accent px-3 py-2 text-xs text-text-accent"
+              >
+                Seguir navegando
+              </button>
+            </div>
+          )}
+          {tab === "video3d" && !flyoverGenerando && (
             <button
               type="button"
-              disabled={compartiendo || estadoFlyover?.estado !== "listo" || !estadoFlyover.videoUrl}
+              disabled={compartiendo || !flyoverListo}
               onClick={compartirEnRedes}
-              className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-4 py-2 text-sm text-text-accent disabled:opacity-50"
+              className="btn-hero flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs disabled:opacity-40"
             >
-              <IconShare size={16} />
-              {compartiendo ? "Preparando..." : "Compartir en redes sociales"}
+              <IconShare size={18} />
+              {compartiendo ? "Preparando..." : "Compartir"}
             </button>
           )}
         </div>
@@ -1729,54 +1852,6 @@ export function CompartirRecorridoModal({
             }}
             onCerrar={() => setMostrarSelectorMusica(false)}
           />
-        </div>
-      )}
-      {/* Menú "+" de compartir: anclado al botón (coordenadas medidas al
-          abrir, ver alternarMenuCompartir), no pantalla completa -- el
-          catcher fixed de atrás es solo para cerrar al tocar afuera. */}
-      {menuCompartirAbierto && posMenuCompartir && (
-        <div
-          className="fixed inset-0 z-[60]"
-          onClick={(e) => {
-            e.stopPropagation();
-            setMenuCompartirAbierto(false);
-          }}
-        >
-          <div
-            className="fixed z-[61] w-52 rounded-app border border-border-accent bg-surface-2 p-1.5 shadow-lg"
-            style={{ top: posMenuCompartir.top, left: posMenuCompartir.left, transform: "translate(-50%, -100%)" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              disabled={estado === "publicando" || (tab === "imagen" ? cargandoInicial || !blob : generandoVideo || !videoBlob)}
-              onClick={() => ejecutarYcerrar(publicarEnPost)}
-              className="flex w-full items-center gap-2 rounded-app px-3 py-2 text-left text-xs text-text-accent disabled:opacity-40"
-            >
-              <IconUpload size={15} />
-              {estado === "publicando" ? "Publicando..." : "Publicar en Post"}
-            </button>
-            {tab === "video" && (
-              <button
-                type="button"
-                disabled={publicandoHistoria || generandoVideo || !videoBlob}
-                onClick={() => ejecutarYcerrar(compartirEnHistoria)}
-                className="flex w-full items-center gap-2 rounded-app px-3 py-2 text-left text-xs text-text-accent disabled:opacity-40"
-              >
-                <IconCirclePlus size={15} />
-                {publicandoHistoria ? "Compartiendo..." : "Compartir en Historia"}
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={compartiendo || (tab === "imagen" ? cargandoInicial || !blob : generandoVideo || !videoBlob)}
-              onClick={() => ejecutarYcerrar(compartirEnRedes)}
-              className="flex w-full items-center gap-2 rounded-app px-3 py-2 text-left text-xs text-text-accent disabled:opacity-40"
-            >
-              <IconShare size={15} />
-              {compartiendo ? "Preparando..." : "Compartir en redes sociales"}
-            </button>
-          </div>
         </div>
       )}
     </div>,
