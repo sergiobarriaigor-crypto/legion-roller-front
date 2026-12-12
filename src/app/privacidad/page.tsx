@@ -119,6 +119,23 @@ export default function PoliticaPrivacidadPage() {
         </p>
       </Seccion>
 
+      <Seccion titulo="Rutas de la comunidad">
+        <p>
+          Si publicas uno de tus recorridos como ruta de la comunidad, guardamos una copia del
+          trazado, su nombre, descripción, dificultad, superficie y recomendaciones, y qué cuenta la
+          publicó. Tu recorrido original no cambia. Siempre se ocultan al menos los primeros y los
+          últimos 200 metros del trazado, para no mostrar dónde vives; puedes ocultar más. El
+          trazado completo no se comparte con nadie.
+        </p>
+        <p>
+          Un administrador revisa la ruta antes de mostrarla. Una vez publicada, los demás
+          integrantes ven tu nombre como autor, la ruta, la foto opcional y las valoraciones y
+          comentarios que reciba. Puedes retirarla cuando quieras: sale del mapa y se borra su foto.
+          Las valoraciones y comentarios que dejes en rutas de otras personas muestran tu nombre y el
+          equipo moderador puede ocultarlos.
+        </p>
+      </Seccion>
+
       <Seccion titulo="Para qué usamos tu información">
         <ul className="list-disc space-y-1 pl-5">
           <li>Crear y proteger tu cuenta, y verificar que sos parte del grupo.</li>
