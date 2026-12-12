@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { IconAlertTriangle, IconCircleCheck, IconMovie, IconX } from "@tabler/icons-react";
@@ -29,19 +30,43 @@ export function CintaVideoRecorrido({ ocultarCinta = false }: { ocultarCinta?: b
     ventanaCerrada && trabajo.avisoListo && (trabajo.estado === "listo" || trabajo.estado === "error");
   const mostrarVentana = trabajo.abrirGlobal && trabajo.contexto !== null;
 
+  // El botón redondo del Mapa sobresale del menú y taparía el medio de la cinta:
+  // la cinta parte justo donde termina ese botón y llega al borde derecho. La
+  // posición se mide en pantalla (con o sin «Admin» el botón cambia de lugar).
+  const cintaRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!mostrarCinta) return;
+    function acomodar() {
+      const cinta = cintaRef.current;
+      const boton = document.querySelector("[data-boton-mapa]");
+      const contenedor = cinta?.parentElement;
+      if (!cinta || !contenedor) return;
+      if (!boton) {
+        cinta.style.marginLeft = "";
+        return;
+      }
+      const izquierda = boton.getBoundingClientRect().right - contenedor.getBoundingClientRect().left + 6;
+      cinta.style.marginLeft = `${Math.max(8, Math.round(izquierda))}px`;
+    }
+    acomodar();
+    window.addEventListener("resize", acomodar);
+    return () => window.removeEventListener("resize", acomodar);
+  }, [mostrarCinta]);
+
   return (
     <>
       {mostrarCinta && (
         <button
+          ref={cintaRef}
           type="button"
           onClick={pedirAbrirResultadoVideo}
           aria-label={`Generando tu video, ${trabajo.porcentaje} por ciento. Toca para ver`}
-          className="mx-2 mb-1 flex shrink-0 items-center gap-2 rounded-app border border-border-accent bg-surface-2 px-3 py-2 text-left"
+          className="ml-2 mr-2 mb-1 flex shrink-0 items-center gap-2 rounded-app border border-border-accent bg-surface-2 px-2.5 py-1.5 text-left"
         >
           <IconMovie size={18} className="shrink-0 text-text-accent" />
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex items-baseline justify-between text-[11px] text-text-primary">
-              <span>Generando tu video</span>
+              <span>Video</span>
               <span className="text-text-accent">{trabajo.porcentaje} %</span>
             </span>
             <span className="h-1.5 overflow-hidden rounded-full bg-surface-1">
