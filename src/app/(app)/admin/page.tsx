@@ -25,7 +25,6 @@ import { Avatar } from "@/components/Avatar";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { BarraFormatoTexto } from "@/components/BarraFormatoTexto";
 import { ModeracionReportes } from "@/components/Admin/ModeracionReportes";
-import { ModeracionRutas } from "@/components/Admin/ModeracionRutas";
 import { renderizarTextoFormateado } from "@/lib/textoFormateado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
@@ -115,7 +114,7 @@ const FORM_VACIO = {
   audiencia: "todos" as string,
 };
 
-type SubTab = "publicaciones" | "integrantes" | "reportes" | "rutas";
+type SubTab = "publicaciones" | "integrantes" | "reportes";
 
 export default function AdminPage() {
   const { sesion } = useSession();
@@ -573,7 +572,7 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setSubTab("publicaciones")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-1 rounded-app px-3 py-2 text-sm ${
             subTab === "publicaciones" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
@@ -582,7 +581,7 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setSubTab("integrantes")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-1 rounded-app px-3 py-2 text-sm ${
             subTab === "integrantes" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
@@ -591,28 +590,17 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setSubTab("reportes")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-1 rounded-app px-3 py-2 text-sm ${
             subTab === "reportes" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
           Reportes
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("rutas")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
-            subTab === "rutas" ? "btn-hero" : "card text-text-secondary"
-          }`}
-        >
-          Rutas
         </button>
       </div>
 
       {error && <p className="text-xs text-fill-warning">{error}</p>}
 
       {subTab === "reportes" && token && <ModeracionReportes token={token} />}
-
-      {subTab === "rutas" && token && <ModeracionRutas token={token} />}
 
       {subTab === "publicaciones" && (
         <>

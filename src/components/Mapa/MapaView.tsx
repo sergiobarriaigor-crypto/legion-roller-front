@@ -61,9 +61,6 @@ import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
 import { DiagnosticoMapa } from "@/components/Mapa/DiagnosticoMapa";
 import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
 import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
-import { CapaRutasComunidad } from "@/components/Mapa/rutas/CapaRutasComunidad";
-import { PanelRutasComunidad } from "@/components/Mapa/rutas/PanelRutasComunidad";
-import { useRutasComunidad } from "@/components/Mapa/rutas/useRutasComunidad";
 import type { FiltroReportes } from "@/lib/reportes";
 import type { Simbolo, VistaRoller } from "@/lib/mapaRoller/estilo";
 
@@ -414,7 +411,6 @@ export function MapaView() {
   const [vistaRoller, setVistaRoller] = useState<VistaRoller>(ultimaVistaRoller);
   const [ocultasRoller, setOcultasRoller] = useState<ReadonlySet<Simbolo>>(() => new Set());
   const [filtroReportes, setFiltroReportes] = useState<FiltroReportes>("todo");
-  const rutasComunidad = useRutasComunidad(token);
   // Lo lee el callback de posición, que no ve el estado actualizado.
   const rollerActivoRef = useRef(false);
   const mapa3DRef = useRef<Mapa3DHandle | null>(null);
@@ -1578,16 +1574,6 @@ export function MapaView() {
           {capaMapa === "roller" && token && sesion?.id != null && (
             <CapaReportes token={token} miembroId={sesion.id} filtro={filtroReportes} ampliado={pantallaCompleta} />
           )}
-          {capaMapa === "roller" && token && sesion?.id != null && rutasComunidad.activas && (
-            <CapaRutasComunidad
-              token={token}
-              filtro={rutasComunidad.filtro}
-              seleccionada={rutasComunidad.seleccionada}
-              version={rutasComunidad.version}
-              ajustar={rutasComunidad.ajustar}
-              onSeleccionar={rutasComunidad.seleccionar}
-            />
-          )}
           {capaMapa === "satelite" && (
             // Capa transparente con calles/nombres/límites, para no perder la
             // orientación sobre la imagen satelital (pedido del usuario).
@@ -1727,9 +1713,6 @@ export function MapaView() {
             filtroReportes={filtroReportes}
             onFiltroReportes={setFiltroReportes}
           />
-        )}
-        {capaMapa === "roller" && token && sesion?.id != null && (
-          <PanelRutasComunidad token={token} rutas={rutasComunidad} ampliado={pantallaCompleta} />
         )}
 
         {/* Cubre el mapa (que por debajo ya está en CENTRO_DEFECTO) mientras se

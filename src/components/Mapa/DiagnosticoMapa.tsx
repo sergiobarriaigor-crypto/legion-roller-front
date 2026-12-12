@@ -4,7 +4,7 @@
 // app cuando Roller o 3D salen en blanco. Solo lee e informa; no cambia ningún mapa.
 import { useEffect, useRef, useState } from "react";
 
-const VERSION_DIAG = "diag-3 · base 6e046c4 (rutas + css, SIN i ni capa recordada)";
+const VERSION_DIAG = "diag-4 · base 30e6dbd (solo css de creditos, SIN rutas)";
 
 function txt(e: unknown): string {
   if (e instanceof Error) return e.message.slice(0, 160);
