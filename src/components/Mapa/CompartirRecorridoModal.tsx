@@ -22,6 +22,8 @@ import {
   IconCheck,
   IconMapPin,
   IconPlayerPlay,
+  IconBuildingSkyscraper,
+  IconWorld,
 } from "@tabler/icons-react";
 import { apiGet, apiUpload, apiPost, ApiError } from "@/lib/api";
 import {
@@ -299,6 +301,23 @@ export function CompartirRecorridoModal({
   const [errorFlyover, setErrorFlyover] = useState("");
   const [estiloFlyover, setEstiloFlyover] = useState<EstiloFlyover>("edificios");
   const pollingFlyoverRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const flyoverGenerando =
+    !!estadoFlyover && (estadoFlyover.estado === "pendiente" || estadoFlyover.estado === "procesando");
+  const flyoverListo = estadoFlyover?.estado === "listo" && !!estadoFlyover.videoUrl;
+  const flyoverError = estadoFlyover?.estado === "error";
+  // El servidor solo informa pendiente / procesando / listo: el porcentaje es una
+  // estimación por tiempo (sube rápido al principio y se frena en 95 hasta que termina).
+  const [inicioFlyover, setInicioFlyover] = useState<number | null>(null);
+  const [ahoraFlyover, setAhoraFlyover] = useState(() => Date.now());
+  const porcentajeFlyover =
+    flyoverGenerando && inicioFlyover !== null
+      ? Math.min(95, Math.round(100 * (1 - Math.exp(-Math.max(0, ahoraFlyover - inicioFlyover) / 1000 / 75))))
+      : 0;
+  useEffect(() => {
+    if (!flyoverGenerando) return;
+    const id = setInterval(() => setAhoraFlyover(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [flyoverGenerando]);
 
   // Opciones de la tarjeta de imagen (pestaña Imagen). Arrancan en lo que ya
   // se veía antes de existir las opciones: 4:5, plantilla Legión, satélite,
@@ -593,6 +612,7 @@ export function CompartirRecorridoModal({
       const estado = await estadoFlyoverPorRecorrido(recorridoId, token);
       setEstadoFlyover(estado);
       if (estado && (estado.estado === "pendiente" || estado.estado === "procesando")) {
+        setInicioFlyover(Date.now());
         iniciarPollingFlyover(estado.id);
       }
     } catch {
@@ -610,6 +630,7 @@ export function CompartirRecorridoModal({
       const estado = await solicitarFlyover(recorridoId, token, estiloFlyover);
       setEstadoFlyover(estado);
       if (estado.estado === "pendiente" || estado.estado === "procesando") {
+        setInicioFlyover(Date.now());
         iniciarPollingFlyover(estado.id);
       }
     } catch (err) {
@@ -1373,142 +1394,112 @@ export function CompartirRecorridoModal({
         )}
 
         {tab === "video3d" && (
-        <div
-          className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-app bg-surface-2"
-          style={{ height: 320 }}
-        >
-          {tab === "video3d" && (
-            <>
-              {cargandoFlyover && (
-                <p className="px-6 text-center text-xs text-text-secondary">Un momento...</p>
-              )}
-              {!cargandoFlyover && !estadoFlyover && !errorFlyover && (
-                <div className="flex flex-col items-center gap-3 px-6 text-center">
-                  <p className="text-xs text-text-secondary">
-                    Se genera en el servidor -- funciona en cualquier celular, sin importar si
-                    soporta 3D. Tarda 1-3 min; podés cerrar esta ventana y te avisamos cuando esté.
-                  </p>
-                  <div className="flex gap-1.5 rounded-app bg-surface-2 p-1">
+          // Mismo diseño que la pestaña «Video»: vista previa grande con el logo y el
+          // trazado, estilos en una columna a la derecha y «Generar video 3D» al centro.
+          // El video se arma en el servidor: aquí solo se pide y se consulta el estado,
+          // y el aviso de «listo» llega por notificación aunque se cierre la ventana.
+          <div className="relative flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-app bg-surface-2">
+            {!flyoverListo && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-0 top-[26%] flex -translate-y-1/2 justify-center ${
+                    flyoverGenerando ? "motion-safe:animate-pulse" : ""
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo-legion-roller-mini.png" alt="" className="w-[46%] max-w-[190px] opacity-40" />
+                </div>
+                <div className="absolute inset-0">
+                  <VistaPreviaTrazado puntos={datos.puntos} progreso={flyoverGenerando ? porcentajeFlyover : undefined} />
+                </div>
+                <div className="absolute left-2 top-2 flex gap-1.5 text-[11px] text-text-primary">
+                  <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{datos.distanciaKm.toFixed(1).replace(".", ",")} km</span>
+                  <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{Math.max(1, Math.round(datos.duracionSeg / 60))} min</span>
+                </div>
+              </>
+            )}
+            {flyoverListo && estadoFlyover?.videoUrl && (
+              <video
+                src={estadoFlyover.videoUrl}
+                className="absolute inset-0 h-full w-full object-contain"
+                autoPlay
+                loop
+                muted
+                playsInline
+              />
+            )}
+            {cargandoFlyover && !flyoverGenerando && !flyoverListo && (
+              <p className="absolute inset-x-0 top-[42%] -translate-y-1/2 px-14 text-center text-xs text-text-secondary">
+                Un momento...
+              </p>
+            )}
+            {!flyoverListo && !flyoverGenerando && !cargandoFlyover && (
+              <>
+                <div className="absolute right-1.5 top-1.5 flex w-10 flex-col items-center gap-3">
+                  {(
+                    [
+                      ["edificios", "Edificios", IconBuildingSkyscraper, "Edificios 3D"],
+                      ["satelital", "Satelital", IconWorld, "Satelital"],
+                    ] as const
+                  ).map(([id, nombre, Icono, etiquetaAria]) => (
                     <button
+                      key={id}
                       type="button"
-                      onClick={() => setEstiloFlyover("edificios")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "edificios"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
+                      aria-pressed={estiloFlyover === id}
+                      aria-label={etiquetaAria}
+                      onClick={() => setEstiloFlyover(id)}
+                      className="flex flex-col items-center gap-0.5 text-[11px] text-text-primary"
                     >
-                      Edificios 3D
+                      <span
+                        className={`relative flex h-10 w-10 items-center justify-center rounded-full border border-border-accent ${
+                          estiloFlyover === id ? "bg-fill-primary text-on-primary" : "bg-surface-1/85 text-text-accent"
+                        }`}
+                      >
+                        <Icono size={19} />
+                      </span>
+                      {nombre}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setEstiloFlyover("satelital")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "satelital"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      Satelital
-                    </button>
-                  </div>
+                  ))}
+                </div>
+
+                <div className="absolute inset-x-0 top-[42%] flex -translate-y-1/2 justify-center px-14">
                   <button
                     type="button"
                     onClick={generarFlyover}
-                    className="btn-hero rounded-app px-4 py-1.5 text-xs"
+                    className="btn-hero flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm"
                   >
-                    Generar video 3D
+                    <IconPlayerPlay size={16} />
+                    {flyoverError || errorFlyover ? "Reintentar" : "Generar video 3D"}
                   </button>
                 </div>
-              )}
-              {!cargandoFlyover && errorFlyover && (
-                <div className="flex flex-col items-center gap-2.5 px-6 text-center">
-                  <p className="text-xs text-fill-warning">{errorFlyover}</p>
-                  <button
-                    type="button"
-                    onClick={generarFlyover}
-                    className="rounded-app border border-border-accent px-4 py-1.5 text-xs text-text-accent"
-                  >
-                    Reintentar
-                  </button>
-                </div>
-              )}
-              {!cargandoFlyover &&
-                estadoFlyover &&
-                (estadoFlyover.estado === "pendiente" || estadoFlyover.estado === "procesando") && (
-                  <p className="px-6 text-center text-xs text-text-secondary">
-                    Generando tu video 3D... puede tardar 1-3 min. Podés cerrar esta ventana, te
-                    avisamos cuando esté listo.
-                  </p>
-                )}
-              {!cargandoFlyover && estadoFlyover?.estado === "listo" && estadoFlyover.videoUrl && (
-                <video
-                  src={estadoFlyover.videoUrl}
-                  className="h-full w-full object-contain"
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                />
-              )}
-              {!cargandoFlyover && estadoFlyover?.estado === "error" && (
-                <div className="flex flex-col items-center gap-2.5 px-6 text-center">
-                  <p className="text-xs text-fill-warning">No se pudo generar el video 3D.</p>
-                  {estadoFlyover.errorMsg && (
-                    // Errores de ffmpeg/Puppeteer llegan acá como texto técnico
-                    // larguísimo (ver flyover-render.service.ts) -- antes se
-                    // mostraba entero y tapaba toda la ventana; ahora queda
-                    // contenido en una caja chica con scroll. El motivo real
-                    // del fallo casi siempre queda al FINAL del mensaje (Node
-                    // arma "Command failed: <comando completo>\n<stderr>", así
-                    // que los primeros ~500 caracteres son solo el comando) --
-                    // por eso se recorta desde el final, no desde el inicio.
-                    <pre className="max-h-32 w-full overflow-y-auto whitespace-pre-wrap break-words rounded-app bg-surface-2 p-2 text-left text-[10px] text-text-muted">
-                      {estadoFlyover.errorMsg.slice(-800)}
-                    </pre>
+
+                <div className="absolute inset-x-2 bottom-2 flex flex-col items-center gap-2">
+                  {errorFlyover && <p className="text-center text-xs text-fill-warning">{errorFlyover}</p>}
+                  {flyoverError && (
+                    <>
+                      <p className="text-center text-xs text-fill-warning">No se pudo generar el video 3D.</p>
+                      {estadoFlyover?.errorMsg && (
+                        // El motivo real queda al final del mensaje técnico, por eso se
+                        // recorta desde el final y va plegado.
+                        <details className="w-full">
+                          <summary className="cursor-pointer text-center text-[11px] text-text-muted">Detalle técnico</summary>
+                          <pre className="mt-1 max-h-24 w-full overflow-y-auto whitespace-pre-wrap break-words rounded-app bg-surface-1/85 p-2 text-left text-[10px] text-text-muted">
+                            {estadoFlyover.errorMsg.slice(-800)}
+                          </pre>
+                        </details>
+                      )}
+                    </>
                   )}
-                  {/* Una vez que existe CUALQUIER intento anterior para esta ruta
-                      (aunque haya sido error), este selector dejaba de mostrarse
-                      -- "Reintentar" volvía a generar en silencio con el estilo
-                      por defecto ("edificios"), sin importar cuál eligiera el
-                      usuario antes. Se repite acá para poder cambiar de estilo
-                      antes de reintentar. */}
-                  <div className="flex gap-1.5 rounded-app bg-surface-2 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setEstiloFlyover("edificios")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "edificios"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      Edificios 3D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEstiloFlyover("satelital")}
-                      className={`rounded-app px-3 py-1.5 text-xs font-semibold ${
-                        estiloFlyover === "satelital"
-                          ? "bg-fill-primary text-on-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      Satelital
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={generarFlyover}
-                    className="rounded-app border border-border-accent px-4 py-1.5 text-xs text-text-accent"
-                  >
-                    Reintentar
-                  </button>
+                  {!errorFlyover && !flyoverError && (
+                    <p className="text-center text-[11px] text-text-secondary">
+                      Se genera en el servidor y funciona en cualquier celular. Tarda de 1 a 3 min: puedes cerrar la ventana y te avisamos.
+                    </p>
+                  )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+              </>
+            )}
+          </div>
         )}
         {/* Una vez que hay un video "listo" para esta ruta, esa pestaña
             siempre muestra ese video de entrada (ver arriba) -- sin este
@@ -1533,7 +1524,12 @@ export function CompartirRecorridoModal({
           </button>
         )}
 
-        {tab === "video3d" && camposTexto}
+        {tab === "video3d" && flyoverListo && (
+          <details className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2">
+            <summary className="cursor-pointer text-xs text-text-secondary">Título y comentario (opcional)</summary>
+            <div className="mt-2 flex flex-col gap-3">{camposTexto}</div>
+          </details>
+        )}
         {tab === "video" && videoUrl && (
           <details className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2">
             <summary className="cursor-pointer text-xs text-text-secondary">Título y comentario (opcional)</summary>
@@ -1648,15 +1644,43 @@ export function CompartirRecorridoModal({
               </div>
             </div>
           )}
-          {tab === "video3d" && (
+          {tab === "video3d" && flyoverGenerando && (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-baseline justify-between text-xs text-text-secondary">
+                <span>Generando en el servidor</span>
+                <span className="text-base font-semibold text-text-accent">{porcentajeFlyover} %</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={porcentajeFlyover}
+                aria-label="Avance del video 3D"
+                className="h-2 overflow-hidden rounded-full bg-surface-2"
+              >
+                <div className="h-2 rounded-full bg-fill-primary" style={{ width: `${porcentajeFlyover}%` }} />
+              </div>
+              <p className="text-[11px] text-text-secondary">
+                Tarda de 1 a 3 min. Puedes cerrar esta ventana: te avisamos cuando esté listo.
+              </p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-app border border-border-accent px-3 py-2 text-xs text-text-accent"
+              >
+                Seguir navegando
+              </button>
+            </div>
+          )}
+          {tab === "video3d" && !flyoverGenerando && (
             <button
               type="button"
-              disabled={compartiendo || estadoFlyover?.estado !== "listo" || !estadoFlyover.videoUrl}
+              disabled={compartiendo || !flyoverListo}
               onClick={compartirEnRedes}
-              className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-4 py-2 text-sm text-text-accent disabled:opacity-50"
+              className="btn-hero flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs disabled:opacity-40"
             >
-              <IconShare size={16} />
-              {compartiendo ? "Preparando..." : "Compartir en redes sociales"}
+              <IconShare size={18} />
+              {compartiendo ? "Preparando..." : "Compartir"}
             </button>
           )}
         </div>
