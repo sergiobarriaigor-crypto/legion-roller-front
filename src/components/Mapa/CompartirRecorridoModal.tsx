@@ -859,16 +859,35 @@ export function CompartirRecorridoModal({
     }
   }
 
-  // Solo tiene sentido en la pestaña "Video" -- no existe un equivalente
-  // "compartir la imagen en Historia" porque las Historias de esta app son
-  // siempre foto/video capturado por el usuario, no una tarjeta generada.
+  // Pestaña "Video": sube el video generado. Pestaña "Imagen": sube la tarjeta
+  // como foto de Historia; si hay música elegida se arma el mismo video corto
+  // que usan "Compartir" y "Publicar" y se sube como video.
   async function compartirEnHistoria() {
-    if (!token || !videoBlob) return;
+    if (!token) return;
     setPublicandoHistoria(true);
     setError("");
     try {
-      const subida = await apiUpload<{ url: string }>("/uploads", videoBlob, token, "recorrido.webm");
-      await crearHistoria({ tipo: "video", mediaUrl: subida.url, ubicacion: datos.sector }, token);
+      let archivo: Blob | null = null;
+      let tipoHistoria: "foto" | "video" = "video";
+      let nombreArchivo = "recorrido.webm";
+      if (tab === "imagen") {
+        if (musicaImagen) {
+          const video = await prepararVideoImagen();
+          if (video) {
+            archivo = video.blob;
+            nombreArchivo = `recorrido.${video.extension}`;
+          }
+        } else if (blob) {
+          archivo = blob;
+          tipoHistoria = "foto";
+          nombreArchivo = blob.type === "image/jpeg" ? "recorrido.jpg" : "recorrido.png";
+        }
+      } else {
+        archivo = videoBlob;
+      }
+      if (!archivo) return;
+      const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
+      await crearHistoria({ tipo: tipoHistoria, mediaUrl: subida.url, ubicacion: datos.sector }, token);
       onPublicado?.();
       onClose();
     } catch (err) {
@@ -1532,27 +1551,36 @@ export function CompartirRecorridoModal({
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={compartiendo || estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta}
+                disabled={
+                  compartiendo || publicandoHistoria || estado === "publicando" || cargandoInicial || !blob || actualizandoTarjeta
+                }
                 onClick={compartirEnRedes}
-                className="btn-hero flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-sm disabled:opacity-50"
+                className="btn-hero flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs disabled:opacity-40"
               >
-                <IconShare size={16} />
-                {compartiendo
-                ? "Preparando..."
-                : actualizandoTarjeta
-                  ? "Actualizando..."
-                  : musicaImagen
-                    ? "Compartir video"
-                    : "Compartir"}
+                <IconShare size={18} />
+                {compartiendo ? "Preparando..." : actualizandoTarjeta ? "Actualizando..." : "Compartir"}
               </button>
               <button
                 type="button"
-                disabled={estado === "publicando" || compartiendo || cargandoInicial || !blob || actualizandoTarjeta}
+                disabled={
+                  estado === "publicando" || compartiendo || publicandoHistoria || cargandoInicial || !blob || actualizandoTarjeta
+                }
                 onClick={publicarEnPost}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-app border border-border-accent px-3 py-2 text-sm text-text-accent disabled:opacity-50"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-app border border-border-accent px-2 py-2 text-xs text-text-accent disabled:opacity-40"
               >
-                <IconUpload size={16} />
-                {estado === "publicando" ? "Publicando..." : musicaImagen ? "Publicar video" : "Publicar en Post"}
+                <IconUpload size={18} />
+                {estado === "publicando" ? "Publicando..." : "Post"}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  publicandoHistoria || estado === "publicando" || compartiendo || cargandoInicial || !blob || actualizandoTarjeta
+                }
+                onClick={compartirEnHistoria}
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-app border border-border-accent px-2 py-2 text-xs text-text-accent disabled:opacity-40"
+              >
+                <IconCirclePlus size={18} />
+                {publicandoHistoria ? "Compartiendo..." : "Historia"}
               </button>
             </div>
           )}
