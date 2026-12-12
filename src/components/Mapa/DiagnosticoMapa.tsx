@@ -4,7 +4,7 @@
 // app cuando Roller o 3D salen en blanco. Solo lee e informa; no cambia ningún mapa.
 import { useEffect, useRef, useState } from "react";
 
-const VERSION_DIAG = "diag-2 · base 371dd08 (rutas + creditos)";
+const VERSION_DIAG = "diag-6 · version completa + medicion de letras e iconos";
 
 function txt(e: unknown): string {
   if (e instanceof Error) return e.message.slice(0, 160);
@@ -15,6 +15,67 @@ function txt(e: unknown): string {
   }
 }
 
+// Cuenta las peticiones del hilo principal del mapa (estilo, letras, iconos, datos).
+// Si las letras o los iconos quedan "pendientes", MapLibre no termina de dibujar la tesela.
+type Reg = { n: number; ok: number; err: number; pend: number; ms: number; ultimoError: string };
+const ESPIA: Record<string, Reg> = {};
+function categoriaPeticion(u: string): string {
+  if (u.includes("/fonts/")) return "letras";
+  if (u.includes("/sprites/")) return "iconos";
+  if (u.includes("/styles/")) return "estilo";
+  if (u.includes("openfreemap.org/planet") && !u.includes(".pbf")) return "tilejson";
+  if (u.includes("openfreemap.org") && u.includes(".pbf")) return "teselas-ofm";
+  if (u.includes("/mapa-roller/teselas/")) return "teselas-propias";
+  return "";
+}
+if (typeof window !== "undefined") {
+  const marca = window as unknown as { __diagFetch?: boolean };
+  if (!marca.__diagFetch) {
+    marca.__diagFetch = true;
+    const original = window.fetch.bind(window);
+    window.fetch = (entrada: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof entrada === "string" ? entrada : entrada instanceof URL ? entrada.href : entrada.url;
+      const cat = categoriaPeticion(url);
+      if (!cat) return original(entrada, init);
+      const r = (ESPIA[cat] ??= { n: 0, ok: 0, err: 0, pend: 0, ms: 0, ultimoError: "" });
+      r.n++;
+      r.pend++;
+      const t0 = performance.now();
+      return original(entrada, init).then(
+        (res) => {
+          r.pend--;
+          r.ms = Math.max(r.ms, Math.round(performance.now() - t0));
+          if (res.ok) r.ok++;
+          else {
+            r.err++;
+            r.ultimoError = String(res.status) + " " + url.slice(-48);
+          }
+          return res;
+        },
+        (e: unknown) => {
+          r.pend--;
+          r.err++;
+          r.ultimoError = txt(e) + " " + url.slice(-40);
+          throw e;
+        },
+      );
+    };
+  }
+}
+
+function leerEspia(): string {
+  const claves = Object.keys(ESPIA);
+  if (!claves.length) return "peticiones del mapa: ninguna vista";
+  return (
+    "peticiones del mapa (n/ok/error/pendientes/max ms): " +
+    claves
+      .map((k) => {
+        const r = ESPIA[k];
+        return k + " " + String(r.n) + "/" + String(r.ok) + "/" + String(r.err) + "/" + String(r.pend) + "/" + String(r.ms) + (r.ultimoError ? " [" + r.ultimoError + "]" : "");
+      })
+      .join(" · ")
+  );
+}
 function probarWebGL(): string[] {
   const s: string[] = [];
   try {
@@ -213,7 +274,7 @@ export function DiagnosticoMapa({ capa }: { capa: string }) {
   }, [capa]);
 
   useEffect(() => {
-    const t = setInterval(() => setVivas([leerLienzos(), leerRecursos()]), 2000);
+    const t = setInterval(() => setVivas([leerLienzos(), leerRecursos(), leerEspia()]), 2000);
     return () => clearInterval(t);
   }, []);
 
