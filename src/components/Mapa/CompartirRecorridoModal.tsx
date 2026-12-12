@@ -1154,9 +1154,23 @@ export function CompartirRecorridoModal({
           // trazado se va pintando según el avance (ver videoRecorridoTrabajo.ts).
           <div className="relative flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-app bg-surface-2">
             {!videoUrl && (
-              <div className="absolute inset-0">
-                <VistaPreviaTrazado puntos={datos.puntos} progreso={generandoVideo ? porcentajeVideo : undefined} />
-              </div>
+              <>
+                {/* Marca de agua con el logo de la Legión: llena el fondo y, mientras
+                    se genera, respira suave (se apaga con «reducir movimiento»). Va
+                    debajo del trazado, que sigue viéndose encima. */}
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-0 top-[26%] flex -translate-y-1/2 justify-center ${
+                    generandoVideo ? "motion-safe:animate-pulse" : ""
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo-legion-roller-mini.png" alt="" className="w-[46%] max-w-[190px] opacity-40" />
+                </div>
+                <div className="absolute inset-0">
+                  <VistaPreviaTrazado puntos={datos.puntos} progreso={generandoVideo ? porcentajeVideo : undefined} />
+                </div>
+              </>
             )}
             {videoUrl && (
               <>
@@ -1213,7 +1227,7 @@ export function CompartirRecorridoModal({
               <>
                 {/* Columna de opciones: un ícono distinto por opción, con el nombre
                     debajo, y una marca cuando ya hay algo elegido. */}
-                <div className="absolute right-2 top-12 flex flex-col items-center gap-3">
+                <div className="absolute right-1.5 top-1.5 flex w-10 flex-col items-center gap-3">
                   <button
                     type="button"
                     disabled={!!fotoFinalDataUrl}
@@ -1229,6 +1243,7 @@ export function CompartirRecorridoModal({
                   <button
                     type="button"
                     disabled={fotosPinDataUrl.length >= LIMITE_FOTOS_PIN}
+                    aria-label="Fotos en el mapa"
                     onClick={() =>
                       Capacitor.isNativePlatform() ? manejarSeleccionFotoPinNativa() : inputFotoPinRef.current?.click()
                     }
@@ -1242,7 +1257,7 @@ export function CompartirRecorridoModal({
                         </span>
                       )}
                     </span>
-                    En el mapa
+                    Mapa
                   </button>
                   <button
                     type="button"
