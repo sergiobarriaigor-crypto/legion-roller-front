@@ -9,7 +9,11 @@ import {
   IconStarFilled,
   IconTrash,
   IconShare,
+  IconMapPin,
 } from "@tabler/icons-react";
+import { MisPublicaciones } from "@/components/Mapa/rutas/MisPublicaciones";
+import { PublicarRuta } from "@/components/Mapa/rutas/PublicarRuta";
+import { ESTADOS, misPublicaciones, type EstadoRuta, type PublicacionMia } from "@/lib/rutasComunidad";
 import { apiGet, apiPatch, apiDelete, ApiError } from "@/lib/api";
 import {
   velocidadMaximaKmH,
@@ -156,6 +160,8 @@ function FichaRecorrido({
   onToggleFavorito,
   onEliminar,
   onPublicado,
+  estadoPublicacion,
+  onPublicarRuta,
   distanciaMaximaOtrosKm,
 }: {
   recorrido: Recorrido;
@@ -163,6 +169,9 @@ function FichaRecorrido({
   onToggleFavorito: () => void;
   onEliminar: () => Promise<void>;
   onPublicado: () => void;
+  // Rutas de la comunidad: estado de la publicación activa de este recorrido, si hay.
+  estadoPublicacion: EstadoRuta | null;
+  onPublicarRuta: () => void;
   // Recorrido más largo entre los OTROS de la lista -- solo para la insignia
   // "Tu recorrido más largo" de la tarjeta de imagen al compartir.
   distanciaMaximaOtrosKm?: number;
@@ -431,6 +440,18 @@ function FichaRecorrido({
       </button>
       {errorCompartir && <p className="text-center text-xs text-red-400">{errorCompartir}</p>}
 
+      {recorrido.mapeado && recorrido.puntos.length >= 2 && (
+        <button
+          type="button"
+          onClick={onPublicarRuta}
+          disabled={estadoPublicacion !== null}
+          className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-3 py-2 text-xs text-text-accent disabled:opacity-60"
+        >
+          <IconMapPin size={14} />
+          {estadoPublicacion ? `Ya publicada · ${ESTADOS[estadoPublicacion].nombre}` : "Publicar en Mapa Roller"}
+        </button>
+      )}
+
       {mostrarCompartir && puntosCompletos && (
         <CompartirRecorridoModal
           token={token}
@@ -513,6 +534,10 @@ export function MisRutasPanel({
   const [seleccionado, setSeleccionado] = useState<Recorrido | null>(null);
   const [alturaVh, setAlturaVh] = useState(ALTURA_PEEK_VH);
   const [toastMensaje, setToastMensaje] = useState<string | null>(null);
+  // Rutas de la comunidad: «Mis publicaciones» y el formulario de publicar.
+  const [vista, setVista] = useState<"recorridos" | "publicaciones">("recorridos");
+  const [mias, setMias] = useState<{ cupos: { usados: number; maximo: number }; rutas: PublicacionMia[] } | null>(null);
+  const [publicando, setPublicando] = useState<Recorrido | null>(null);
 
   const arrastreRef = useRef<{ startY: number; startAltura: number } | null>(null);
 
@@ -522,6 +547,25 @@ export function MisRutasPanel({
       .then(setRecorridos)
       .finally(() => setCargando(false));
   }, [token]);
+
+  async function cargarMias() {
+    if (!token) return;
+    try {
+      setMias(await misPublicaciones(token));
+    } catch {
+      // Sin señal se conserva lo último que se vio.
+    }
+  }
+  useEffect(() => {
+    if (!token) return;
+    misPublicaciones(token).then(setMias, () => {});
+  }, [token]);
+
+  const estadoPublicacionDe = (recorridoId: number): EstadoRuta | null =>
+    mias?.rutas.find(
+      (r) =>
+        r.recorridoId === recorridoId && (r.estado === "pendiente" || r.estado === "aprobada" || r.estado === "correccion"),
+    )?.estado ?? null;
 
   async function alternarFavorito(id: number) {
     if (!token) return;
@@ -639,22 +683,47 @@ export function MisRutasPanel({
               onToggleFavorito={() => alternarFavorito(seleccionado.id)}
               onEliminar={() => eliminarRecorrido(seleccionado.id)}
               onPublicado={() => setToastMensaje("Recorrido publicado")}
+              estadoPublicacion={estadoPublicacionDe(seleccionado.id)}
+              onPublicarRuta={() => setPublicando(seleccionado)}
               distanciaMaximaOtrosKm={recorridos
                 .filter((r) => r.id !== seleccionado.id)
                 .reduce((max, r) => Math.max(max, r.distanciaKm), 0)}
             />
           ) : (
             <>
-              {cargando && <p className="text-xs text-text-secondary">Cargando...</p>}
+              <div role="group" aria-label="Qué ver" className="mb-2 flex gap-1 rounded-full border border-border-accent bg-surface-1/80 p-0.5">
+                {(
+                  [
+                    { valor: "recorridos", nombre: "Recorridos" },
+                    { valor: "publicaciones", nombre: `Mis publicaciones ${mias ? `${mias.cupos.usados}/${mias.cupos.maximo}` : ""}` },
+                  ] as const
+                ).map((o) => (
+                  <button
+                    key={o.valor}
+                    type="button"
+                    aria-pressed={vista === o.valor}
+                    onClick={() => setVista(o.valor)}
+                    className={`flex-1 rounded-full px-2 py-1.5 text-xs ${vista === o.valor ? "bg-surface-2 font-bold text-text-accent" : "text-text-primary"}`}
+                  >
+                    {o.nombre}
+                  </button>
+                ))}
+              </div>
 
-              {!cargando && recorridos.length === 0 && (
+              {vista === "publicaciones" && token && (
+                <MisPublicaciones datos={mias} token={token} onCambio={cargarMias} />
+              )}
+
+              {vista === "recorridos" && cargando && <p className="text-xs text-text-secondary">Cargando...</p>}
+
+              {vista === "recorridos" && !cargando && recorridos.length === 0 && (
                 <p className="text-xs text-text-secondary">
                   Todavía no tienes rutas guardadas. Activa &quot;Estoy en ruta&quot; y acepta
                   mapear tu recorrido para que aparezca aquí.
                 </p>
               )}
 
-              <ul className="flex flex-col gap-2">
+              <ul className={`flex flex-col gap-2 ${vista === "recorridos" ? "" : "hidden"}`}>
                 {recorridos.map((r) => (
                   <li
                     key={r.id}
@@ -692,6 +761,21 @@ export function MisRutasPanel({
         </div>
         </div>
       </div>
+
+      {publicando && token && (
+        <PublicarRuta
+          recorrido={publicando}
+          token={token}
+          onCerrar={() => setPublicando(null)}
+          onPublicada={() => {
+            setPublicando(null);
+            setSeleccionado(null);
+            setVista("publicaciones");
+            setToastMensaje("Enviada a revisión");
+            void cargarMias();
+          }}
+        />
+      )}
     </>
   );
 }
