@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconX, IconTrash, IconHeart } from "@tabler/icons-react";
 import {
   listarReaccionesPost,
@@ -55,6 +55,18 @@ export function ComentariosPost({
   const [respondiendoA, setRespondiendoA] = useState<{ id: number; nombre: string; mencion: boolean } | null>(
     null,
   );
+
+  // Al abrirse (y de nuevo cuando termina de cargar el hilo, porque el panel
+  // crece) el panel se acerca a sí mismo lo justo para verse completo --
+  // "nearest" no sube la pantalla si ya está a la vista, y los márgenes lo
+  // dejan libre del encabezado y del menú de abajo. Con un comentario
+  // destacado (deep-link) se encarga el efecto de más abajo.
+  const raizRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (comentarioDestacadoId) return;
+    raizRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comentarios !== null, vista]);
 
   useEffect(() => {
     listarReaccionesPost(postId, token)
@@ -176,7 +188,7 @@ export function ComentariosPost({
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-2">
+    <div ref={raizRef} className="flex scroll-mb-28 scroll-mt-20 flex-col gap-2 border-t border-border pt-2">
       <div className="flex items-center justify-between">
         <div className="flex gap-3">
           <button

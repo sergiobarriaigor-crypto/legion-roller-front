@@ -217,15 +217,10 @@ export default function PostPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // Como los comentarios ahora se muestran en línea (no en un panel flotante
-  // de pantalla completa), al abrir vía deep-link hace falta hacer scroll
-  // hasta la tarjeta del post — el resaltado del comentario puntual lo hace
-  // ComentariosPost.tsx una vez que carga su propio hilo.
-  useEffect(() => {
-    if (!panelSocial) return;
-    document.getElementById(`post-${panelSocial.postId}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelSocial?.postId]);
+  // El scroll hasta los comentarios (tanto al tocar "N comentarios" como al
+  // llegar por un deep-link) lo hace ComentariosPost.tsx sobre su propio
+  // panel. Antes acá se llevaba la pantalla al inicio de la tarjeta, y con un
+  // video alto eso alejaba el panel en vez de mostrarlo.
 
   // Ubicación completamente opcional y a pedido: solo se detecta/muestra si
   // el usuario toca "Agregar ubicación" — nunca en silencio al abrir el
