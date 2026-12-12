@@ -6,7 +6,6 @@ import dynamic from "next/dynamic";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import "./atribucion.css";
 import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconRollerSkating, IconPlus, IconMinus, IconRouteOff } from "@tabler/icons-react";
 import type { Mapa3DHandle } from "@/components/Mapa/Mapa3D";
 import { type OtroMiembro, ContenidoPopupMiembro } from "@/components/Mapa/TarjetaMiembroMapa";

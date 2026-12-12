@@ -4,7 +4,7 @@
 // app cuando Roller o 3D salen en blanco. Solo lee e informa; no cambia ningún mapa.
 import { useEffect, useRef, useState } from "react";
 
-const VERSION_DIAG = "diag-5 · base 30e6dbd (solo css) + inspeccion del lienzo";
+const VERSION_DIAG = "diag-1 · base f28097a";
 
 function txt(e: unknown): string {
   if (e instanceof Error) return e.message.slice(0, 160);
@@ -137,61 +137,6 @@ function leerRecursos(): string {
   );
 }
 
-function descr(el: Element | null): string {
-  if (!el) return "(nada)";
-  const cls = typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className : "";
-  return (
-    el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") +
-    (cls ? "." + cls.trim().split(/\s+/).slice(0, 3).join(".") : "")
-  );
-}
-
-function estilo(el: Element): string {
-  const cs = getComputedStyle(el);
-  const r = el.getBoundingClientRect();
-  return (
-    descr(el) + " [" + String(Math.round(r.left)) + "," + String(Math.round(r.top)) + " " +
-    String(Math.round(r.width)) + "x" + String(Math.round(r.height)) + "] disp=" + cs.display +
-    " vis=" + cs.visibility + " op=" + cs.opacity + " pos=" + cs.position + " z=" + cs.zIndex + " ovf=" + cs.overflow
-  );
-}
-
-function inspeccionar(): string[] {
-  const out: string[] = [];
-  try {
-    const cs = Array.from(document.querySelectorAll("canvas.maplibregl-canvas")) as HTMLCanvasElement[];
-    cs.forEach((c, i) => {
-      out.push("lienzo " + String(i + 1) + ": " + estilo(c));
-      let p: Element | null = c.parentElement;
-      for (let k = 0; k < 4 && p; k++, p = p.parentElement) out.push("  padre " + String(k + 1) + ": " + estilo(p));
-      const r = c.getBoundingClientRect();
-      out.push("  en el centro del lienzo está: " + descr(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)));
-    });
-    let hojas = 0;
-    let reglaLienzo = 0;
-    let ilegibles = 0;
-    for (const h of Array.from(document.styleSheets)) {
-      hojas++;
-      try {
-        for (const r of Array.from(h.cssRules)) {
-          if (((r as CSSStyleRule).selectorText ?? "").includes(".maplibregl-canvas")) reglaLienzo++;
-        }
-      } catch {
-        ilegibles++;
-      }
-    }
-    out.push(
-      "hojas de estilo: " + String(hojas) + " · reglas .maplibregl-canvas: " + String(reglaLienzo) +
-        " · ilegibles: " + String(ilegibles),
-    );
-    const lf = document.querySelector(".leaflet-container");
-    if (lf) out.push("leaflet-container: " + estilo(lf) + " · paneles " + String(document.querySelectorAll(".leaflet-pane").length));
-  } catch (e) {
-    out.push("inspeccionar error: " + txt(e));
-  }
-  return out;
-}
-
 export function DiagnosticoMapa({ capa }: { capa: string }) {
   const [fijas, setFijas] = useState<string[]>([]);
   const [vivas, setVivas] = useState<string[]>([]);
@@ -268,7 +213,7 @@ export function DiagnosticoMapa({ capa }: { capa: string }) {
   }, [capa]);
 
   useEffect(() => {
-    const t = setInterval(() => setVivas([leerLienzos(), leerRecursos(), ...inspeccionar()]), 2000);
+    const t = setInterval(() => setVivas([leerLienzos(), leerRecursos()]), 2000);
     return () => clearInterval(t);
   }, []);
 
