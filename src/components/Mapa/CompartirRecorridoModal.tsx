@@ -52,13 +52,15 @@ import {
 import { EditorEncuadreFoto } from "@/components/EditorEncuadreFoto";
 import { VisorImagenCompleta } from "@/components/Mapa/VisorImagenCompleta";
 import { VistaPreviaTrazado } from "@/components/Mapa/VistaPreviaTrazado";
+import type { EstiloFlyover } from "@/lib/flyover";
 import {
-  solicitarFlyover,
-  estadoFlyoverPorRecorrido,
-  estadoFlyoverPorId,
-  type EstadoFlyover,
-  type EstiloFlyover,
-} from "@/lib/flyover";
+  consultarFlyoverInicial,
+  flyoverEnCurso,
+  limpiarFlyover,
+  marcarModalFlyoverVisible,
+  solicitarTrabajoFlyover,
+  useTrabajoFlyover,
+} from "@/lib/flyoverTrabajo";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { generarVideoImagenMusica, type VideoImagen } from "@/lib/videoImagenMusica";
 import { compartirArchivoNativo } from "@/lib/compartirNativo";
@@ -248,7 +250,11 @@ export function CompartirRecorridoModal({
   // Mientras esta ventana está abierta, la cinta y el aviso globales se ocultan.
   useEffect(() => {
     marcarModalVideoVisible(true);
-    return () => marcarModalVideoVisible(false);
+    marcarModalFlyoverVisible(true);
+    return () => {
+      marcarModalVideoVisible(false);
+      marcarModalFlyoverVisible(false);
+    };
   }, []);
   // Fotos opcionales del video (nunca obligatorias, ver tarjetaRecorrido.ts)
   // -- se eligen ANTES de generar, en la pantalla de configuración de la
@@ -296,28 +302,25 @@ export function CompartirRecorridoModal({
   // progreso bloqueante se dispara el pedido y se hace polling del estado,
   // permitiendo que el usuario cierre el modal mientras tanto (el aviso de
   // "listo" llega igual por push).
-  const [estadoFlyover, setEstadoFlyover] = useState<EstadoFlyover | null>(null);
-  const [cargandoFlyover, setCargandoFlyover] = useState(false);
-  const [errorFlyover, setErrorFlyover] = useState("");
+  //
+  // El seguimiento ya NO vive en esta ventana: está en flyoverTrabajo.ts, así sigue si se
+  // cierra la ventana o se navega por la app (la cinta global muestra el avance). Acá solo
+  // se lee, y solo si el seguimiento es de ESTE recorrido.
+  const trabajoFlyover = useTrabajoFlyover();
+  const flyoverEsMio = trabajoFlyover.contexto?.recorridoId === recorridoId;
+  const estadoFlyover = flyoverEsMio ? trabajoFlyover.estadoFlyover : null;
+  const cargandoFlyover = flyoverEsMio && trabajoFlyover.cargando;
+  const errorFlyover = flyoverEsMio ? trabajoFlyover.error : "";
+  // Otro recorrido ya está generando su video 3D: solo se sigue uno a la vez.
+  const otroFlyoverGenerando = !flyoverEsMio && flyoverEnCurso(trabajoFlyover);
   const [estiloFlyover, setEstiloFlyover] = useState<EstiloFlyover>("edificios");
-  const pollingFlyoverRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flyoverGenerando =
     !!estadoFlyover && (estadoFlyover.estado === "pendiente" || estadoFlyover.estado === "procesando");
   const flyoverListo = estadoFlyover?.estado === "listo" && !!estadoFlyover.videoUrl;
   const flyoverError = estadoFlyover?.estado === "error";
-  // El servidor solo informa pendiente / procesando / listo: el porcentaje es una
-  // estimación por tiempo (sube rápido al principio y se frena en 95 hasta que termina).
-  const [inicioFlyover, setInicioFlyover] = useState<number | null>(null);
-  const [ahoraFlyover, setAhoraFlyover] = useState(() => Date.now());
-  const porcentajeFlyover =
-    flyoverGenerando && inicioFlyover !== null
-      ? Math.min(95, Math.round(100 * (1 - Math.exp(-Math.max(0, ahoraFlyover - inicioFlyover) / 1000 / 75))))
-      : 0;
-  useEffect(() => {
-    if (!flyoverGenerando) return;
-    const id = setInterval(() => setAhoraFlyover(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [flyoverGenerando]);
+  // El servidor solo informa pendiente / procesando / listo: el porcentaje es una estimación por tiempo.
+  const porcentajeFlyover = flyoverEsMio && flyoverGenerando ? trabajoFlyover.porcentaje : 0;
+  const contextoFlyover = { recorridoId, token, datos, distanciaMaximaPreviaKm };
 
   // Opciones de la tarjeta de imagen (pestaña Imagen). Arrancan en lo que ya
   // se veía antes de existir las opciones: 4:5, plantilla Legión, satélite,
@@ -578,68 +581,20 @@ export function CompartirRecorridoModal({
     return () => {
       if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
       if (miniUrlRef.current) URL.revokeObjectURL(miniUrlRef.current);
-      detenerPollingFlyover();
     };
   }, []);
 
-  function detenerPollingFlyover() {
-    if (pollingFlyoverRef.current) {
-      clearInterval(pollingFlyoverRef.current);
-      pollingFlyoverRef.current = null;
-    }
-  }
+  // Al entrar a la pestaña 3D (también cuando la ventana se abre directo ahí desde la cinta)
+  // se consulta si el recorrido ya tiene un video 3D; flyoverTrabajo.ts evita repetir la consulta.
+  useEffect(() => {
+    if (tab !== "video3d" || !token) return;
+    void consultarFlyoverInicial({ recorridoId, token, datos, distanciaMaximaPreviaKm });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, token, recorridoId]);
 
-  function iniciarPollingFlyover(id: number) {
-    detenerPollingFlyover();
-    pollingFlyoverRef.current = setInterval(async () => {
-      if (!token) return;
-      try {
-        const estado = await estadoFlyoverPorId(id, token);
-        setEstadoFlyover(estado);
-        if (estado.estado === "listo" || estado.estado === "error") {
-          detenerPollingFlyover();
-        }
-      } catch {
-        detenerPollingFlyover();
-      }
-    }, 4000);
-  }
-
-  async function consultarEstadoFlyoverInicial() {
-    if (!token) return;
-    setCargandoFlyover(true);
-    try {
-      const estado = await estadoFlyoverPorRecorrido(recorridoId, token);
-      setEstadoFlyover(estado);
-      if (estado && (estado.estado === "pendiente" || estado.estado === "procesando")) {
-        setInicioFlyover(Date.now());
-        iniciarPollingFlyover(estado.id);
-      }
-    } catch {
-      // Sin video previo (o error de red) -- se deja en null, el usuario puede generar uno nuevo.
-    } finally {
-      setCargandoFlyover(false);
-    }
-  }
-
-  async function generarFlyover() {
-    if (!token || cargandoFlyover) return;
-    setCargandoFlyover(true);
-    setErrorFlyover("");
-    try {
-      const estado = await solicitarFlyover(recorridoId, token, estiloFlyover);
-      setEstadoFlyover(estado);
-      if (estado.estado === "pendiente" || estado.estado === "procesando") {
-        setInicioFlyover(Date.now());
-        iniciarPollingFlyover(estado.id);
-      }
-    } catch (err) {
-      setErrorFlyover(
-        err instanceof ApiError ? err.message : "No se pudo iniciar la generación del video 3D.",
-      );
-    } finally {
-      setCargandoFlyover(false);
-    }
+  function generarFlyover() {
+    if (!token || cargandoFlyover || otroFlyoverGenerando) return;
+    void solicitarTrabajoFlyover(contextoFlyover, estiloFlyover);
   }
 
   // Motor V2 (Video 2D V2, laboratorio /debug-video-v2 ya validado en
@@ -833,9 +788,6 @@ export function CompartirRecorridoModal({
 
   function elegirTab(nuevoTab: Tab) {
     setTab(nuevoTab);
-    if (nuevoTab === "video3d" && estadoFlyover === null && !cargandoFlyover) {
-      consultarEstadoFlyoverInicial();
-    }
   }
 
   async function publicarEnPost() {
@@ -1467,7 +1419,8 @@ export function CompartirRecorridoModal({
                   <button
                     type="button"
                     onClick={generarFlyover}
-                    className="btn-hero flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm"
+                    disabled={otroFlyoverGenerando}
+                    className="btn-hero flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm disabled:opacity-50"
                   >
                     <IconPlayerPlay size={16} />
                     {flyoverError || errorFlyover ? "Reintentar" : "Generar video 3D"}
@@ -1491,7 +1444,12 @@ export function CompartirRecorridoModal({
                       )}
                     </>
                   )}
-                  {!errorFlyover && !flyoverError && (
+                  {otroFlyoverGenerando && (
+                    <p className="text-center text-xs text-text-secondary">
+                      Hay otro video 3D generándose. Espera a que termine.
+                    </p>
+                  )}
+                  {!errorFlyover && !flyoverError && !otroFlyoverGenerando && (
                     <p className="text-center text-[11px] text-text-secondary">
                       Se genera en el servidor y funciona en cualquier celular. Tarda de 1 a 3 min: puedes cerrar la ventana y te avisamos.
                     </p>
@@ -1508,7 +1466,7 @@ export function CompartirRecorridoModal({
         {tab === "video3d" && estadoFlyover?.estado === "listo" && (
           <button
             type="button"
-            onClick={() => setEstadoFlyover(null)}
+            onClick={limpiarFlyover}
             className="self-center text-[11px] text-text-secondary underline"
           >
             Generar en otro estilo
@@ -1661,7 +1619,7 @@ export function CompartirRecorridoModal({
                 <div className="h-2 rounded-full bg-fill-primary" style={{ width: `${porcentajeFlyover}%` }} />
               </div>
               <p className="text-[11px] text-text-secondary">
-                Tarda de 1 a 3 min. Puedes cerrar esta ventana: te avisamos cuando esté listo.
+                Tarda de 1 a 3 min. Puedes seguir usando la app: te avisamos cuando esté listo.
               </p>
               <button
                 type="button"
