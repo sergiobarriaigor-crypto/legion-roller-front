@@ -59,7 +59,6 @@ import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
 import { AtribucionMapa } from "@/components/Mapa/AtribucionMapa";
-import { DiagnosticoMapa } from "@/components/Mapa/DiagnosticoMapa";
 import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
 import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
 import { CapaRutasComunidad } from "@/components/Mapa/rutas/CapaRutasComunidad";
@@ -1747,8 +1746,6 @@ export function MapaView() {
         {/* Cubre el mapa (que por debajo ya está en CENTRO_DEFECTO) mientras se
             espera la primera respuesta real del GPS de toda la sesión, para
             que el usuario nunca llegue a ver ese centro por defecto. */}
-        {(capaMapa === "roller" || capaMapa === "3d") && <DiagnosticoMapa capa={capaMapa} />}
-
         {buscandoUbicacionInicial && (
           <div className="absolute inset-0 z-[1000] flex flex-col items-center justify-center gap-2 bg-page-bg">
             <div className="h-7 w-7 animate-spin rounded-full border-2 border-border border-t-fill-primary" />
