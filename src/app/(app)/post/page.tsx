@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
-import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconSend, IconX } from "@tabler/icons-react";
+import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX } from "@tabler/icons-react";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { useSession } from "@/context/SessionContext";
 import { useBorradorPost } from "@/context/BorradorPostContext";
@@ -26,6 +26,8 @@ import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 const MAX_FOTOS_POR_POST = 3;
 const DURACION_MAXIMA_VIDEO_SEG = 50;
+// Título y texto son opcionales: si el usuario no escribe título se usa este.
+const TITULO_PREDETERMINADO = "Comparto mi experiencia 🛼";
 
 function tiempoRelativo(fecha: string): string {
   const minutos = Math.round((Date.now() - new Date(fecha).getTime()) / 60000);
@@ -365,15 +367,21 @@ export default function PostPage() {
 
   async function publicar(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !titulo || !resena) return;
+    if (!token) return;
+    const tituloFinal = titulo.trim() || TITULO_PREDETERMINADO;
+    const resenaFinal = resena.trim();
+    if (!titulo.trim() && !resenaFinal && fotos.length === 0 && !videoUrl) {
+      setError("Agrega una foto, un video o escribe algo para publicar.");
+      return;
+    }
     setEnviando(true);
     setError("");
     try {
       await apiPost(
         "/posts",
         {
-          titulo,
-          resena,
+          titulo: tituloFinal,
+          resena: resenaFinal,
           ubicacion: ubicacion || undefined,
           tipo: tipoMedia ?? "foto",
           fotos: tipoMedia === "foto" && fotos.length > 0 ? fotos : undefined,
@@ -588,7 +596,7 @@ export default function PostPage() {
                 type="text"
                 autoComplete="off"
                 {...noAutofillTitulo}
-                placeholder="Ponle un título"
+                placeholder="Ponle un título (opcional)"
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
                 className="w-full border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
@@ -597,7 +605,7 @@ export default function PostPage() {
                 ref={resenaRef}
                 autoComplete="off"
                 {...noAutofillResena}
-                placeholder="Cuéntanos tu experiencia..."
+                placeholder="Cuéntanos tu experiencia... (opcional)"
                 value={resena}
                 onChange={(e) => setResena(e.target.value)}
                 rows={3}
@@ -640,7 +648,6 @@ export default function PostPage() {
                 className="btn-hero flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px] px-4 text-[15px] disabled:opacity-60"
               >
                 {enviando ? "Publicando..." : "Publicar"}
-                {!enviando && <IconSend size={18} />}
               </button>
               <button
                 type="button"
@@ -738,7 +745,7 @@ export default function PostPage() {
             </div>
 
             <h2 className="text-sm font-semibold text-text-accent">{p.titulo}</h2>
-            <p className="text-sm text-text-secondary">{p.resena}</p>
+            {p.resena && <p className="text-sm text-text-secondary">{p.resena}</p>}
 
             {p.tipo === "video" && p.videoUrl ? (
               <video
