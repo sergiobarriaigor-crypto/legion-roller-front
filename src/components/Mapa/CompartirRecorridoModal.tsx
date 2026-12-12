@@ -320,6 +320,9 @@ export function CompartirRecorridoModal({
   const flyoverError = estadoFlyover?.estado === "error";
   // El servidor solo informa pendiente / procesando / listo: el porcentaje es una estimación por tiempo.
   const porcentajeFlyover = flyoverEsMio && flyoverGenerando ? trabajoFlyover.porcentaje : 0;
+  // Con avance real, al llegar a 90 ya están todos los cuadros y falta solo armar el mp4:
+  // se avisa y la barra late, para que no parezca que se quedó pegado.
+  const finalizandoFlyover = flyoverEsMio && flyoverGenerando && trabajoFlyover.progresoReal && porcentajeFlyover >= 90;
   const contextoFlyover = { recorridoId, token, datos, distanciaMaximaPreviaKm };
 
   // Opciones de la tarjeta de imagen (pestaña Imagen). Arrancan en lo que ya
@@ -1451,7 +1454,7 @@ export function CompartirRecorridoModal({
                   )}
                   {!errorFlyover && !flyoverError && !otroFlyoverGenerando && (
                     <p className="text-center text-[11px] text-text-secondary">
-                      Se genera en el servidor y funciona en cualquier celular. Tarda de 1 a 3 min: puedes cerrar la ventana y te avisamos.
+                      Se genera en el servidor y funciona en cualquier celular. Puede tardar varios minutos según el largo del recorrido: puedes seguir usando la app y te avisamos.
                     </p>
                   )}
                 </div>
@@ -1605,7 +1608,7 @@ export function CompartirRecorridoModal({
           {tab === "video3d" && flyoverGenerando && (
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between text-xs text-text-secondary">
-                <span>Generando en el servidor</span>
+                <span>{finalizandoFlyover ? "Último paso: armando el video" : "Generando en el servidor"}</span>
                 <span className="text-base font-semibold text-text-accent">{porcentajeFlyover} %</span>
               </div>
               <div
@@ -1616,10 +1619,13 @@ export function CompartirRecorridoModal({
                 aria-label="Avance del video 3D"
                 className="h-2 overflow-hidden rounded-full bg-surface-2"
               >
-                <div className="h-2 rounded-full bg-fill-primary" style={{ width: `${porcentajeFlyover}%` }} />
+                <div
+                  className={`h-2 rounded-full bg-fill-primary ${finalizandoFlyover ? "motion-safe:animate-pulse" : ""}`}
+                  style={{ width: `${porcentajeFlyover}%` }}
+                />
               </div>
               <p className="text-[11px] text-text-secondary">
-                Tarda de 1 a 3 min. Puedes seguir usando la app: te avisamos cuando esté listo.
+                Puede tardar varios minutos según el largo del recorrido. Puedes seguir usando la app: te avisamos cuando esté listo.
               </p>
               <button
                 type="button"

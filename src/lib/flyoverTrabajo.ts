@@ -37,6 +37,8 @@ export interface TrabajoFlyover {
   cargando: boolean;
   error: string;
   porcentaje: number;
+  // true si el porcentaje viene del servidor (avance real); false = estimación por tiempo.
+  progresoReal: boolean;
   // La ventana de compartir de ESTE recorrido está abierta (la cinta y el aviso se ocultan).
   modalVisible: boolean;
   // Terminó mientras la ventana estaba cerrada: mostrar «Tu video 3D está listo».
@@ -51,6 +53,7 @@ const INICIAL: TrabajoFlyover = {
   cargando: false,
   error: "",
   porcentaje: 0,
+  progresoReal: false,
   modalVisible: false,
   avisoListo: false,
   abrirGlobal: false,
@@ -97,12 +100,22 @@ function porcentajeEstimado(): number {
   return Math.min(MAX_PORCENTAJE_ESTIMADO, Math.round(100 * (1 - Math.exp(-s / CONSTANTE_TIEMPO_SEG))));
 }
 
-function iniciarSeguimiento(id: number, token: string | null): void {
+// Si el servidor informa su avance real se usa ese (sin retroceder, y sin llegar a 100
+// hasta que el video esté listo); si no (servidor anterior), queda la estimación por tiempo.
+function progresoDelServidor(estado: EstadoFlyover): Partial<TrabajoFlyover> {
+  if (typeof estado.progreso !== "number") return { progresoReal: false };
+  const real = Math.min(99, Math.max(0, Math.round(estado.progreso)));
+  return { progresoReal: true, porcentaje: Math.max(estadoActual.porcentaje, real) };
+}
+
+function iniciarSeguimiento(inicial: EstadoFlyover, token: string | null): void {
+  const id = inicial.id;
   detenerSeguimiento();
   inicioMs = Date.now();
-  poner({ porcentaje: 0 });
+  poner({ porcentaje: 0, progresoReal: false });
+  poner(progresoDelServidor(inicial));
   tick = setInterval(() => {
-    if (!flyoverEnCurso(estadoActual)) return;
+    if (!flyoverEnCurso(estadoActual) || estadoActual.progresoReal) return;
     const nuevo = porcentajeEstimado();
     // Nunca retrocede.
     if (nuevo > estadoActual.porcentaje) poner({ porcentaje: nuevo });
@@ -119,7 +132,7 @@ function iniciarSeguimiento(id: number, token: string | null): void {
           avisoListo: !estadoActual.modalVisible,
         });
       } else {
-        poner({ estadoFlyover: estado });
+        poner({ estadoFlyover: estado, ...progresoDelServidor(estado) });
       }
     } catch {
       // Un fallo de red suelto no corta el seguimiento: se reintenta en el próximo ciclo.
@@ -146,7 +159,7 @@ export async function consultarFlyoverInicial(contexto: ContextoTrabajoFlyover):
     if (estadoActual.contexto?.recorridoId !== contexto.recorridoId) return;
     poner({ estadoFlyover: estado });
     if (estado && (estado.estado === "pendiente" || estado.estado === "procesando")) {
-      iniciarSeguimiento(estado.id, contexto.token);
+      iniciarSeguimiento(estado, contexto.token);
     }
   } catch {
     // Sin video previo (o error de red): queda en null y se puede generar uno nuevo.
@@ -177,7 +190,7 @@ export async function solicitarTrabajoFlyover(
     const estado = await solicitarFlyover(contexto.recorridoId, contexto.token, estilo);
     poner({ estadoFlyover: estado, error: "" });
     if (estado.estado === "pendiente" || estado.estado === "procesando") {
-      iniciarSeguimiento(estado.id, contexto.token);
+      iniciarSeguimiento(estado, contexto.token);
     }
   } catch (err) {
     poner({
