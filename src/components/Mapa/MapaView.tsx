@@ -58,7 +58,6 @@ import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
-import { AtribucionMapa } from "@/components/Mapa/AtribucionMapa";
 import { DiagnosticoMapa } from "@/components/Mapa/DiagnosticoMapa";
 import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
 import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
@@ -83,9 +82,6 @@ const CENTRO_DEFECTO: [number, number] = [-41.4, -72.96];
 let ultimaVistaMapa: { lat: number; lon: number; zoom: number } | null = null;
 // Vista elegida en el Modo Roller: también sobrevive al cambio de pestaña.
 let ultimaVistaRoller: VistaRoller = "vias";
-// Capa elegida (Estándar, Satélite o Roller): también sobrevive al cambio de pestaña;
-// sin esto el mapa volvía siempre a Estándar. El 3D no se recuerda: arranca en Estándar.
-let ultimaCapaMapa: "estandar" | "satelite" | "roller" = "estandar";
 let siguiendoAlRemontar = true;
 
 // También a nivel de módulo, y por el mismo motivo: la última posición GPS
@@ -408,7 +404,7 @@ export function MapaView() {
   >([]);
 
   const [pantallaCompleta, setPantallaCompleta] = useState(false);
-  const [capaMapa, setCapaMapa] = useState<CapaMapa>(ultimaCapaMapa);
+  const [capaMapa, setCapaMapa] = useState<CapaMapa>("estandar");
   const [mostrarSelectorCapa, setMostrarSelectorCapa] = useState(false);
   const [centroPara3D, setCentroPara3D] = useState<{ lat: number; lon: number; zoom: number } | null>(
     null,
@@ -1352,7 +1348,6 @@ export function MapaView() {
       setCentroPara3D({ lat: c.lat, lon: c.lng, zoom: mapRef.current.getZoom() });
     }
     setCapaMapa(nueva);
-    ultimaCapaMapa = nueva === "3d" ? "estandar" : nueva;
   }
 
   useEffect(() => {
@@ -1360,7 +1355,6 @@ export function MapaView() {
   }, [capaMapa]);
 
   function alFallarRoller() {
-    ultimaCapaMapa = "estandar";
     setCapaMapa("estandar");
     setMensaje("Modo Roller no disponible; volviste al mapa estándar.");
   }
@@ -1372,7 +1366,6 @@ export function MapaView() {
   }
 
   function alFallarMapa3D() {
-    ultimaCapaMapa = "estandar";
     setCapaMapa("estandar");
     setMensaje("No se pudo cargar el mapa 3D en este dispositivo.");
   }
@@ -1539,7 +1532,6 @@ export function MapaView() {
             : "card relative isolate overflow-hidden"
         }
         style={pantallaCompleta ? undefined : { height: 320 }}
-        data-atrib-propia={capaMapa === "estandar" || capaMapa === "satelite" ? "true" : undefined}
       >
         {capaMapa === "3d" && (
           <Mapa3D
@@ -1738,10 +1730,6 @@ export function MapaView() {
         )}
         {capaMapa === "roller" && token && sesion?.id != null && (
           <PanelRutasComunidad token={token} rutas={rutasComunidad} ampliado={pantallaCompleta} />
-        )}
-
-        {(capaMapa === "estandar" || capaMapa === "satelite") && (
-          <AtribucionMapa html={CAPAS_MAPA[capaMapa].attribution} ampliado={pantallaCompleta} />
         )}
 
         {/* Cubre el mapa (que por debajo ya está en CENTRO_DEFECTO) mientras se

@@ -36,14 +36,3 @@
 .maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact {
   min-height: 20px;
 }
-
-/* Estándar y Satélite: el crédito se muestra con el circulito ⓘ (AtribucionMapa.tsx).
-   Se oculta solo con CSS: el control de Leaflet sigue existiendo, sin tocarlo. Roller
-   y 3D no llevan este atributo, así que quedan como estaban. */
-[data-atrib-propia="true"] .leaflet-control-attribution {
-  display: none !important;
-}
-.atribucion-propia a {
-  color: rgba(230, 184, 92, 0.95);
-  text-decoration: underline;
-}
