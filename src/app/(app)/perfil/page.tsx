@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   IconCheck,
@@ -16,6 +16,9 @@ import {
   IconSparkles,
   IconHeart,
   IconHistory,
+  IconPlus,
+  IconCamera,
+  IconTrash,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
@@ -23,13 +26,13 @@ import { apiGet, apiPatch, apiPut, apiDelete, ApiError } from "@/lib/api";
 import {
   CATALOGO_TECNICAS,
   HITOS_DISTANCIA_KM,
-  formatearDuracion,
+  formatearDuracionCorta,
   setModoOculto,
   type MiPerfil,
 } from "@/lib/perfil";
 import { ETIQUETA_MOTIVO, type MiEmergencia } from "@/lib/emergencias";
 import type { Post } from "@/lib/posts";
-import { ImageUploadCrop } from "@/components/ImageUploadCrop";
+import { ImageUploadCrop, type ImageUploadCropHandle } from "@/components/ImageUploadCrop";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
 import { Avatar } from "@/components/Avatar";
 import { CalendarioPanel } from "@/components/Calendario/CalendarioPanel";
@@ -72,6 +75,10 @@ export default function PerfilPage() {
   const [hoja, setHoja] = useState<"tecnicas" | "metas" | "reconocimientos" | "historial" | null>(null);
   const [pestana, setPestana] = useState<"fotos" | "publicaciones">("fotos");
   const [editandoEstado, setEditandoEstado] = useState(false);
+  // Foto de perfil: el «+» sobre la foto abre una hoja con tomar foto, elegir
+  // de la galería y quitar; el recorte y la subida son los de siempre.
+  const [hojaFoto, setHojaFoto] = useState(false);
+  const recorteFotoRef = useRef<ImageUploadCropHandle>(null);
   const [mostrarTodosRecorridos, setMostrarTodosRecorridos] = useState(false);
   const [mostrarTodasPublicaciones, setMostrarTodasPublicaciones] = useState(false);
   const [filtroFecha, setFiltroFecha] = useState<FiltroFecha>("todos");
@@ -274,18 +281,28 @@ export default function PerfilPage() {
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-4">
-          {perfil.fotoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={perfil.fotoUrl}
-              alt={perfil.nombre}
-              className="h-[76px] w-[76px] shrink-0 rounded-full border-2 border-border-accent object-cover"
-            />
-          ) : (
-            <div className="flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full border-2 border-border-accent bg-bg-accent text-2xl font-semibold text-text-accent">
-              {perfil.nombre.charAt(0).toUpperCase()}
-            </div>
-          )}
+          <div className="relative h-[76px] w-[76px] shrink-0">
+            {perfil.fotoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={perfil.fotoUrl}
+                alt={perfil.nombre}
+                className="h-[76px] w-[76px] rounded-full border-2 border-border-accent object-cover"
+              />
+            ) : (
+              <div className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-border-accent bg-bg-accent text-2xl font-semibold text-text-accent">
+                {perfil.nombre.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setHojaFoto(true)}
+              aria-label="Cambiar foto de perfil"
+              className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full border-2 border-page-bg bg-fill-primary text-on-primary"
+            >
+              <IconPlus size={14} />
+            </button>
+          </div>
           <div className="grid flex-1 grid-cols-3 text-center">
             <div>
               <p className="text-lg font-semibold text-text-accent">{perfil.stats.numRutas}</p>
@@ -297,7 +314,7 @@ export default function PerfilPage() {
             </div>
             <div>
               <p className="text-lg font-semibold text-text-accent">
-                {formatearDuracion(perfil.stats.duracionMinutos)}
+                {formatearDuracionCorta(perfil.stats.duracionMinutos)}
               </p>
               <p className="text-xs text-text-muted">tiempo</p>
             </div>
@@ -413,18 +430,7 @@ export default function PerfilPage() {
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <ImageUploadCrop
-            token={token}
-            onSubido={guardarFoto}
-            etiqueta={perfil.fotoUrl ? "Cambiar foto" : "Agregar foto de perfil"}
-          />
-          {perfil.fotoUrl && (
-            <button type="button" onClick={quitarFoto} className="text-xs text-fill-warning underline">
-              Quitar foto
-            </button>
-          )}
-        </div>
+        <ImageUploadCrop ref={recorteFotoRef} sinBotones token={token} onSubido={guardarFoto} />
       </div>
 
       <div className="card flex flex-col gap-1.5 px-3 py-3">
@@ -749,7 +755,7 @@ export default function PerfilPage() {
                     </div>
                     <div>
                       <p className="text-sm text-text-primary">
-                        {formatearDuracion(Math.round(r.duracionSeg / 60))}
+                        {formatearDuracionCorta(Math.round(r.duracionSeg / 60))}
                       </p>
                       <p className="text-[10px] text-text-muted">tiempo</p>
                     </div>
@@ -789,10 +795,9 @@ export default function PerfilPage() {
                   </div>
                   <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
                     <p className="text-sm font-semibold text-text-accent">
-                      {Math.round(
-                        recorridosFiltrados.reduce((s, r) => s + r.duracionSeg, 0) / 60,
-                      )}{" "}
-                      min
+                      {formatearDuracionCorta(
+                        Math.round(recorridosFiltrados.reduce((s, r) => s + r.duracionSeg, 0) / 60),
+                      )}
                     </p>
                     <p className="text-[10px] text-text-muted">total tiempo</p>
                   </div>
@@ -800,6 +805,48 @@ export default function PerfilPage() {
               )}
             </>
           )}
+        </HojaInferior>
+      )}
+
+      {hojaFoto && (
+        <HojaInferior titulo="Foto de perfil" onCerrar={() => setHojaFoto(false)}>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setHojaFoto(false);
+                recorteFotoRef.current?.abrirCamara();
+              }}
+              className="flex items-center gap-3 rounded-app border border-border bg-surface-2 px-4 py-3 text-sm text-text-primary"
+            >
+              <IconCamera size={20} className="text-text-accent" />
+              Tomar foto
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHojaFoto(false);
+                recorteFotoRef.current?.abrirGaleria();
+              }}
+              className="flex items-center gap-3 rounded-app border border-border bg-surface-2 px-4 py-3 text-sm text-text-primary"
+            >
+              <IconPhoto size={20} className="text-text-accent" />
+              Elegir de la galería
+            </button>
+            {perfil.fotoUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHojaFoto(false);
+                  quitarFoto();
+                }}
+                className="flex items-center gap-3 rounded-app border border-fill-warning/40 bg-surface-2 px-4 py-3 text-sm text-fill-warning"
+              >
+                <IconTrash size={20} />
+                Quitar foto
+              </button>
+            )}
+          </div>
         </HojaInferior>
       )}
 

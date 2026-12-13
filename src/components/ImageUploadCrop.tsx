@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Capacitor } from "@capacitor/core";
 import { apiUpload, ApiError } from "@/lib/api";
 import { tomarFotoNativa, elegirDeGaleriaNativa } from "@/lib/camaraNativa";
@@ -15,6 +15,16 @@ interface Props {
   formaCircular?: boolean;
   permitirCamara?: boolean;
   ruta?: string;
+  // Modo sin botones propios: otra pantalla (p. ej. la hoja de opciones de la
+  // foto de perfil) abre la cámara o la galería a través de `ref`, y este
+  // componente solo muestra el recorte y la subida de siempre.
+  sinBotones?: boolean;
+  ref?: Ref<ImageUploadCropHandle>;
+}
+
+export interface ImageUploadCropHandle {
+  abrirCamara: () => void;
+  abrirGaleria: () => void;
 }
 
 export function ImageUploadCrop({
@@ -24,6 +34,8 @@ export function ImageUploadCrop({
   formaCircular = false,
   permitirCamara = false,
   ruta = "/uploads",
+  sinBotones = false,
+  ref,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const camaraInputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +127,17 @@ export function ImageUploadCrop({
     if (archivo) procesarArchivo(archivo);
   }
 
+  useImperativeHandle(ref, () => ({
+    abrirCamara: () => {
+      if (Capacitor.isNativePlatform()) void tomarFotoConCamara();
+      else camaraInputRef.current?.click();
+    },
+    abrirGaleria: () => {
+      if (Capacitor.isNativePlatform()) void elegirDeGaleria();
+      else inputRef.current?.click();
+    },
+  }));
+
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     arrastrandoRef.current = true;
     ultimaPosRef.current = { x: e.clientX, y: e.clientY };
@@ -187,7 +210,7 @@ export function ImageUploadCrop({
         onChange={elegirArchivo}
         className="hidden"
       />
-      {permitirCamara && (
+      {(permitirCamara || sinBotones) && (
         <input
           ref={camaraInputRef}
           type="file"
@@ -199,7 +222,7 @@ export function ImageUploadCrop({
       )}
 
       {!editando ? (
-        permitirCamara ? (
+        sinBotones ? null : permitirCamara ? (
           <div className="flex gap-2">
             <button
               type="button"

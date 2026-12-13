@@ -9,7 +9,7 @@ export interface StatsPerfil {
   duracionMinutos: number;
 }
 
-export { formatearDuracion } from "./duracion";
+export { formatearDuracion, formatearDuracionCorta } from "./duracion";
 
 export interface EstadoPerfil {
   texto: string;

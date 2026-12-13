@@ -7,6 +7,18 @@ export function formatearDuracion(minutos: number): string {
   return `${horas} h ${min} min`;
 }
 
+// Versión más corta para totales largos (perfil, historial, tarjeta de compartir):
+// menos de 1 hora «45 min»; de 1 a 99 horas «9 h 40» (sin repetir «min»);
+// 100 horas o más solo horas «172 h». Los demás lugares siguen con la anterior.
+export function formatearDuracionCorta(minutos: number): string {
+  const total = Math.max(0, Math.round(minutos));
+  const horas = Math.floor(total / 60);
+  const min = total % 60;
+  if (horas === 0) return `${min} min`;
+  if (horas >= 100 || min === 0) return `${horas} h`;
+  return `${horas} h ${min}`;
+}
+
 export function formatearDuracionSeg(segundos: number): string {
   return formatearDuracion(Math.round(segundos / 60));
 }

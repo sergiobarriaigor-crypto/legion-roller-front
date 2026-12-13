@@ -14,7 +14,7 @@ import {
 } from "@/lib/perfil";
 import { useSession } from "@/context/SessionContext";
 
-const MAX_FOTOS_GALERIA = 6;
+const MAX_FOTOS_GALERIA = 9;
 
 // Filtros de foto (estilo Instagram), solo ofrecidos cuando se sube una única
 // foto — si se eligen varias a la vez, se suben tal cual (ver onFotosElegidas).
@@ -28,7 +28,7 @@ const FILTROS_FOTO = [
   { id: "contraste", etiqueta: "Contraste", css: "contrast(1.3)" },
 ] as const;
 
-// Sección "Galería" del perfil: hasta 6 fotos, mostradas en una cuadrícula de
+// Sección "Galería" del perfil: hasta 9 fotos, mostradas en una cuadrícula de
 // 3 columnas estilo Instagram (miniaturas cuadradas, recorte "cover", separación
 // mínima). Un toque abre el visor a pantalla completa, donde vive el "me gusta"
 // y la opción de eliminar (igual que en el feed de Instagram, no en la grilla).

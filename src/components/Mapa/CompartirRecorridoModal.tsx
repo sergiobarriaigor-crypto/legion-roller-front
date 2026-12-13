@@ -60,6 +60,7 @@ import {
   type EstiloFlyover,
 } from "@/lib/flyover";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { formatearDuracionCorta } from "@/lib/duracion";
 import { generarVideoImagenMusica, type VideoImagen } from "@/lib/videoImagenMusica";
 import { compartirArchivoNativo } from "@/lib/compartirNativo";
 import { useSession } from "@/context/SessionContext";
@@ -1246,7 +1247,7 @@ export function CompartirRecorridoModal({
             {!videoUrl && (
               <div className="absolute left-2 top-2 flex gap-1.5 text-[11px] text-text-primary">
                 <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{datos.distanciaKm.toFixed(1).replace(".", ",")} km</span>
-                <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{Math.max(1, Math.round(datos.duracionSeg / 60))} min</span>
+                <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{formatearDuracionCorta(Math.max(1, Math.round(datos.duracionSeg / 60)))}</span>
               </div>
             )}
 
@@ -1402,7 +1403,7 @@ export function CompartirRecorridoModal({
                 </div>
                 <div className="absolute left-2 top-2 flex gap-1.5 text-[11px] text-text-primary">
                   <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{datos.distanciaKm.toFixed(1).replace(".", ",")} km</span>
-                  <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{Math.max(1, Math.round(datos.duracionSeg / 60))} min</span>
+                  <span className="rounded-md bg-surface-1/85 px-1.5 py-0.5">{formatearDuracionCorta(Math.max(1, Math.round(datos.duracionSeg / 60)))}</span>
                 </div>
               </>
             )}
