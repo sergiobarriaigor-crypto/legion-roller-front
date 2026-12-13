@@ -3,6 +3,7 @@
 // Hojas que suben desde abajo: normas, nuevo reporte, detalle y denuncia.
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
+import { IconX } from "@tabler/icons-react";
 import { elegirDeGaleriaNativa, tomarFotoNativa } from "@/lib/camaraNativa";
 import {
   CATEGORIAS,
@@ -33,7 +34,11 @@ export function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar:
         aria-label={titulo}
         className="relative max-h-[84dvh] w-full max-w-md overflow-y-auto rounded-t-[20px] border-t border-border-accent bg-surface-1 px-4 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-2.5"
       >
-        <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-border" />
+        <div className="mb-1 flex justify-end">
+          <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary">
+            <IconX size={20} />
+          </button>
+        </div>
         {children}
       </section>
     </div>

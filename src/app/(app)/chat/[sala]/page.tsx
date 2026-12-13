@@ -981,8 +981,16 @@ export default function ConversacionPage() {
         <div className="fixed inset-0 z-50" data-no-swipe>
           <div className="absolute inset-0 bg-black/75" onClick={() => setMostrarAdjuntos(false)} aria-hidden />
           <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 rounded-t-2xl bg-surface-2 p-2 pb-4">
-            <div className="flex justify-center pb-1 pt-1">
-              <span className="h-1 w-10 rounded-full bg-white/20" />
+            <div className="flex items-center justify-between px-3 pb-1 pt-2">
+              <h3 className="text-sm font-semibold text-text-primary">Adjuntar</h3>
+              <button
+                type="button"
+                onClick={() => setMostrarAdjuntos(false)}
+                aria-label="Cerrar"
+                className="text-text-secondary"
+              >
+                <IconX size={20} />
+              </button>
             </div>
             <button
               type="button"

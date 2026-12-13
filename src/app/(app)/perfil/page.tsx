@@ -930,7 +930,6 @@ function HojaInferior({
         style={{ borderRadius: "22px 22px 0 0" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border" />
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-text-accent">{titulo}</h2>
           <div className="flex items-center gap-3">

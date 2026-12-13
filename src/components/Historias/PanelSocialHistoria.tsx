@@ -179,10 +179,7 @@ export function PanelSocialHistoria({
     <div className="absolute inset-0 z-30" data-no-swipe>
       <div className="absolute inset-0 bg-black/60" onClick={onCerrar} aria-hidden />
       <div className="absolute inset-x-0 bottom-0 flex max-h-[70%] flex-col rounded-t-2xl bg-[#161616] shadow-[0_-8px_30px_rgba(0,0,0,0.5)]">
-        <div className="flex justify-center pb-1 pt-2">
-          <span className="h-1 w-10 rounded-full bg-white/20" />
-        </div>
-        <div className="flex items-center justify-between border-b border-white/10 px-3 pb-3">
+        <div className="flex items-center justify-between border-b border-white/10 px-3 pb-3 pt-3">
           <div className="flex gap-4">
             <button
               type="button"
