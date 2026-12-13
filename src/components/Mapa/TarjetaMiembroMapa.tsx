@@ -29,6 +29,7 @@ export function ContenidoPopupMiembro({
   onAbrirReconocimiento,
   onAbrirPerfil,
   fondo = "bg-surface-1",
+  cola = false,
 }: {
   miembro: OtroMiembro;
   onAbrirChat: (miembro: OtroMiembro) => void;
@@ -36,29 +37,33 @@ export function ContenidoPopupMiembro({
   /** Si se pasa, el nombre se vuelve tocable y abre el perfil de esa persona. */
   onAbrirPerfil?: (miembro: OtroMiembro) => void;
   fondo?: string;
+  /** Punta hacia abajo que apunta al avatar (solo cuando la tarjeta flota sobre él). */
+  cola?: boolean;
 }) {
   return (
-    <div className={`flex items-center gap-2.5 rounded-full border border-border ${fondo} py-2 pr-2.5 pl-3`}>
-      <div className="min-w-0 flex-1">
+    <div className={`relative flex items-center gap-2 rounded-full border border-border ${fondo} py-0.5 pr-1.5 pl-3.5`}>
+      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
         {onAbrirPerfil ? (
           <button
             type="button"
             aria-label={`Ver perfil de ${miembro.nombre}`}
             onClick={() => onAbrirPerfil(miembro)}
-            className="flex max-w-full items-center text-left"
+            className="flex min-w-0 items-center text-left"
           >
-            <span className="truncate text-sm font-semibold text-text-primary underline decoration-text-accent/55 underline-offset-[3px]">
+            <span className="truncate text-[13px] font-semibold text-text-primary underline decoration-text-accent/55 underline-offset-[3px]">
               {miembro.nombre}
             </span>
             <IconChevronRight size={14} aria-hidden="true" className="shrink-0 text-text-accent" />
           </button>
         ) : (
-          <p className="truncate text-sm font-semibold text-text-primary">{miembro.nombre}</p>
+          <p className="truncate text-[13px] font-semibold text-text-primary">{miembro.nombre}</p>
         )}
-        <p className="text-[10px] text-text-secondary">{tiempoTranscurrido(miembro.iniciadoEn)}</p>
+        <span className="shrink-0 whitespace-nowrap text-[10px] text-text-secondary">
+          · {tiempoTranscurrido(miembro.iniciadoEn)}
+        </span>
       </div>
-      <div className="h-8 w-px shrink-0 bg-border" />
-      <div className="flex shrink-0 gap-0.5">
+      <div className="h-5 w-px shrink-0 bg-border" />
+      <div className="flex shrink-0">
         <button
           type="button"
           aria-label="Enviar mensaje"
@@ -76,6 +81,12 @@ export function ContenidoPopupMiembro({
           <IconHeartHandshake size={17} />
         </button>
       </div>
+      {cola && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-border ${fondo}`}
+        />
+      )}
     </div>
   );
 }

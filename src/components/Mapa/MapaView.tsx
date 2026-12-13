@@ -308,6 +308,7 @@ function PopupOtroMiembro({
       onAbrirChat={manejarAbrirChat}
       onAbrirReconocimiento={manejarAbrirReconocimiento}
       onAbrirPerfil={manejarAbrirPerfil}
+      cola
     />
   );
 }
@@ -1677,7 +1678,7 @@ export function MapaView() {
                 eventHandlers={extra > 0 ? { click: () => setClusterAbierto(grupo) } : undefined}
               >
                 {extra === 0 && (
-                  <Popup className="popup-patinador" closeButton={false}>
+                  <Popup className="popup-patinador" closeButton={false} offset={[0, -14]}>
                     <PopupOtroMiembro
                       miembro={representante}
                       onAbrirChat={abrirChatCon}
