@@ -9,7 +9,6 @@ import {
   colorDificultad,
   denunciarComentario,
   denunciarRuta,
-  ESTRELLAS,
   marcarFavorita,
   MOTIVOS_DENUNCIA_COMENTARIO,
   MOTIVOS_DENUNCIA_RUTA,
@@ -17,7 +16,6 @@ import {
   nombreSuperficie,
   quitarValoracion,
   SATISFACCION,
-  textoPromedio,
   valorarRuta,
   type RutaDetalle,
 } from "@/lib/rutasComunidad";
@@ -27,6 +25,8 @@ const SECUNDARIO = "w-full py-2.5 text-xs text-text-secondary";
 const OPCION = "rounded-xl border border-border-accent text-xs text-text-primary transition active:scale-95 active:bg-surface-2";
 const ELEGIDA = "!border-text-accent !bg-text-accent/25 font-bold shadow-[0_0_0_2px_var(--text-accent)]";
 const ACCION = `min-h-11 flex-1 px-1 py-2 ${OPCION}`;
+const PRINCIPAL_FILA = "min-h-11 flex-[2] rounded-xl bg-text-accent px-2 py-2 text-sm font-extrabold text-black active:scale-95";
+const FILA = `flex min-h-11 w-full items-center justify-between px-3 py-2 text-left text-[13px] ${OPCION}`;
 const TITULO = "pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-wider text-text-secondary";
 
 type Denuncia = { tipo: "ruta" } | { tipo: "comentario"; id: number } | null;
@@ -44,13 +44,14 @@ export function FichaRuta({
   onVerTrazado: () => void;
   onCambio: () => Promise<void>;
 }) {
-  const [estrellas, setEstrellas] = useState(ruta.miValoracion?.estrellas ?? 0);
   const [satisfaccion, setSatisfaccion] = useState(ruta.miValoracion?.satisfaccion ?? 0);
   const [comentario, setComentario] = useState(ruta.miValoracion?.comentario ?? "");
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [denuncia, setDenuncia] = useState<Denuncia>(null);
   const [verFoto, setVerFoto] = useState(false);
+  const [vista, setVista] = useState<"ficha" | "valorar">("ficha");
+  const [verComentarios, setVerComentarios] = useState(false);
 
   async function hacer(accion: () => Promise<void>, exito?: string) {
     setOcupado(true);
@@ -77,21 +78,23 @@ export function FichaRuta({
 
   const guardar = () =>
     hacer(async () => {
+      // El servidor aún exige estrellas (1 a 5): se derivan de la carita elegida.
       await valorarRuta(
         ruta.id,
-        { estrellas, satisfaccion, comentario: comentario.trim() || undefined },
+        { estrellas: satisfaccion, satisfaccion, comentario: comentario.trim() || undefined },
         token,
       );
       await onCambio();
+      setVista("ficha");
     }, "Tu valoración quedó guardada.");
 
   const eliminar = () =>
     hacer(async () => {
       await quitarValoracion(ruta.id, token);
-      setEstrellas(0);
       setSatisfaccion(0);
       setComentario("");
       await onCambio();
+      setVista("ficha");
     }, "Se eliminó tu valoración.");
 
   const enviarDenuncia = (motivo: string) =>
@@ -125,16 +128,58 @@ export function FichaRuta({
     );
   }
 
+  if (vista === "valorar") {
+    return (
+      <Hoja titulo="Valorar" onCerrar={() => setVista("ficha")}>
+        <h2 className="text-base font-bold text-text-primary">Valorar esta ruta</h2>
+        <p className="text-xs text-text-secondary">{ruta.nombre}</p>
+        <h3 className={TITULO}>¿Cómo te fue?</h3>
+        <div className="flex gap-1">
+          {SATISFACCION.map((s, i) => (
+            <button
+              key={s.nombre}
+              type="button"
+              aria-pressed={satisfaccion === i + 1}
+              aria-label={s.nombre}
+              onClick={() => setSatisfaccion(i + 1)}
+              className={`flex-1 py-2.5 ${OPCION} ${satisfaccion === i + 1 ? ELEGIDA : ""}`}
+            >
+              <span className="block text-xl leading-none">{s.emoji}</span>
+              <span className="block pt-0.5 text-[10px] leading-tight">{s.nombre}</span>
+            </button>
+          ))}
+        </div>
+        <textarea
+          rows={3}
+          maxLength={500}
+          value={comentario}
+          onChange={(e) => setComentario(e.target.value)}
+          placeholder="Comenta el recorrido, el pavimento, la seguridad… (opcional)"
+          className="mt-3 w-full resize-none rounded-xl border border-border-accent bg-surface-2 px-3 py-2 text-[13px] text-text-primary"
+        />
+        {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
+        <button type="button" className={PRINCIPAL} disabled={ocupado || satisfaccion === 0} onClick={() => void guardar()}>
+          {ruta.miValoracion ? "Guardar cambios" : "Enviar valoración"}
+        </button>
+        {ruta.miValoracion && (
+          <button type="button" className={SECUNDARIO} disabled={ocupado} onClick={() => void eliminar()}>
+            Eliminar mi valoración
+          </button>
+        )}
+        <button type="button" className={SECUNDARIO} onClick={() => setVista("ficha")}>
+          Cancelar
+        </button>
+      <div aria-hidden="true" className="h-14" />
+      </Hoja>
+    );
+  }
+
   const color = colorDificultad(ruta.dificultad);
+  const km = ruta.distanciaKm.toFixed(1).replace(".", ",");
   return (
     <Hoja titulo={ruta.nombre} onCerrar={onCerrar}>
       <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold leading-tight text-text-primary">{ruta.nombre}</h2>
-          <p className="text-xs text-text-secondary">
-            {ruta.propia ? "Tu ruta" : `Por ${ruta.autor}`} · {ruta.distanciaKm.toFixed(1).replace(".", ",")} km
-          </p>
-        </div>
+        <h2 className="min-w-0 flex-1 text-base font-bold leading-tight text-text-primary">{ruta.nombre}</h2>
         <span
           className="shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
           style={{ borderColor: color, color }}
@@ -143,19 +188,40 @@ export function FichaRuta({
         </span>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-primary">
-        <span>
-          <b>{textoPromedio(ruta.promedio, ruta.cantidad)}</b>
+      <div className="mt-2 flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-text-accent text-xs font-extrabold text-black"
+        >
+          {(ruta.propia ? "T" : ruta.autor.trim().charAt(0) || "?").toUpperCase()}
         </span>
-        <span>{ruta.satisfechos == null ? "" : `😊 ${ruta.satisfechos}% satisfechos`}</span>
-        <span className="text-text-secondary">Superficie: {nombreSuperficie(ruta.superficie)}</span>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-bold leading-tight text-text-primary">{ruta.propia ? "Tu ruta" : ruta.autor}</p>
+          <p className="text-[11px] leading-tight text-text-secondary">{ruta.propia ? "La publicaste tú" : "Publicó la ruta"}</p>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-primary">
+        <span>
+          <b>{km}</b> <span className="text-text-secondary">km</span>
+        </span>
+        <span>
+          {ruta.satisfechos == null ? (
+            <span className="text-text-secondary">Sin valoraciones</span>
+          ) : (
+            <>
+              😊 <b>{ruta.satisfechos}%</b> <span className="text-text-secondary">satisfechos ({ruta.cantidad})</span>
+            </>
+          )}
+        </span>
+        <span className="text-text-secondary">{nombreSuperficie(ruta.superficie)}</span>
       </div>
 
       {ruta.fotoMini && ruta.foto && (
         <>
-          <button type="button" className="mt-2 block w-full overflow-hidden rounded-xl border border-border-accent" onClick={() => setVerFoto(true)}>
+          <button type="button" className="mt-3 block w-full overflow-hidden rounded-xl border border-border-accent" onClick={() => setVerFoto(true)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={ruta.fotoMini} alt="Foto de la ruta" loading="lazy" decoding="async" className="h-32 w-full object-cover" />
+            <img src={ruta.fotoMini} alt="Foto de la ruta" loading="lazy" decoding="async" className="h-28 w-full object-cover" />
           </button>
           {verFoto && (
             <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/90 p-3" onClick={() => setVerFoto(false)}>
@@ -166,114 +232,81 @@ export function FichaRuta({
         </>
       )}
 
-      <p className="mt-2 whitespace-pre-line text-sm text-text-primary">{ruta.descripcion}</p>
-      <h3 className={TITULO}>Recomendaciones de seguridad</h3>
-      <p className="whitespace-pre-line text-sm text-text-primary">{ruta.recomendaciones}</p>
-      <p className="pt-2 text-[11px] text-text-secondary">
-        El inicio y el final de la ruta no se muestran, por privacidad de quien la publicó. Es orientativa: no garantiza que sea segura.
-      </p>
+      <p className="mt-3 whitespace-pre-line text-sm text-text-primary">{ruta.descripcion}</p>
 
-      <div className="mt-3 flex gap-1.5">
+      <div className="mt-4 flex gap-1.5">
+        <button type="button" onClick={onVerTrazado} className={PRINCIPAL_FILA}>
+          Ver trazado
+        </button>
         <button
           type="button"
           disabled={ocupado}
           aria-pressed={ruta.favorita}
+          aria-label={ruta.favorita ? "Quitar de favoritas" : "Agregar a favoritas"}
           onClick={() => void hacer(async () => { await marcarFavorita(ruta.id, !ruta.favorita, token); await onCambio(); })}
-          className={`${ACCION} ${ruta.favorita ? ELEGIDA : ""}`}
+          className={`${ACCION} w-12 flex-none text-base ${ruta.favorita ? ELEGIDA : ""}`}
         >
-          {ruta.favorita ? "★ Favorita" : "☆ Favorito"}
+          {ruta.favorita ? "★" : "☆"}
         </button>
-        <button type="button" disabled={ocupado} onClick={() => void compartir()} className={ACCION}>
+        <button type="button" disabled={ocupado} onClick={() => void compartir()} className={`${ACCION} flex-none px-3`}>
           Compartir
-        </button>
-        <button type="button" onClick={onVerTrazado} className={ACCION}>
-          Ver trazado
         </button>
       </div>
 
-      <h3 className={TITULO}>Valoración</h3>
+      <button
+        type="button"
+        aria-expanded={verComentarios}
+        onClick={() => setVerComentarios((v) => !v)}
+        className={`${FILA} mt-3`}
+      >
+        <span>
+          Comentarios <span className="text-text-secondary">({ruta.comentarios.length})</span>
+        </span>
+        <span aria-hidden="true" className="text-text-secondary">{verComentarios ? "⌃" : "›"}</span>
+      </button>
+      {verComentarios && (
+        <div className="pt-2">
+          {ruta.comentarios.length === 0 && <p className="text-xs text-text-secondary">Aún no hay comentarios.</p>}
+          <ul className="flex flex-col gap-2">
+            {ruta.comentarios.map((c) => (
+              <li key={c.id} className="rounded-xl border border-border px-3 py-2">
+                <p className="text-xs text-text-secondary">
+                  <b className="text-text-primary">{c.propio ? "Tú" : c.autor}</b> · {SATISFACCION[c.satisfaccion - 1]?.emoji}
+                </p>
+                <p className="text-sm text-text-primary">{c.comentario}</p>
+                {!c.propio && (
+                  <button type="button" className="py-1 text-[11px] text-text-secondary underline" onClick={() => setDenuncia({ tipo: "comentario", id: c.id })}>
+                    Denunciar
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {ruta.propia ? (
-        <p className="text-xs text-text-secondary">No puedes valorar tu propia ruta.</p>
+        <p className="pt-3 text-xs text-text-secondary">No puedes valorar tu propia ruta.</p>
       ) : (
-        <>
-          <p className="pb-1 text-xs text-text-secondary">Calidad de la ruta</p>
-          <div className="flex gap-1">
-            {ESTRELLAS.map((nombre, i) => (
-              <button
-                key={nombre}
-                type="button"
-                aria-pressed={estrellas === i + 1}
-                aria-label={`${i + 1} de 5: ${nombre}`}
-                onClick={() => setEstrellas(i + 1)}
-                className={`flex-1 py-2 ${OPCION} ${estrellas === i + 1 ? ELEGIDA : ""}`}
-              >
-                <span className="block text-base leading-none">{estrellas >= i + 1 ? "★" : "☆"}</span>
-                <span className="block pt-0.5 text-[10px] leading-tight">{nombre}</span>
-              </button>
-            ))}
-          </div>
-          <p className="pb-1 pt-2 text-xs text-text-secondary">Nivel de satisfacción</p>
-          <div className="flex gap-1">
-            {SATISFACCION.map((s, i) => (
-              <button
-                key={s.nombre}
-                type="button"
-                aria-pressed={satisfaccion === i + 1}
-                aria-label={s.nombre}
-                onClick={() => setSatisfaccion(i + 1)}
-                className={`flex-1 py-2 ${OPCION} ${satisfaccion === i + 1 ? ELEGIDA : ""}`}
-              >
-                <span className="block text-xl leading-none">{s.emoji}</span>
-                <span className="block pt-0.5 text-[10px] leading-tight">{s.nombre}</span>
-              </button>
-            ))}
-          </div>
-          <textarea
-            rows={2}
-            maxLength={500}
-            value={comentario}
-            onChange={(e) => setComentario(e.target.value)}
-            placeholder="Comenta el recorrido, el pavimento, la seguridad… (opcional)"
-            className="mt-2 w-full resize-none rounded-xl border border-border-accent bg-surface-2 px-3 py-2 text-[13px] text-text-primary"
-          />
-          <button type="button" className={PRINCIPAL} disabled={ocupado || estrellas === 0 || satisfaccion === 0} onClick={() => void guardar()}>
-            {ruta.miValoracion ? "Guardar cambios" : "Enviar valoración"}
-          </button>
-          {ruta.miValoracion && (
-            <button type="button" className={SECUNDARIO} disabled={ocupado} onClick={() => void eliminar()}>
-              Eliminar mi valoración
-            </button>
-          )}
-        </>
+        <button type="button" onClick={() => setVista("valorar")} className={`${FILA} mt-2 !border-text-accent`}>
+          <span>{ruta.miValoracion ? `${SATISFACCION[ruta.miValoracion.satisfaccion - 1]?.emoji ?? "😊"} Tu valoración` : "😊 Valorar esta ruta"}</span>
+          <span aria-hidden="true" className="text-text-secondary">›</span>
+        </button>
       )}
       {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
 
-      <h3 className={TITULO}>Comentarios ({ruta.comentarios.length})</h3>
-      {ruta.comentarios.length === 0 && <p className="text-xs text-text-secondary">Aún no hay comentarios.</p>}
-      <ul className="flex flex-col gap-2">
-        {ruta.comentarios.map((c) => (
-          <li key={c.id} className="rounded-xl border border-border px-3 py-2">
-            <p className="text-xs text-text-secondary">
-              <b className="text-text-primary">{c.propio ? "Tú" : c.autor}</b> · {"★".repeat(c.estrellas)} · {SATISFACCION[c.satisfaccion - 1]?.emoji}
-            </p>
-            <p className="text-sm text-text-primary">{c.comentario}</p>
-            {!c.propio && (
-              <button type="button" className="py-1 text-[11px] text-text-secondary underline" onClick={() => setDenuncia({ tipo: "comentario", id: c.id })}>
-                Denunciar
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-
+      <p className="pt-3 text-[11px] text-text-secondary">
+        El inicio y el final de la ruta no se muestran, por privacidad de quien la publicó. Es orientativa: no garantiza que sea segura.
+      </p>
       {!ruta.propia && (
-        <button type="button" className={`${SECUNDARIO} mt-1`} onClick={() => setDenuncia({ tipo: "ruta" })}>
+        <button type="button" className={`${SECUNDARIO} mt-1 text-left`} onClick={() => setDenuncia({ tipo: "ruta" })}>
           Reportar un problema con esta ruta
         </button>
       )}
       <button type="button" className={SECUNDARIO} onClick={onCerrar}>
         Cerrar
       </button>
+      <div aria-hidden="true" className="h-14" />
     </Hoja>
   );
 }

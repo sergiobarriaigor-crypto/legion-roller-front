@@ -29,6 +29,8 @@ const TITULO = "pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-wider text-
 const CAMPO = "w-full rounded-xl border border-border-accent bg-surface-2 px-3 py-2 text-[13px] text-text-primary";
 const OCULTAR_OPCIONES = [OCULTO_MINIMO_M, 300, 500, 800];
 const VISIBLE_MINIMO_M = 500;
+// El servidor aún exige este campo (5 a 600 letras): ya no se pide en el formulario.
+const RECOMENDACIONES_SIN_DATO = "Sin recomendaciones.";
 
 export interface RecorridoPublicable {
   id: number;
@@ -51,11 +53,12 @@ export function PublicarRuta({
   const [descripcion, setDescripcion] = useState("");
   const [dificultad, setDificultad] = useState<Dificultad>("principiante");
   const [superficie, setSuperficie] = useState<Superficie>("asfalto");
-  const [recomendaciones, setRecomendaciones] = useState("");
   const [ocultoInicioM, setOcultoInicioM] = useState(OCULTO_MINIMO_M);
   const [ocultoFinM, setOcultoFinM] = useState(OCULTO_MINIMO_M);
   const [foto, setFoto] = useState<(FotoReporte & { vista: string; kb: number }) | null>(null);
   const [procesandoFoto, setProcesandoFoto] = useState(false);
+  const [verPrivacidad, setVerPrivacidad] = useState(false);
+  const [verOpcionesFoto, setVerOpcionesFoto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const camaraRef = useRef<HTMLInputElement>(null);
@@ -68,7 +71,7 @@ export function PublicarRuta({
   const largoM = recorrido.distanciaKm * 1000;
   const quedaM = largoM - ocultoInicioM - ocultoFinM;
   const muyCorta = quedaM < VISIBLE_MINIMO_M;
-  const completo = nombre.trim().length >= 3 && descripcion.trim().length >= 10 && recomendaciones.trim().length >= 5;
+  const completo = nombre.trim().length >= 3 && descripcion.trim().length >= 10;
 
   async function alElegirFoto(archivo: File) {
     setProcesandoFoto(true);
@@ -111,7 +114,7 @@ export function PublicarRuta({
           descripcion: descripcion.trim(),
           dificultad,
           superficie,
-          recomendaciones: recomendaciones.trim(),
+          recomendaciones: RECOMENDACIONES_SIN_DATO,
           ocultoInicioM,
           ocultoFinM,
           ...fotos,
@@ -158,10 +161,23 @@ export function PublicarRuta({
         Gris punteado: lo que se oculta por privacidad. Se publican {Math.max(0, quedaM / 1000).toFixed(1).replace(".", ",")} de{" "}
         {recorrido.distanciaKm.toFixed(1).replace(".", ",")} km.
       </p>
-      <div className="mt-2 flex gap-2">
-        {fichaOcultar("Ocultar al inicio", ocultoInicioM, setOcultoInicioM)}
-        {fichaOcultar("Ocultar al final", ocultoFinM, setOcultoFinM)}
-      </div>
+      <button
+        type="button"
+        aria-expanded={verPrivacidad}
+        onClick={() => setVerPrivacidad((v) => !v)}
+        className={`mt-2 flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] ${OPCION}`}
+      >
+        <span>
+          🔒 {ocultoInicioM === ocultoFinM ? `Se ocultan ${ocultoInicioM} m al inicio y al final` : `Se ocultan ${ocultoInicioM} m al inicio y ${ocultoFinM} m al final`}
+        </span>
+        <span className="shrink-0 text-[11px] text-text-secondary">{verPrivacidad ? "Listo ⌃" : "Cambiar ›"}</span>
+      </button>
+      {verPrivacidad && (
+        <div className="mt-2 flex gap-2">
+          {fichaOcultar("Ocultar al inicio", ocultoInicioM, setOcultoInicioM)}
+          {fichaOcultar("Ocultar al final", ocultoFinM, setOcultoFinM)}
+        </div>
+      )}
       {muyCorta && (
         <p className="pt-2 text-xs text-fill-warning">
           Con estos extremos ocultos la ruta queda muy corta. Reduce lo que ocultas o elige un recorrido más largo.
@@ -206,10 +222,17 @@ export function PublicarRuta({
         ))}
       </div>
 
-      <h3 className={TITULO}>Recomendaciones de seguridad</h3>
-      <textarea rows={2} maxLength={600} value={recomendaciones} onChange={(e) => setRecomendaciones(e.target.value)} placeholder="Tramos con cuidado, horarios, equipo recomendado…" className={`${CAMPO} resize-none`} />
-
       <h3 className={TITULO}>Fotografía (opcional)</h3>
+      {!foto && !verOpcionesFoto && (
+        <button
+          type="button"
+          onClick={() => setVerOpcionesFoto(true)}
+          className={`flex min-h-11 w-full items-center justify-between px-3 py-2 text-left text-[13px] ${OPCION}`}
+        >
+          <span>📷 Agregar foto</span>
+          <span aria-hidden="true" className="text-text-secondary">›</span>
+        </button>
+      )}
       {foto ? (
         <div className="relative overflow-hidden rounded-xl border border-border-accent">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -220,7 +243,7 @@ export function PublicarRuta({
           </button>
         </div>
       ) : (
-        <div className="flex gap-2">
+        (verOpcionesFoto || procesandoFoto) && <div className="flex gap-2">
           <button type="button" disabled={procesandoFoto} onClick={() => void elegir("camara")} className={`min-h-11 flex-1 px-2 py-2 ${OPCION} disabled:opacity-50`}>
             {procesandoFoto ? "Preparando…" : "Tomar foto"}
           </button>
@@ -239,6 +262,7 @@ export function PublicarRuta({
       <button type="button" className={SECUNDARIO} onClick={onCerrar}>
         Cancelar
       </button>
+      <div aria-hidden="true" className="h-14" />
     </Hoja>
   );
 }
