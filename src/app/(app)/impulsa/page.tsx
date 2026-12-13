@@ -10,6 +10,7 @@ import {
   IconChevronLeft,
   IconCrop,
   IconHeart,
+  IconPhoto,
   IconPlus,
   IconSearch,
 } from "@tabler/icons-react";
@@ -105,6 +106,9 @@ export default function ImpulsaPage() {
   const descripcionRef = useRef<HTMLTextAreaElement>(null);
   const [nuevoAnuncio, setNuevoAnuncio] = useState("");
   const [busqueda, setBusqueda] = useState("");
+  // Vista previa de "Mi afiche": foto que se está viendo (se desliza o se toca).
+  const previaRef = useRef<HTMLDivElement>(null);
+  const [fotoPrevia, setFotoPrevia] = useState(0);
   const [rubroSel, setRubroSel] = useState("");
   // Negocio abierto a pantalla completa (por id) y, si viene de una
   // notificación, las reseñas que deben abrirse junto con él.
@@ -480,6 +484,12 @@ export default function ImpulsaPage() {
                         <IconHeart size={10} />
                         {e.reaccionesCount}
                       </span>
+                      {e.fotos.length > 1 && (
+                        <span className="absolute right-2 top-8 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-white">
+                          <IconPhoto size={10} />
+                          {e.fotos.length} fotos
+                        </span>
+                      )}
                       <span className="absolute inset-x-2.5 bottom-2 flex flex-col">
                         <span className="text-xs font-bold leading-tight text-white">{e.nombreNegocio}</span>
                         <span className="text-[10px] text-white/70">{e.rubro}</span>
@@ -523,26 +533,59 @@ export default function ImpulsaPage() {
               </p>
               <div className="relative h-56 overflow-hidden rounded-2xl border border-border bg-surface-2">
                 {fotos.length > 0 ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={fotos[0]} alt="Portada" className="absolute inset-0 h-full w-full object-cover" />
+                  <div
+                    ref={previaRef}
+                    data-no-swipe
+                    onScroll={() => {
+                      const el = previaRef.current;
+                      if (el && el.clientWidth > 0) setFotoPrevia(Math.round(el.scrollLeft / el.clientWidth));
+                    }}
+                    onClick={(ev) => {
+                      const el = previaRef.current;
+                      if (!el || fotos.length < 2) return;
+                      const caja = el.getBoundingClientRect();
+                      const x = (ev.clientX - caja.left) / caja.width;
+                      const actual = Math.round(el.scrollLeft / el.clientWidth);
+                      const destino = x < 0.35 ? actual - 1 : x > 0.65 ? actual + 1 : actual;
+                      if (destino === actual || destino < 0 || destino >= fotos.length) return;
+                      el.scrollTo({ left: destino * el.clientWidth, behavior: "smooth" });
+                    }}
+                    className="absolute inset-0 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    {fotos.map((url, i) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={url}
+                        src={url}
+                        alt={`Foto ${i + 1}`}
+                        className="h-full w-full shrink-0 snap-center object-cover"
+                      />
+                    ))}
+                  </div>
                 ) : (
                   <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-surface-2 to-page-bg">
                     <IconBuildingStore size={64} className="text-text-accent/30" />
                   </span>
                 )}
                 <span
-                  className="absolute inset-0"
+                  className="pointer-events-none absolute inset-0"
                   style={{
                     background:
                       "linear-gradient(to bottom, rgba(5,9,15,0.45) 0%, rgba(5,9,15,0) 30%, rgba(5,9,15,0.92) 88%)",
                   }}
                 />
+                {fotos.length > 1 && (
+                  <span className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[11px] text-white">
+                    <IconPhoto size={13} />
+                    {Math.min(fotoPrevia, fotos.length - 1) + 1} / {fotos.length}
+                  </span>
+                )}
                 {miFicha && miFicha.anuncios.length > 0 && (
-                  <span className="absolute left-2.5 top-2.5 max-w-[85%] rounded-2xl bg-fill-primary px-2.5 py-1 text-[11px] font-bold text-on-primary">
+                  <span className="pointer-events-none absolute left-2.5 top-2.5 max-w-[70%] rounded-2xl bg-fill-primary px-2.5 py-1 text-[11px] font-bold text-on-primary">
                     📣 {miFicha.anuncios[0].texto}
                   </span>
                 )}
-                <span className="absolute inset-x-3 bottom-2.5 flex flex-col">
+                <span className="pointer-events-none absolute inset-x-3 bottom-2.5 flex flex-col">
                   <span className="text-base font-bold leading-tight text-white">
                     {form.nombreNegocio || "Nombre del negocio"}
                   </span>
@@ -552,7 +595,9 @@ export default function ImpulsaPage() {
                 </span>
               </div>
               <p className="text-[11px] text-text-muted">
-                La primera foto es la portada; las demás se ven deslizando a los lados.
+                {fotos.length > 1
+                  ? "La primera foto es la portada. Desliza o toca los lados de la foto para ver todas."
+                  : "La primera foto es la portada."}
               </p>
             </div>
           )}

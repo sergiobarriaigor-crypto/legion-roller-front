@@ -10,6 +10,7 @@ import {
   IconHeart,
   IconHeartFilled,
   IconMessageCircle2,
+  IconPhoto,
   IconShare,
   IconUsers,
 } from "@tabler/icons-react";
@@ -201,6 +202,19 @@ function PaginaEmprendedor({
     setFoto(Math.round(el.scrollLeft / el.clientWidth));
   }
 
+  // Tocar el tercio izquierdo/derecho de la foto cambia de foto (además de
+  // deslizar de lado, que no se nota a simple vista).
+  function alTocarFoto(ev: React.MouseEvent<HTMLDivElement>) {
+    const el = fotosRef.current;
+    if (!el || e.fotos.length < 2) return;
+    const caja = el.getBoundingClientRect();
+    const x = (ev.clientX - caja.left) / caja.width;
+    const actual = Math.round(el.scrollLeft / el.clientWidth);
+    const destino = x < 0.35 ? actual - 1 : x > 0.65 ? actual + 1 : actual;
+    if (destino === actual || destino < 0 || destino >= e.fotos.length) return;
+    el.scrollTo({ left: destino * el.clientWidth, behavior: "smooth" });
+  }
+
   const descripcionLarga = e.descripcion.length > 120 || e.descripcion.includes("\n");
   const subtitulo = [e.rubro, e.nombreDuenio, e.ubicacion].filter(Boolean).join(" · ");
 
@@ -210,6 +224,7 @@ function PaginaEmprendedor({
         <div
           ref={fotosRef}
           onScroll={alDeslizarFotos}
+          onClick={alTocarFoto}
           className="absolute inset-0 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {e.fotos.map((url, i) => (
@@ -248,6 +263,16 @@ function PaginaEmprendedor({
             />
           ))}
         </div>
+      )}
+
+      {e.fotos.length > 1 && (
+        <span
+          className="pointer-events-none absolute left-14 z-10 flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-xs text-white backdrop-blur-sm"
+          style={{ top: "calc(env(safe-area-inset-top, 0px) + 33px)" }}
+        >
+          <IconPhoto size={14} />
+          {foto + 1} / {e.fotos.length}
+        </span>
       )}
 
       <div className="absolute right-3 top-24 z-10 flex flex-col gap-3 text-center text-[10px] text-white">
