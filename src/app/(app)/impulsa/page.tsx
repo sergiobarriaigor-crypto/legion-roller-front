@@ -21,7 +21,8 @@ import { apiGet, apiPost, apiDelete, apiUpload, ApiError } from "@/lib/api";
 import type { Emprendedor } from "@/lib/emprendedores";
 import { listarMisReaccionesEmprendedores } from "@/lib/emprendedores";
 import { CATEGORIAS_EMPRENDEDOR, categoriaDe } from "@/lib/categoriasEmprendedor";
-import { CIUDADES_EMPRENDEDOR, ciudadDe, distanciaKm } from "@/lib/ciudadesEmprendedor";
+import { NOMBRE_DELIVERY, ciudadDe, comunasDeRegion, distanciaKm, nombreRegion, valorRegionDe } from "@/lib/ciudadesEmprendedor";
+import { REGIONES_CHILE } from "@/lib/comunasChile";
 import { obtenerPosicionActual } from "@/lib/geolocacionNativa";
 import { salaIndividual } from "@/lib/chat";
 import { Avatar } from "@/components/Avatar";
@@ -112,7 +113,11 @@ export default function ImpulsaPage() {
   const previaRef = useRef<HTMLDivElement>(null);
   const [fotoPrevia, setFotoPrevia] = useState(0);
   const [categoriaSel, setCategoriaSel] = useState("");
+  // Ubicación elegida en la hoja de filtros: región ("delivery" o código) y, dentro de ella, comuna.
+  const [regionSel, setRegionSel] = useState("");
   const [ciudadSel, setCiudadSel] = useState("");
+  // Región elegida en el formulario de Mi afiche (la comuna queda en form.ciudad).
+  const [regionForm, setRegionForm] = useState("");
   // "Cerca de mí": ordena por distancia al centro de cada ciudad.
   const [cercaDeMi, setCercaDeMi] = useState(false);
   const [posicion, setPosicion] = useState<{ lat: number; lon: number } | null>(null);
@@ -166,6 +171,7 @@ export default function ImpulsaPage() {
           facebook: ficha.facebook ?? "",
           tiktok: ficha.tiktok ?? "",
         });
+        setRegionForm(valorRegionDe(ficha.ciudad));
         setFotos(ficha.fotos ?? []);
       }
     } catch {
@@ -213,6 +219,7 @@ export default function ImpulsaPage() {
     if (ficha) {
       setBusqueda("");
       setCategoriaSel("");
+      setRegionSel("");
       setCiudadSel("");
       setCercaDeMi(false);
       setResenasIniciales(
@@ -390,24 +397,37 @@ export default function ImpulsaPage() {
     }
   }
 
-  // Cuadrícula: buscador de texto + hoja de filtros (categoría, ciudad, cerca de mí).
+  // Cuadrícula: buscador de texto + hoja de filtros (categoría, ubicación, cerca de mí).
   const textoBusqueda = busqueda.trim().toLowerCase();
-  function coincide(e: Emprendedor, categoria: string, ciudad: string) {
+  // La región del filtro es "delivery" o el código de región.
+  function enRegion(e: Emprendedor, region: string) {
+    if (!region) return true;
+    if (region === "delivery") return e.ciudad === "delivery";
+    return ciudadDe(e.ciudad)?.region === Number(region);
+  }
+  function coincide(e: Emprendedor, categoria: string, region: string, ciudad: string) {
     if (categoria && categoriaDe(e.categoria).clave !== categoria) return false;
+    if (!enRegion(e, region)) return false;
     if (ciudad && e.ciudad !== ciudad) return false;
     if (!textoBusqueda) return true;
-    return [e.nombreNegocio, e.rubro, e.nombreDuenio, categoriaDe(e.categoria).nombre, ciudadDe(e.ciudad)?.nombre ?? ""].some(
-      (t) => t.toLowerCase().includes(textoBusqueda),
-    );
+    const c = ciudadDe(e.ciudad);
+    return [
+      e.nombreNegocio,
+      e.rubro,
+      e.nombreDuenio,
+      categoriaDe(e.categoria).nombre,
+      c?.nombre ?? "",
+      c?.region != null ? nombreRegion(c.region) : "",
+    ].some((t) => t.toLowerCase().includes(textoBusqueda));
   }
-  // Distancia al centro de la ciudad del negocio (null si no tiene centro).
+  // Distancia al centro de la comuna del negocio (null si no tiene centro).
   function distanciaDe(e: Emprendedor): number | null {
     if (!cercaDeMi || !posicion) return null;
     const c = ciudadDe(e.ciudad);
     if (!c || c.lat == null || c.lon == null) return null;
     return distanciaKm(posicion, { lat: c.lat, lon: c.lon });
   }
-  const filtradas = directorio.filter((e) => coincide(e, categoriaSel, ciudadSel));
+  const filtradas = directorio.filter((e) => coincide(e, categoriaSel, regionSel, ciudadSel));
   const listaVisible = cercaDeMi
     ? [...filtradas].sort((a, b) => (distanciaDe(a) ?? Infinity) - (distanciaDe(b) ?? Infinity))
     : filtradas;
@@ -415,15 +435,38 @@ export default function ImpulsaPage() {
   // otros filtros; las que quedarían vacías no se ofrecen (salvo la elegida).
   const categoriasOfrecidas = CATEGORIAS_EMPRENDEDOR.map((c) => ({
     ...c,
-    cuenta: directorio.filter((e) => coincide(e, "", ciudadSel) && categoriaDe(e.categoria).clave === c.clave).length,
+    cuenta: directorio.filter(
+      (e) => coincide(e, "", regionSel, ciudadSel) && categoriaDe(e.categoria).clave === c.clave,
+    ).length,
   })).filter((c) => c.cuenta > 0 || c.clave === categoriaSel);
-  const ciudadesOfrecidas = CIUDADES_EMPRENDEDOR.map((c) => ({
-    ...c,
-    cuenta: directorio.filter((e) => coincide(e, categoriaSel, "") && e.ciudad === c.clave).length,
-  })).filter((c) => c.cuenta > 0 || c.clave === ciudadSel);
-  const filtrosActivos = (categoriaSel ? 1 : 0) + (ciudadSel ? 1 : 0) + (cercaDeMi ? 1 : 0);
+  const regionesOfrecidas = [
+    ...REGIONES_CHILE.map((r) => ({ clave: String(r.cod), nombre: r.nombre })),
+    { clave: "delivery", nombre: NOMBRE_DELIVERY },
+  ]
+    .map((r) => ({
+      ...r,
+      cuenta: directorio.filter((e) => coincide(e, categoriaSel, "", "") && enRegion(e, r.clave)).length,
+    }))
+    .filter((r) => r.cuenta > 0 || r.clave === regionSel);
+  const comunasOfrecidas =
+    regionSel && regionSel !== "delivery"
+      ? comunasDeRegion(Number(regionSel))
+          .map((c) => ({
+            ...c,
+            cuenta: directorio.filter((e) => coincide(e, categoriaSel, regionSel, "") && e.ciudad === c.clave).length,
+          }))
+          .filter((c) => c.cuenta > 0 || c.clave === ciudadSel)
+      : [];
+  const hayUbicacion = regionSel !== "" || ciudadSel !== "";
+  const textoUbicacion = ciudadSel
+    ? (ciudadDe(ciudadSel)?.nombre ?? ciudadSel)
+    : regionSel === "delivery"
+      ? NOMBRE_DELIVERY
+      : `Región ${nombreRegion(Number(regionSel))}`;
+  const filtrosActivos = (categoriaSel ? 1 : 0) + (hayUbicacion ? 1 : 0) + (cercaDeMi ? 1 : 0);
   function limpiarFiltros() {
     setCategoriaSel("");
+    setRegionSel("");
     setCiudadSel("");
     setCercaDeMi(false);
     setAvisoUbicacion("");
@@ -431,7 +474,8 @@ export default function ImpulsaPage() {
   const visorIndice = visorId != null ? listaVisible.findIndex((e) => e.id === visorId) : -1;
 
   return (
-    <div className="flex flex-col gap-3">
+    // pb-12: el botón redondo del Mapa sobresale de la barra inferior y tapaba el final de la pantalla.
+    <div className="flex flex-col gap-3 pb-12">
       {subTab === "directorio" && (
         <div className="flex items-center justify-between">
           <h1 className="text-xl font-bold text-text-primary">Impulsa</h1>
@@ -506,8 +550,15 @@ export default function ImpulsaPage() {
                     categoriaSel
                       ? { clave: "cat", texto: categoriaDe(categoriaSel).nombre, quitar: () => setCategoriaSel("") }
                       : null,
-                    ciudadSel
-                      ? { clave: "ciu", texto: ciudadDe(ciudadSel)?.nombre ?? ciudadSel, quitar: () => setCiudadSel("") }
+                    hayUbicacion
+                      ? {
+                          clave: "ciu",
+                          texto: textoUbicacion,
+                          quitar: () => {
+                            setRegionSel("");
+                            setCiudadSel("");
+                          },
+                        }
                       : null,
                     cercaDeMi ? { clave: "cerca", texto: "Cerca de mí", quitar: () => setCercaDeMi(false) } : null,
                   ]
@@ -638,15 +689,18 @@ export default function ImpulsaPage() {
                         })}
                       </div>
 
-                      <p className="pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-text-accent">Ciudad</p>
+                      <p className="pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-text-accent">Región</p>
                       <div className="flex flex-wrap gap-1.5">
-                        {ciudadesOfrecidas.map((c) => {
-                          const activa = ciudadSel === c.clave;
+                        {regionesOfrecidas.map((r) => {
+                          const activa = regionSel === r.clave;
                           return (
                             <button
-                              key={c.clave}
+                              key={r.clave}
                               type="button"
-                              onClick={() => setCiudadSel(activa ? "" : c.clave)}
+                              onClick={() => {
+                                setRegionSel(activa ? "" : r.clave);
+                                setCiudadSel("");
+                              }}
                               aria-pressed={activa}
                               className={`rounded-full border px-3 py-1 text-xs ${
                                 activa
@@ -654,12 +708,37 @@ export default function ImpulsaPage() {
                                   : "border-border bg-surface-2 text-text-secondary"
                               }`}
                             >
-                              {c.nombre} · {c.cuenta}
+                              {r.nombre} · {r.cuenta}
                             </button>
                           );
                         })}
                       </div>
 
+                      {comunasOfrecidas.length > 0 && (
+                        <>
+                          <p className="pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-text-accent">Comuna</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {comunasOfrecidas.map((c) => {
+                              const activa = ciudadSel === c.clave;
+                              return (
+                                <button
+                                  key={c.clave}
+                                  type="button"
+                                  onClick={() => setCiudadSel(activa ? "" : c.clave)}
+                                  aria-pressed={activa}
+                                  className={`rounded-full border px-3 py-1 text-xs ${
+                                    activa
+                                      ? "border-fill-primary bg-fill-primary font-bold text-on-primary"
+                                      : "border-border bg-surface-2 text-text-secondary"
+                                  }`}
+                                >
+                                  {c.nombre} · {c.cuenta}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={alternarCercaDeMi}
@@ -848,21 +927,46 @@ export default function ImpulsaPage() {
             </select>
             <select
               required
-              value={form.ciudad}
-              onChange={(e) => setForm({ ...form, ciudad: e.target.value })}
+              value={regionForm}
+              onChange={(e) => {
+                const v = e.target.value;
+                setRegionForm(v);
+                setForm({ ...form, ciudad: v === "delivery" ? "delivery" : "" });
+              }}
               className={`rounded-app border border-border bg-surface-2 px-3 py-2 outline-none ${
-                form.ciudad ? "text-text-primary" : "text-text-muted"
+                regionForm ? "text-text-primary" : "text-text-muted"
               }`}
             >
               <option value="" disabled>
-                Ciudad
+                Región
               </option>
-              {CIUDADES_EMPRENDEDOR.map((c) => (
-                <option key={c.clave} value={c.clave}>
-                  {c.nombre}
+              {REGIONES_CHILE.map((r) => (
+                <option key={r.cod} value={String(r.cod)}>
+                  {r.nombre}
                 </option>
               ))}
-            </select>            <input
+              <option value="delivery">{NOMBRE_DELIVERY} (sin comuna)</option>
+            </select>
+            {regionForm !== "" && regionForm !== "delivery" && (
+              <select
+                required
+                value={form.ciudad}
+                onChange={(e) => setForm({ ...form, ciudad: e.target.value })}
+                className={`rounded-app border border-border bg-surface-2 px-3 py-2 outline-none ${
+                  form.ciudad ? "text-text-primary" : "text-text-muted"
+                }`}
+              >
+                <option value="" disabled>
+                  Comuna
+                </option>
+                {comunasDeRegion(Number(regionForm)).map((c) => (
+                  <option key={c.clave} value={c.clave}>
+                    {c.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
+            <input
               type="text"
               autoComplete="off"
               {...noAutofillRubro}

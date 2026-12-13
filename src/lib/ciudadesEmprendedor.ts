@@ -1,27 +1,49 @@
-// Ciudades fijas del directorio de Impulsa (la misma lista de claves existe en
-// backend/src/emprendedores/categorias.ts). Las coordenadas son el CENTRO de
-// cada ciudad, no la dirección del negocio: "Cerca de mí" ordena por distancia
+import { COMUNAS_CHILE, REGIONES_CHILE } from "@/lib/comunasChile";
+
+// Ciudad de un afiche de Impulsa. Son las 346 comunas de Chile (lib/comunasChile)
+// más "alerce" (sector de Puerto Montt que la gente usa como ciudad) y "delivery"
+// (trabaja online o a domicilio, sin comuna fija). Las coordenadas son el CENTRO
+// de cada comuna, no la dirección del negocio: "Cerca de mí" ordena por distancia
 // a ese centro, así nadie tiene que publicar su dirección exacta.
-// "delivery" (online / a domicilio) y "otra" no tienen centro: en "Cerca de
-// mí" quedan al final de la lista.
-export const CIUDADES_EMPRENDEDOR: readonly {
+export interface Ciudad {
   clave: string;
   nombre: string;
+  // Código de región (null en "delivery").
+  region: number | null;
   lat: number | null;
   lon: number | null;
-}[] = [
-  { clave: "puerto-montt", nombre: "Puerto Montt", lat: -41.4717, lon: -72.9369 },
-  { clave: "puerto-varas", nombre: "Puerto Varas", lat: -41.3194, lon: -72.9853 },
-  { clave: "alerce", nombre: "Alerce", lat: -41.4096, lon: -72.9028 },
-  { clave: "llanquihue", nombre: "Llanquihue", lat: -41.2572, lon: -73.0049 },
-  { clave: "frutillar", nombre: "Frutillar", lat: -41.1264, lon: -73.0589 },
-  { clave: "delivery", nombre: "Delivery / online", lat: null, lon: null },
-  { clave: "otra", nombre: "Otra ciudad", lat: null, lon: null },
+}
+
+export const NOMBRE_DELIVERY = "Delivery / online";
+
+export const CIUDADES_EMPRENDEDOR: readonly Ciudad[] = [
+  ...COMUNAS_CHILE.map(([clave, nombre, region, lat, lon]) => ({ clave, nombre, region, lat, lon })),
+  { clave: "alerce", nombre: "Alerce", region: 10, lat: -41.4096, lon: -72.9028 },
+  { clave: "delivery", nombre: NOMBRE_DELIVERY, region: null, lat: null, lon: null },
 ];
+
+const POR_CLAVE = new Map(CIUDADES_EMPRENDEDOR.map((c) => [c.clave, c]));
 
 // Los afiches anteriores no tienen ciudad (null): no se inventa una.
 export function ciudadDe(clave: string | null | undefined) {
-  return CIUDADES_EMPRENDEDOR.find((c) => c.clave === clave) ?? null;
+  return (clave && POR_CLAVE.get(clave)) || null;
+}
+
+export function nombreRegion(cod: number) {
+  return REGIONES_CHILE.find((r) => r.cod === cod)?.nombre ?? "";
+}
+
+// Comunas (y sectores como Alerce) de una región, en orden alfabético.
+export function comunasDeRegion(cod: number) {
+  return CIUDADES_EMPRENDEDOR.filter((c) => c.region === cod).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+// Valor del selector de región para una ciudad guardada: el código de la región,
+// "delivery", o "" si no tiene (o es una clave que ya no se ofrece).
+export function valorRegionDe(clave: string | null | undefined) {
+  const c = ciudadDe(clave);
+  if (!c) return "";
+  return c.region == null ? "delivery" : String(c.region);
 }
 
 // Distancia en línea recta entre dos puntos (fórmula de Haversine), en km.
