@@ -10,14 +10,19 @@ import {
   IconChevronLeft,
   IconCrop,
   IconHeart,
+  IconMapPin,
   IconPhoto,
   IconPlus,
   IconSearch,
+  IconX,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
 import { apiGet, apiPost, apiDelete, apiUpload, ApiError } from "@/lib/api";
 import type { Emprendedor } from "@/lib/emprendedores";
 import { listarMisReaccionesEmprendedores } from "@/lib/emprendedores";
+import { CATEGORIAS_EMPRENDEDOR, categoriaDe } from "@/lib/categoriasEmprendedor";
+import { CIUDADES_EMPRENDEDOR, ciudadDe, distanciaKm } from "@/lib/ciudadesEmprendedor";
+import { obtenerPosicionActual } from "@/lib/geolocacionNativa";
 import { salaIndividual } from "@/lib/chat";
 import { Avatar } from "@/components/Avatar";
 import { VisorEmprendedores } from "@/components/Impulsa/VisorEmprendedores";
@@ -33,15 +38,12 @@ import { compartirConLink } from "@/lib/compartir";
 // completa); "afiche" = la pantalla propia para crear/editar mi afiche.
 type SubTab = "directorio" | "afiche";
 
-// Dos rubros se consideran el mismo aunque cambien mayúsculas o espacios.
-function claveRubro(rubro: string) {
-  return rubro.trim().toLowerCase();
-}
-
 const MAX_FOTOS_EMPRENDEDOR = 4;
 
 const FICHA_VACIA = {
   nombreNegocio: "",
+  categoria: "",
+  ciudad: "",
   rubro: "",
   descripcion: "",
   contacto: "",
@@ -109,7 +111,14 @@ export default function ImpulsaPage() {
   // Vista previa de "Mi afiche": foto que se está viendo (se desliza o se toca).
   const previaRef = useRef<HTMLDivElement>(null);
   const [fotoPrevia, setFotoPrevia] = useState(0);
-  const [rubroSel, setRubroSel] = useState("");
+  const [categoriaSel, setCategoriaSel] = useState("");
+  const [ciudadSel, setCiudadSel] = useState("");
+  // "Cerca de mí": ordena por distancia al centro de cada ciudad.
+  const [cercaDeMi, setCercaDeMi] = useState(false);
+  const [posicion, setPosicion] = useState<{ lat: number; lon: number } | null>(null);
+  const [buscandoUbicacion, setBuscandoUbicacion] = useState(false);
+  const [avisoUbicacion, setAvisoUbicacion] = useState("");
+  const [hojaAbierta, setHojaAbierta] = useState(false);
   // Negocio abierto a pantalla completa (por id) y, si viene de una
   // notificación, las reseñas que deben abrirse junto con él.
   const [visorId, setVisorId] = useState<number | null>(null);
@@ -147,6 +156,8 @@ export default function ImpulsaPage() {
       if (ficha) {
         setForm({
           nombreNegocio: ficha.nombreNegocio,
+          categoria: ficha.categoria ?? "",
+          ciudad: ficha.ciudad ?? "",
           rubro: ficha.rubro,
           descripcion: ficha.descripcion,
           contacto: ficha.contacto ?? "",
@@ -201,7 +212,9 @@ export default function ImpulsaPage() {
     const ficha = lista.find((f) => f.id === emprendedorId);
     if (ficha) {
       setBusqueda("");
-      setRubroSel("");
+      setCategoriaSel("");
+      setCiudadSel("");
+      setCercaDeMi(false);
       setResenasIniciales(
         resenaIdParam ? { emprendedorId: ficha.id, resenaDestacadaId: Number(resenaIdParam) } : null,
       );
@@ -218,7 +231,7 @@ export default function ImpulsaPage() {
 
   async function guardarFicha(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !form.nombreNegocio || !form.rubro || !form.descripcion || !form.instagram) return;
+    if (!token || !form.nombreNegocio || !form.categoria || !form.ciudad || !form.rubro || !form.descripcion || !form.instagram) return;
     setEnviando(true);
     setError("");
     try {
@@ -355,18 +368,66 @@ export default function ImpulsaPage() {
     }
   }
 
-  // Cuadrícula "Todos": buscador + rubros sobre la lista de aprobados.
-  const rubros: { clave: string; nombre: string }[] = [];
-  for (const e of directorio) {
-    const clave = claveRubro(e.rubro);
-    if (clave && !rubros.some((r) => r.clave === clave)) rubros.push({ clave, nombre: e.rubro.trim() });
+  async function alternarCercaDeMi() {
+    if (cercaDeMi) {
+      setCercaDeMi(false);
+      return;
+    }
+    setAvisoUbicacion("");
+    if (posicion) {
+      setCercaDeMi(true);
+      return;
+    }
+    setBuscandoUbicacion(true);
+    try {
+      const p = await obtenerPosicionActual({ timeout: 10000 });
+      setPosicion({ lat: p.lat, lon: p.lon });
+      setCercaDeMi(true);
+    } catch {
+      setAvisoUbicacion("No pudimos obtener tu ubicación. Revisa que el permiso de ubicación esté activado.");
+    } finally {
+      setBuscandoUbicacion(false);
+    }
   }
+
+  // Cuadrícula: buscador de texto + hoja de filtros (categoría, ciudad, cerca de mí).
   const textoBusqueda = busqueda.trim().toLowerCase();
-  const listaVisible = directorio.filter((e) => {
-    if (rubroSel && claveRubro(e.rubro) !== rubroSel) return false;
+  function coincide(e: Emprendedor, categoria: string, ciudad: string) {
+    if (categoria && categoriaDe(e.categoria).clave !== categoria) return false;
+    if (ciudad && e.ciudad !== ciudad) return false;
     if (!textoBusqueda) return true;
-    return [e.nombreNegocio, e.rubro, e.nombreDuenio].some((t) => t.toLowerCase().includes(textoBusqueda));
-  });
+    return [e.nombreNegocio, e.rubro, e.nombreDuenio, categoriaDe(e.categoria).nombre, ciudadDe(e.ciudad)?.nombre ?? ""].some(
+      (t) => t.toLowerCase().includes(textoBusqueda),
+    );
+  }
+  // Distancia al centro de la ciudad del negocio (null si no tiene centro).
+  function distanciaDe(e: Emprendedor): number | null {
+    if (!cercaDeMi || !posicion) return null;
+    const c = ciudadDe(e.ciudad);
+    if (!c || c.lat == null || c.lon == null) return null;
+    return distanciaKm(posicion, { lat: c.lat, lon: c.lon });
+  }
+  const filtradas = directorio.filter((e) => coincide(e, categoriaSel, ciudadSel));
+  const listaVisible = cercaDeMi
+    ? [...filtradas].sort((a, b) => (distanciaDe(a) ?? Infinity) - (distanciaDe(b) ?? Infinity))
+    : filtradas;
+  // En la hoja, cada opción cuenta los negocios que quedarían respetando los
+  // otros filtros; las que quedarían vacías no se ofrecen (salvo la elegida).
+  const categoriasOfrecidas = CATEGORIAS_EMPRENDEDOR.map((c) => ({
+    ...c,
+    cuenta: directorio.filter((e) => coincide(e, "", ciudadSel) && categoriaDe(e.categoria).clave === c.clave).length,
+  })).filter((c) => c.cuenta > 0 || c.clave === categoriaSel);
+  const ciudadesOfrecidas = CIUDADES_EMPRENDEDOR.map((c) => ({
+    ...c,
+    cuenta: directorio.filter((e) => coincide(e, categoriaSel, "") && e.ciudad === c.clave).length,
+  })).filter((c) => c.cuenta > 0 || c.clave === ciudadSel);
+  const filtrosActivos = (categoriaSel ? 1 : 0) + (ciudadSel ? 1 : 0) + (cercaDeMi ? 1 : 0);
+  function limpiarFiltros() {
+    setCategoriaSel("");
+    setCiudadSel("");
+    setCercaDeMi(false);
+    setAvisoUbicacion("");
+  }
   const visorIndice = visorId != null ? listaVisible.findIndex((e) => e.id === visorId) : -1;
 
   return (
@@ -412,37 +473,59 @@ export default function ImpulsaPage() {
             </p>
           ) : (
             <>
-              <label className="flex items-center gap-2 rounded-app border border-border bg-surface-1 px-3 py-2 text-text-muted">
-                <IconSearch size={16} />
-                <input
-                  type="text"
-                  autoComplete="off"
-                  placeholder="Buscar negocio o rubro"
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  className="flex-1 bg-transparent text-sm text-text-primary outline-none"
-                />
-              </label>
+              <div className="flex gap-2">
+                <label className="flex min-w-0 flex-1 items-center gap-2 rounded-app border border-border bg-surface-1 px-3 py-2 text-text-muted">
+                  <IconSearch size={16} className="shrink-0" />
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Buscar por nombre"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setHojaAbierta(true)}
+                  aria-label={filtrosActivos > 0 ? `Filtros (${filtrosActivos} activos)` : "Filtros"}
+                  className="relative flex h-[42px] w-11 shrink-0 items-center justify-center rounded-app bg-fill-primary text-on-primary"
+                >
+                  <IconSearch size={20} />
+                  {filtrosActivos > 0 && (
+                    <span className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-page-bg bg-white text-[10px] font-extrabold text-on-primary">
+                      {filtrosActivos}
+                    </span>
+                  )}
+                </button>
+              </div>
 
-              {rubros.length > 1 && (
-                <div data-no-swipe className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {[{ clave: "", nombre: `Todos · ${directorio.length}` }, ...rubros].map((r) => (
-                    <button
-                      key={r.clave || "todos"}
-                      type="button"
-                      onClick={() => setRubroSel(r.clave)}
-                      className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${
-                        rubroSel === r.clave
-                          ? "border-fill-primary bg-fill-primary font-bold text-on-primary"
-                          : "border-border bg-surface-1 text-text-secondary"
-                      }`}
-                    >
-                      {r.nombre}
-                    </button>
-                  ))}
+              {filtrosActivos > 0 && (
+                <div data-no-swipe className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {[
+                    categoriaSel
+                      ? { clave: "cat", texto: categoriaDe(categoriaSel).nombre, quitar: () => setCategoriaSel("") }
+                      : null,
+                    ciudadSel
+                      ? { clave: "ciu", texto: ciudadDe(ciudadSel)?.nombre ?? ciudadSel, quitar: () => setCiudadSel("") }
+                      : null,
+                    cercaDeMi ? { clave: "cerca", texto: "Cerca de mí", quitar: () => setCercaDeMi(false) } : null,
+                  ]
+                    .filter((f) => f !== null)
+                    .map((f) => (
+                      <button
+                        key={f.clave}
+                        type="button"
+                        onClick={f.quitar}
+                        aria-label={`Quitar filtro ${f.texto}`}
+                        className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-fill-primary bg-fill-primary/10 py-1 pl-3 pr-2 text-xs text-text-accent"
+                      >
+                        {f.texto}
+                        <IconX size={13} className="text-text-muted" />
+                      </button>
+                    ))}
                 </div>
               )}
-
               {listaVisible.length === 0 ? (
                 <p className="text-sm text-text-secondary">No hay negocios que coincidan.</p>
               ) : (
@@ -492,13 +575,144 @@ export default function ImpulsaPage() {
                       )}
                       <span className="absolute inset-x-2.5 bottom-2 flex flex-col">
                         <span className="text-xs font-bold leading-tight text-white">{e.nombreNegocio}</span>
-                        <span className="text-[10px] text-white/70">{e.rubro}</span>
+                        <span className="line-clamp-2 text-[10px] leading-tight text-white/70">
+                          {[e.rubro, ciudadDe(e.ciudad)?.nombre, distanciaDe(e) != null ? (distanciaDe(e)! < 1 ? "<1 km" : `~${Math.round(distanciaDe(e)!)} km`) : null]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
                       </span>
                     </button>
                   ))}
                 </div>
               )}
-            </>
+              {hojaAbierta && (
+                <div data-no-swipe className="fixed inset-0 z-[60]">
+                  <button
+                    type="button"
+                    aria-label="Cerrar filtros"
+                    onClick={() => setHojaAbierta(false)}
+                    className="absolute inset-0 bg-black/60"
+                  />
+                  <div
+                    role="dialog"
+                    aria-label="Filtrar negocios"
+                    className="absolute inset-x-0 bottom-0 flex max-h-[88vh] flex-col rounded-t-3xl border-t border-border bg-surface-1"
+                  >
+                    <div className="flex items-center justify-between px-4 pb-1 pt-4">
+                      <h2 className="text-base font-bold text-text-primary">Filtrar</h2>
+                      <button
+                        type="button"
+                        onClick={() => setHojaAbierta(false)}
+                        aria-label="Cerrar"
+                        className="flex h-8 w-8 items-center justify-center text-text-muted"
+                      >
+                        <IconX size={20} />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto px-4 pb-3">
+                      <p className="pb-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-text-accent">Categoría</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {categoriasOfrecidas.map((c) => {
+                          const Icono = c.icono;
+                          const activa = categoriaSel === c.clave;
+                          return (
+                            <button
+                              key={c.clave}
+                              type="button"
+                              onClick={() => setCategoriaSel(activa ? "" : c.clave)}
+                              aria-pressed={activa}
+                              className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs ${
+                                activa
+                                  ? "border-fill-primary bg-fill-primary/15 font-bold text-text-primary"
+                                  : "border-border bg-surface-2 text-text-primary"
+                              }`}
+                            >
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-fill-primary/15 text-text-accent">
+                                <Icono size={16} />
+                              </span>
+                              <span className="min-w-0 flex-1 leading-tight">{c.nombre}</span>
+                              <span className="text-[10px] font-normal text-text-muted">{c.cuenta}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <p className="pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-text-accent">Ciudad</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ciudadesOfrecidas.map((c) => {
+                          const activa = ciudadSel === c.clave;
+                          return (
+                            <button
+                              key={c.clave}
+                              type="button"
+                              onClick={() => setCiudadSel(activa ? "" : c.clave)}
+                              aria-pressed={activa}
+                              className={`rounded-full border px-3 py-1 text-xs ${
+                                activa
+                                  ? "border-fill-primary bg-fill-primary font-bold text-on-primary"
+                                  : "border-border bg-surface-2 text-text-secondary"
+                              }`}
+                            >
+                              {c.nombre} · {c.cuenta}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={alternarCercaDeMi}
+                        disabled={buscandoUbicacion}
+                        aria-pressed={cercaDeMi}
+                        className="mt-4 flex w-full items-center justify-between rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-left disabled:opacity-60"
+                      >
+                        <span className="flex items-center gap-2">
+                          <IconMapPin size={18} className="text-text-accent" />
+                          <span>
+                            <span className="block text-sm text-text-primary">Cerca de mí</span>
+                            <span className="block text-[11px] text-text-muted">
+                              {buscandoUbicacion
+                                ? "Buscando tu ubicación…"
+                                : "Ordena de más cerca a más lejos (según la ciudad)"}
+                            </span>
+                          </span>
+                        </span>
+                        <span
+                          className={`relative h-[22px] w-[38px] shrink-0 rounded-full ${
+                            cercaDeMi ? "bg-fill-primary" : "bg-border"
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-[3px] h-4 w-4 rounded-full bg-white transition-all ${
+                              cercaDeMi ? "right-[3px]" : "left-[3px]"
+                            }`}
+                          />
+                        </span>
+                      </button>
+                      {avisoUbicacion && <p className="pt-2 text-xs text-fill-warning">{avisoUbicacion}</p>}
+                    </div>
+
+                    <div className="flex gap-2 border-t border-border px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+                      <button
+                        type="button"
+                        onClick={limpiarFiltros}
+                        disabled={filtrosActivos === 0}
+                        className="shrink-0 rounded-xl border border-border px-4 py-2.5 text-sm text-text-secondary disabled:opacity-40"
+                      >
+                        Limpiar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHojaAbierta(false)}
+                        className="flex-1 rounded-xl bg-fill-primary py-2.5 text-sm font-bold text-on-primary"
+                      >
+                        {listaVisible.length === 1 ? "Ver 1 negocio" : `Ver ${listaVisible.length} negocios`}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}            </>
           )}
         </div>
       )}
@@ -615,11 +829,44 @@ export default function ImpulsaPage() {
               onChange={(e) => setForm({ ...form, nombreNegocio: e.target.value })}
               className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
             />
-            <input
+            <select
+              required
+              value={form.categoria}
+              onChange={(e) => setForm({ ...form, categoria: e.target.value })}
+              className={`rounded-app border border-border bg-surface-2 px-3 py-2 outline-none ${
+                form.categoria ? "text-text-primary" : "text-text-muted"
+              }`}
+            >
+              <option value="" disabled>
+                Categoría
+              </option>
+              {CATEGORIAS_EMPRENDEDOR.map((c) => (
+                <option key={c.clave} value={c.clave}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>
+            <select
+              required
+              value={form.ciudad}
+              onChange={(e) => setForm({ ...form, ciudad: e.target.value })}
+              className={`rounded-app border border-border bg-surface-2 px-3 py-2 outline-none ${
+                form.ciudad ? "text-text-primary" : "text-text-muted"
+              }`}
+            >
+              <option value="" disabled>
+                Ciudad
+              </option>
+              {CIUDADES_EMPRENDEDOR.map((c) => (
+                <option key={c.clave} value={c.clave}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>            <input
               type="text"
               autoComplete="off"
               {...noAutofillRubro}
-              placeholder="Rubro"
+              placeholder="Tu especialidad (ej: Pastelería, Danza árabe)"
               value={form.rubro}
               onChange={(e) => setForm({ ...form, rubro: e.target.value })}
               className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
@@ -652,7 +899,7 @@ export default function ImpulsaPage() {
               type="text"
               autoComplete="off"
               {...noAutofillUbicacion}
-              placeholder="Ubicación (opcional)"
+              placeholder="Dirección o sector (opcional)"
               value={form.ubicacion}
               onChange={(e) => setForm({ ...form, ubicacion: e.target.value })}
               className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"

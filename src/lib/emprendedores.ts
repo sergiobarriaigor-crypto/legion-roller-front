@@ -13,6 +13,10 @@ export interface Emprendedor {
   duenioFotoUrl: string | null;
   nombreNegocio: string;
   rubro: string;
+  // Clave de la lista fija (lib/categoriasEmprendedor); null = ficha anterior.
+  categoria: string | null;
+  // Clave de la lista fija (lib/ciudadesEmprendedor); null = sin ciudad.
+  ciudad: string | null;
   descripcion: string;
   contacto: string | null;
   ubicacion: string | null;
