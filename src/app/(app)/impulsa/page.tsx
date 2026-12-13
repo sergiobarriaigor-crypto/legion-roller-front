@@ -6,33 +6,36 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
 import {
-  IconShare,
-  IconUsers,
-  IconMessageCircle2,
-  IconBrandInstagram,
-  IconBrandFacebook,
-  IconBrandTiktok,
-  IconHeart,
-  IconHeartFilled,
+  IconBuildingStore,
+  IconChevronLeft,
   IconCrop,
+  IconHeart,
+  IconPlus,
+  IconSearch,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
 import { apiGet, apiPost, apiDelete, apiUpload, ApiError } from "@/lib/api";
 import type { Emprendedor } from "@/lib/emprendedores";
 import { listarMisReaccionesEmprendedores } from "@/lib/emprendedores";
 import { salaIndividual } from "@/lib/chat";
-import { ComentariosEmprendedor } from "@/components/Impulsa/ComentariosEmprendedor";
-import { CarruselFotos } from "@/components/CarruselFotos";
+import { Avatar } from "@/components/Avatar";
+import { VisorEmprendedores } from "@/components/Impulsa/VisorEmprendedores";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { Toast } from "@/components/Toast";
 import { SelectorCompartirEmprendedor } from "@/components/Impulsa/SelectorCompartirEmprendedor";
 import { generarTarjetaCompartirEmprendedor } from "@/lib/tarjetaEmprendedor";
 import { BarraFormatoTexto } from "@/components/BarraFormatoTexto";
-import { renderizarTextoFormateado } from "@/lib/textoFormateado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { compartirConLink } from "@/lib/compartir";
 
-type SubTab = "directorio" | "ficha";
+// "directorio" = cuadrícula "Todos" (de ahí se abre cada negocio a pantalla
+// completa); "afiche" = la pantalla propia para crear/editar mi afiche.
+type SubTab = "directorio" | "afiche";
+
+// Dos rubros se consideran el mismo aunque cambien mayúsculas o espacios.
+function claveRubro(rubro: string) {
+  return rubro.trim().toLowerCase();
+}
 
 const MAX_FOTOS_EMPRENDEDOR = 4;
 
@@ -101,7 +104,12 @@ export default function ImpulsaPage() {
   const fotoInputRef = useRef<HTMLInputElement>(null);
   const descripcionRef = useRef<HTMLTextAreaElement>(null);
   const [nuevoAnuncio, setNuevoAnuncio] = useState("");
-  const [panelResenas, setPanelResenas] = useState<{
+  const [busqueda, setBusqueda] = useState("");
+  const [rubroSel, setRubroSel] = useState("");
+  // Negocio abierto a pantalla completa (por id) y, si viene de una
+  // notificación, las reseñas que deben abrirse junto con él.
+  const [visorId, setVisorId] = useState<number | null>(null);
+  const [resenasIniciales, setResenasIniciales] = useState<{
     emprendedorId: number;
     resenaDestacadaId?: number;
   } | null>(null);
@@ -160,7 +168,7 @@ export default function ImpulsaPage() {
   // La caja de Descripción crece con el contenido en vez de esconderlo
   // detrás de un scroll poco visible — corre al escribir, al cargar una
   // ficha existente para editar, y también al volver a la sub-pestaña
-  // "Mi ficha" (el textarea recién se monta ahí, así que sin `subTab` en
+  // "Mi afiche" (el textarea recién se monta ahí, así que sin `subTab` en
   // las dependencias el resize no se aplicaba al volver de Directorio).
   useEffect(() => {
     const el = descripcionRef.current;
@@ -170,8 +178,9 @@ export default function ImpulsaPage() {
   }, [form.descripcion, subTab]);
 
   // Deep-link desde la notificación de "te comentaron/respondieron una
-  // reseña" (ver AppHeader.tsx): cambia al Directorio y abre directo el hilo
-  // de reseñas de esa ficha (mismo patrón que post/page.tsx).
+  // reseña" (ver AppHeader.tsx) o desde un link compartido: abre ese negocio a
+  // pantalla completa y, si viene una reseña puntual, también su hilo (mismo
+  // patrón que post/page.tsx).
   async function cargarYManejarDeepLink() {
     const emprendedorIdParam = searchParams.get("emprendedor");
     if (!emprendedorIdParam) return;
@@ -187,10 +196,12 @@ export default function ImpulsaPage() {
     const emprendedorId = Number(emprendedorIdParam);
     const ficha = lista.find((f) => f.id === emprendedorId);
     if (ficha) {
-      setPanelResenas({
-        emprendedorId: ficha.id,
-        resenaDestacadaId: resenaIdParam ? Number(resenaIdParam) : undefined,
-      });
+      setBusqueda("");
+      setRubroSel("");
+      setResenasIniciales(
+        resenaIdParam ? { emprendedorId: ficha.id, resenaDestacadaId: Number(resenaIdParam) } : null,
+      );
+      setVisorId(ficha.id);
     }
     router.replace("/impulsa", { scroll: false });
   }
@@ -200,14 +211,6 @@ export default function ImpulsaPage() {
     cargarYManejarDeepLink();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
-
-  useEffect(() => {
-    if (!panelResenas) return;
-    document
-      .getElementById(`emprendedor-${panelResenas.emprendedorId}`)
-      ?.scrollIntoView({ block: "start", behavior: "smooth" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelResenas?.emprendedorId]);
 
   async function guardarFicha(e: React.FormEvent) {
     e.preventDefault();
@@ -231,7 +234,7 @@ export default function ImpulsaPage() {
       cargarDirectorio();
       setMostrarGuardado(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo guardar tu ficha.");
+      setError(err instanceof ApiError ? err.message : "No se pudo guardar tu afiche.");
     } finally {
       setEnviando(false);
     }
@@ -239,7 +242,7 @@ export default function ImpulsaPage() {
 
   // Confirmación previa (mismo patrón que eliminar un post/una ruta) — se usa
   // tanto desde el botón "Eliminar" de la tarjeta en el Directorio (solo
-  // visible para el dueño) como desde "Eliminar mi ficha" en la pestaña Mi
+  // visible para el dueño) como desde "Eliminar mi afiche" en la pestaña Mi
   // ficha, reusando el mismo endpoint (siempre opera sobre la ficha del
   // propio usuario autenticado, nunca sobre la de otro).
   async function confirmarEliminarFicha() {
@@ -252,7 +255,7 @@ export default function ImpulsaPage() {
       setEmprendedorAEliminar(null);
       cargarDirectorio();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo eliminar tu ficha.");
+      setError(err instanceof ApiError ? err.message : "No se pudo eliminar tu afiche.");
     } finally {
       setEliminandoFicha(false);
     }
@@ -271,7 +274,7 @@ export default function ImpulsaPage() {
     const espacioDisponible = MAX_FOTOS_EMPRENDEDOR - fotos.length;
     const archivos = elegidos.slice(0, espacioDisponible);
     if (elegidos.length > espacioDisponible) {
-      setError(`Solo se admiten ${MAX_FOTOS_EMPRENDEDOR} fotos por ficha; se tomaron las primeras ${espacioDisponible}.`);
+      setError(`Solo se admiten ${MAX_FOTOS_EMPRENDEDOR} fotos por afiche; se tomaron las primeras ${espacioDisponible}.`);
     }
 
     setSubiendoFotos(true);
@@ -328,7 +331,7 @@ export default function ImpulsaPage() {
     try {
       await apiPost(
         `/chat/mensajes/${sala}`,
-        { texto: `Hola! Vi tu ficha de ${e.nombreNegocio} en Impulsa y quería consultarte.` },
+        { texto: `Hola! Vi tu afiche de ${e.nombreNegocio} en Impulsa y quería consultarte.` },
         token,
       );
     } catch {
@@ -348,213 +351,215 @@ export default function ImpulsaPage() {
     }
   }
 
+  // Cuadrícula "Todos": buscador + rubros sobre la lista de aprobados.
+  const rubros: { clave: string; nombre: string }[] = [];
+  for (const e of directorio) {
+    const clave = claveRubro(e.rubro);
+    if (clave && !rubros.some((r) => r.clave === clave)) rubros.push({ clave, nombre: e.rubro.trim() });
+  }
+  const textoBusqueda = busqueda.trim().toLowerCase();
+  const listaVisible = directorio.filter((e) => {
+    if (rubroSel && claveRubro(e.rubro) !== rubroSel) return false;
+    if (!textoBusqueda) return true;
+    return [e.nombreNegocio, e.rubro, e.nombreDuenio].some((t) => t.toLowerCase().includes(textoBusqueda));
+  });
+  const visorIndice = visorId != null ? listaVisible.findIndex((e) => e.id === visorId) : -1;
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setSubTab("directorio")}
-          className={`flex-1 rounded-app px-3 py-2 text-sm ${
-            subTab === "directorio" ? "btn-hero" : "card text-text-secondary"
-          }`}
-        >
-          Directorio
-        </button>
-        {sesion?.rol !== "visitante" && (
-          <button
-            type="button"
-            onClick={() => setSubTab("ficha")}
-            className={`flex-1 rounded-app px-3 py-2 text-sm ${
-              subTab === "ficha" ? "btn-hero" : "card text-text-secondary"
-            }`}
-          >
-            Mi ficha
-          </button>
-        )}
-      </div>
+      {subTab === "directorio" && (
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-bold text-text-primary">Impulsa</h1>
+          {sesion?.rol !== "visitante" &&
+            (miFicha ? (
+              <button
+                type="button"
+                onClick={() => setSubTab("afiche")}
+                className="flex items-center gap-2 rounded-full border border-border-accent/40 bg-surface-1 py-1 pl-1 pr-3 text-xs text-text-accent"
+              >
+                <Avatar
+                  fotoUrl={miFicha.fotos[0] ?? null}
+                  nombre={miFicha.nombreNegocio}
+                  tamano={28}
+                  anillo="dorado"
+                />
+                Mi afiche
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSubTab("afiche")}
+                className="flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-surface-1 px-3 py-2 text-xs text-text-accent"
+              >
+                <IconPlus size={14} />
+                Crear mi afiche
+              </button>
+            ))}
+        </div>
+      )}
 
       {error && <p className="text-xs text-fill-warning">{error}</p>}
 
       {subTab === "directorio" && (
         <div className="flex flex-col gap-3">
-          {directorio.length === 0 && (
+          {directorio.length === 0 ? (
             <p className="text-sm text-text-secondary">
               Todavía no hay emprendedores aprobados en el directorio.
             </p>
-          )}
-          {directorio.map((e) => {
-            const esDuenio = sesion?.id === e.miembroId;
-            const yaReaccione = misReacciones.includes(e.id);
-            return (
-              <div
-                key={e.id}
-                id={`emprendedor-${e.id}`}
-                // Mismo criterio que el feed de Post: -mx-4 cancela el px-4
-                // compartido de SwipeNavigator y px-3 propio deja ~12px de
-                // margen real hasta el borde de la pantalla, en vez de los
-                // ~32px que dejaba el p-4 sumado al del padre.
-                className="card -mx-4 flex flex-col gap-2 px-3 py-4"
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-sm font-semibold text-text-accent">{e.nombreNegocio}</p>
-                    <p className="text-xs text-text-muted">
-                      {e.rubro} · {e.nombreDuenio}
-                    </p>
-                  </div>
-                  {esDuenio && (
+          ) : (
+            <>
+              <label className="flex items-center gap-2 rounded-app border border-border bg-surface-1 px-3 py-2 text-text-muted">
+                <IconSearch size={16} />
+                <input
+                  type="text"
+                  autoComplete="off"
+                  placeholder="Buscar negocio o rubro"
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  className="flex-1 bg-transparent text-sm text-text-primary outline-none"
+                />
+              </label>
+
+              {rubros.length > 1 && (
+                <div data-no-swipe className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {[{ clave: "", nombre: `Todos · ${directorio.length}` }, ...rubros].map((r) => (
                     <button
+                      key={r.clave || "todos"}
                       type="button"
-                      onClick={() => setEmprendedorAEliminar(e)}
-                      className="text-xs text-fill-warning underline"
+                      onClick={() => setRubroSel(r.clave)}
+                      className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${
+                        rubroSel === r.clave
+                          ? "border-fill-primary bg-fill-primary font-bold text-on-primary"
+                          : "border-border bg-surface-1 text-text-secondary"
+                      }`}
                     >
-                      Eliminar
+                      {r.nombre}
                     </button>
-                  )}
+                  ))}
                 </div>
-                <CarruselFotos fotos={e.fotos} alt={e.nombreNegocio} />
-                <p className="whitespace-pre-wrap text-sm text-text-secondary">
-                  {renderizarTextoFormateado(e.descripcion)}
-                </p>
-                {e.contacto && <p className="text-xs text-text-primary">Contacto: {e.contacto}</p>}
-                {e.ubicacion && <p className="text-xs text-text-muted">{e.ubicacion}</p>}
+              )}
 
-                <div className="flex flex-wrap gap-2">
-                  {e.instagram && (
-                    <a
-                      href={e.instagram}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 rounded-full border border-border-accent/40 px-3 py-1 text-xs text-text-accent"
+              {listaVisible.length === 0 ? (
+                <p className="text-sm text-text-secondary">No hay negocios que coincidan.</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {listaVisible.map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      onClick={() => {
+                        setResenasIniciales(null);
+                        setVisorId(e.id);
+                      }}
+                      className="relative h-44 overflow-hidden rounded-2xl border border-border bg-surface-2 text-left"
                     >
-                      <IconBrandInstagram size={14} />
-                      Instagram
-                    </a>
-                  )}
-                  {e.facebook && (
-                    <a
-                      href={e.facebook}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 rounded-full border border-border-accent/40 px-3 py-1 text-xs text-text-accent"
-                    >
-                      <IconBrandFacebook size={14} />
-                      Facebook
-                    </a>
-                  )}
-                  {e.tiktok && (
-                    <a
-                      href={e.tiktok}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 rounded-full border border-border-accent/40 px-3 py-1 text-xs text-text-accent"
-                    >
-                      <IconBrandTiktok size={14} />
-                      TikTok
-                    </a>
-                  )}
-                </div>
-
-                {e.anuncios.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    {e.anuncios.map((a) => (
-                      <p
-                        key={a.id}
-                        className="rounded-app border-l-2 border-border-accent bg-bg-accent px-3 py-2.5 text-base font-semibold text-amber-text"
-                      >
-                        📣 {a.texto}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-4 border-t border-border pt-2 text-sm text-text-secondary">
-                  {puedeInteractuar ? (
-                    <button type="button" onClick={() => reaccionar(e.id)} className="flex items-center gap-1.5">
-                      {yaReaccione ? (
-                        <IconHeartFilled size={18} className="text-text-accent transition" />
+                      {e.fotos.length > 0 ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={e.fotos[0]}
+                          alt={e.nombreNegocio}
+                          className="absolute inset-0 h-full w-full object-cover"
+                        />
                       ) : (
-                        <IconHeart size={18} className="text-text-accent transition" />
+                        <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-surface-2 to-page-bg">
+                          <IconBuildingStore size={44} className="text-text-accent/30" />
+                        </span>
                       )}
-                      {e.reaccionesCount}
+                      <span
+                        className="absolute inset-0"
+                        style={{
+                          background: "linear-gradient(to top, rgba(5,9,15,0.92), rgba(5,9,15,0) 60%)",
+                        }}
+                      />
+                      {e.anuncios.length > 0 && (
+                        <span className="absolute left-2 top-2 rounded-full bg-fill-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">
+                          📣 Promo
+                        </span>
+                      )}
+                      <span className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-white">
+                        <IconHeart size={10} />
+                        {e.reaccionesCount}
+                      </span>
+                      <span className="absolute inset-x-2.5 bottom-2 flex flex-col">
+                        <span className="text-xs font-bold leading-tight text-white">{e.nombreNegocio}</span>
+                        <span className="text-[10px] text-white/70">{e.rubro}</span>
+                      </span>
                     </button>
-                  ) : (
-                    <span className="flex items-center gap-1.5">
-                      <IconHeart size={18} className="text-text-accent" />
-                      {e.reaccionesCount}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPanelResenas((prev) => (prev?.emprendedorId === e.id ? null : { emprendedorId: e.id }))
-                    }
-                  >
-                    {e.resenasCount} reseñas
-                  </button>
-                  {puedeInteractuar && !esDuenio && sesion?.id != null && (
-                    <button
-                      type="button"
-                      onClick={() => contactarEmprendedor(e)}
-                      className="flex items-center gap-1 text-text-accent"
-                    >
-                      <IconMessageCircle2 size={14} />
-                      Contáctame
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => compartirEmprendedor(e)}
-                    className="ml-auto flex items-center gap-1"
-                  >
-                    <IconShare size={16} />
-                    Compartir
-                  </button>
-                  {puedeInteractuar && (
-                    <button
-                      type="button"
-                      onClick={() => setEmprendedorACompartir(e)}
-                      aria-label="Compartir a un usuario"
-                      className="flex items-center gap-1"
-                    >
-                      <IconUsers size={16} />
-                    </button>
-                  )}
+                  ))}
                 </div>
-
-                {panelResenas?.emprendedorId === e.id && (
-                  <ComentariosEmprendedor
-                    emprendedorId={e.id}
-                    fichaDuenioId={e.miembroId}
-                    resenaDestacadaId={panelResenas.resenaDestacadaId}
-                    token={token}
-                    onCerrar={() => {
-                      setPanelResenas(null);
-                      cargarDirectorio();
-                    }}
-                  />
-                )}
-              </div>
-            );
-          })}
+              )}
+            </>
+          )}
         </div>
       )}
-
-      {subTab === "ficha" && sesion?.rol !== "visitante" && (
+      {subTab === "afiche" && sesion?.rol !== "visitante" && (
         <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSubTab("directorio")}
+              aria-label="Volver a Impulsa"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-surface-1 text-text-secondary"
+            >
+              <IconChevronLeft size={20} />
+            </button>
+            <h1 className="text-xl font-bold text-text-primary">Mi afiche</h1>
+          </div>
+
           {miFicha && (
             <p
               className={`text-xs ${miFicha.aprobado ? "text-fill-success" : "text-fill-warning"}`}
             >
               {miFicha.aprobado
-                ? "Tu ficha está aprobada y visible en el directorio."
-                : "Tu ficha está pendiente de aprobación de un admin."}
+                ? "Tu afiche está aprobado y visible en el directorio."
+                : "Tu afiche está pendiente de aprobación de un admin."}
             </p>
+          )}
+
+          {(form.nombreNegocio || fotos.length > 0) && (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-text-accent">
+                Así te ven los demás
+              </p>
+              <div className="relative h-56 overflow-hidden rounded-2xl border border-border bg-surface-2">
+                {fotos.length > 0 ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={fotos[0]} alt="Portada" className="absolute inset-0 h-full w-full object-cover" />
+                ) : (
+                  <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-surface-2 to-page-bg">
+                    <IconBuildingStore size={64} className="text-text-accent/30" />
+                  </span>
+                )}
+                <span
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      "linear-gradient(to bottom, rgba(5,9,15,0.45) 0%, rgba(5,9,15,0) 30%, rgba(5,9,15,0.92) 88%)",
+                  }}
+                />
+                {miFicha && miFicha.anuncios.length > 0 && (
+                  <span className="absolute left-2.5 top-2.5 max-w-[85%] rounded-2xl bg-fill-primary px-2.5 py-1 text-[11px] font-bold text-on-primary">
+                    📣 {miFicha.anuncios[0].texto}
+                  </span>
+                )}
+                <span className="absolute inset-x-3 bottom-2.5 flex flex-col">
+                  <span className="text-base font-bold leading-tight text-white">
+                    {form.nombreNegocio || "Nombre del negocio"}
+                  </span>
+                  <span className="text-[11px] text-white/70">
+                    {[form.rubro, sesion?.nombre, form.ubicacion].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+              </div>
+              <p className="text-[11px] text-text-muted">
+                La primera foto es la portada; las demás se ven deslizando a los lados.
+              </p>
+            </div>
           )}
 
           <form onSubmit={guardarFicha} className="card -mx-4 flex flex-col gap-2 px-3 py-4">
             <h2 className="text-sm font-semibold text-text-primary">
-              {miFicha ? "Editar mi ficha" : "Crear mi ficha de emprendedor"}
+              {miFicha ? "Editar mi afiche" : "Crear mi afiche de emprendedor"}
             </h2>
             <input
               type="text"
@@ -697,7 +702,7 @@ export default function ImpulsaPage() {
                 onClick={() => setEmprendedorAEliminar(miFicha)}
                 className="text-xs text-fill-warning underline"
               >
-                Eliminar mi ficha
+                Eliminar mi afiche
               </button>
             )}
           </form>
@@ -763,6 +768,31 @@ export default function ImpulsaPage() {
         />
       )}
 
+      {visorIndice >= 0 && (
+        <VisorEmprendedores
+          lista={listaVisible}
+          indiceInicial={visorIndice}
+          miId={sesion?.id}
+          puedeInteractuar={puedeInteractuar}
+          misReacciones={misReacciones}
+          token={token}
+          resenasIniciales={resenasIniciales}
+          onReaccionar={reaccionar}
+          onContactar={contactarEmprendedor}
+          onCompartir={compartirEmprendedor}
+          onCompartirAUsuario={setEmprendedorACompartir}
+          onEditar={() => {
+            setVisorId(null);
+            setSubTab("afiche");
+          }}
+          onResenasCerradas={cargarDirectorio}
+          onCerrar={() => {
+            setVisorId(null);
+            setResenasIniciales(null);
+          }}
+        />
+      )}
+
       {emprendedorACompartir && (
         <SelectorCompartirEmprendedor
           emprendedor={emprendedorACompartir}
@@ -775,9 +805,9 @@ export default function ImpulsaPage() {
       {emprendedorAEliminar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
           <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
-            <h2 className="text-sm font-semibold text-text-accent">Eliminar ficha</h2>
+            <h2 className="text-sm font-semibold text-text-accent">Eliminar afiche</h2>
             <p className="text-xs text-text-secondary">
-              ¿Seguro que quieres eliminar tu ficha de emprendedor? Esta acción no se puede deshacer.
+              ¿Seguro que quieres eliminar tu afiche de emprendedor? Esta acción no se puede deshacer.
             </p>
             <div className="flex flex-col gap-2">
               <button
