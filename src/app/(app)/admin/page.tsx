@@ -148,7 +148,10 @@ export default function AdminPage() {
   const [bloqueandoMiembro, setBloqueandoMiembro] = useState(false);
   const [miembroAEliminar, setMiembroAEliminar] = useState<Miembro | null>(null);
   const [eliminandoMiembro, setEliminandoMiembro] = useState(false);
-  const [solicitudesRegistro, setSolicitudesRegistro] = useState<SolicitudRegistro[]>([]);
+  const [miembroAReiniciar, setMiembroAReiniciar] = useState<Miembro | null>(null);
+  const [reiniciandoClave, setReiniciandoClave] = useState(false);
+  const [claveTemporal, setClaveTemporal] = useState<{ nombre: string; clave: string } | null>(null);
+  const [claveCopiada, setClaveCopiada] = useState(false);  const [solicitudesRegistro, setSolicitudesRegistro] = useState<SolicitudRegistro[]>([]);
   const [miembros, setMiembros] = useState<Miembro[]>([]);
   const [filtroMiembros, setFiltroMiembros] = useState("");
   const noAutofillFiltroMiembros = useNoAutofill();
@@ -326,6 +329,37 @@ export default function AdminPage() {
       refrescarEmergencias();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo cancelar la emergencia.");
+    }
+  }
+
+  // Para quien olvidó su clave: crea una temporal que se muestra una sola vez.
+  async function confirmarReiniciarClave() {
+    if (!token || !miembroAReiniciar) return;
+    setReiniciandoClave(true);
+    try {
+      const res = await apiPost<{ claveTemporal: string }>(
+        `/auth/miembros/${miembroAReiniciar.id}/restablecer-clave`,
+        {},
+        token,
+      );
+      setClaveTemporal({ nombre: miembroAReiniciar.nombre, clave: res.claveTemporal });
+      setClaveCopiada(false);
+      setMiembroAReiniciar(null);
+    } catch (err) {
+      setMiembroAReiniciar(null);
+      setError(err instanceof ApiError ? err.message : "No se pudo restablecer la clave.");
+    } finally {
+      setReiniciandoClave(false);
+    }
+  }
+
+  async function copiarClaveTemporal() {
+    if (!claveTemporal) return;
+    try {
+      await navigator.clipboard.writeText(claveTemporal.clave);
+      setClaveCopiada(true);
+    } catch {
+      // Sin permiso para copiar: la clave sigue a la vista para anotarla.
     }
   }
 
@@ -1259,6 +1293,15 @@ export default function AdminPage() {
                       )}
                       {m.rol !== "admin" && (
                         <>
+                          {!m.eliminadoEn && (
+                            <button
+                              type="button"
+                              onClick={() => setMiembroAReiniciar(m)}
+                              className="text-[11px] text-text-accent underline"
+                            >
+                              Restablecer clave
+                            </button>
+                          )}
                           {m.eliminadoEn ? (
                             <span className="text-[11px] text-text-muted">Cuenta eliminada</span>
                           ) : m.bloqueadoHasta && new Date(m.bloqueadoHasta) > new Date() ? (
@@ -1383,6 +1426,68 @@ export default function AdminPage() {
               className="text-xs text-text-secondary underline"
             >
               Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {miembroAReiniciar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
+          <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
+            <h2 className="text-sm font-semibold text-text-accent">Restablecer clave</h2>
+            <p className="text-xs text-text-secondary">
+              ¿Creamos una clave temporal para <strong>{miembroAReiniciar.nombre}</strong>? Su clave
+              actual dejará de funcionar y, al entrar con la temporal, tendrá que elegir una nueva.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={reiniciandoClave}
+                onClick={confirmarReiniciarClave}
+                className="btn-hero rounded-app px-4 py-2 text-sm disabled:opacity-50"
+              >
+                {reiniciandoClave ? "Creando..." : "Crear clave temporal"}
+              </button>
+              <button
+                type="button"
+                disabled={reiniciandoClave}
+                onClick={() => setMiembroAReiniciar(null)}
+                className="text-xs text-text-secondary underline"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {claveTemporal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
+          <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
+            <h2 className="text-sm font-semibold text-text-accent">Clave temporal lista</h2>
+            <p className="text-xs text-text-secondary">
+              Para <strong>{claveTemporal.nombre}</strong>. Entrégasela por un medio que sea suyo
+              (WhatsApp, en persona).
+            </p>
+            <p className="select-all rounded-app border border-dashed border-text-accent bg-surface-2 py-3 text-center font-mono text-2xl tracking-wider text-text-accent">
+              {claveTemporal.clave}
+            </p>
+            <button
+              type="button"
+              onClick={copiarClaveTemporal}
+              className="btn-hero rounded-app px-4 py-2 text-sm"
+            >
+              {claveCopiada ? "Copiada" : "Copiar clave"}
+            </button>
+            <p className="text-[11px] text-text-muted">
+              Solo se ve ahora. Si la pierdes, creas otra.
+            </p>
+            <button
+              type="button"
+              onClick={() => setClaveTemporal(null)}
+              className="text-xs text-text-secondary underline"
+            >
+              Listo
             </button>
           </div>
         </div>
