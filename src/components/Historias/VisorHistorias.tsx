@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   IconX,
   IconShare,
@@ -137,6 +138,7 @@ export function VisorHistorias({
   onClose: () => void;
 }) {
   const { sesion } = useSession();
+  const router = useRouter();
   // Se guarda el autorId del grupo abierto, no su posición en `grupos` — la
   // lista se reordena sola (no vistos primero) apenas se marca una historia
   // como vista, así que un índice numérico quedaría apuntando a otro grupo
@@ -490,7 +492,20 @@ export function VisorHistorias({
         </div>
 
         <div className="mt-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          {/* Foto y nombre del autor abren su perfil, salvo en las propias
+              historias (ahí no hay nada que abrir). El visor se cierra antes
+              de navegar para que no quede abierto si el perfil es de la misma
+              pantalla. */}
+          <button
+            type="button"
+            disabled={esAutor}
+            aria-label={esAutor ? undefined : `Ver perfil de ${historia.compartida ? historia.autorNombre : grupo.autorNombre}`}
+            onClick={() => {
+              onClose();
+              router.push(`/perfil/${historia.autorId}`);
+            }}
+            className="flex items-center gap-2 text-left disabled:cursor-default"
+          >
             {/* La autoría del creador original siempre se mantiene como
                 dato principal; "Compartido por X" es solo una aclaración
                 secundaria cuando llegó por una mención aceptada. */}
@@ -507,7 +522,7 @@ export function VisorHistorias({
                 <span className="text-[11px] text-white/70">Compartido por {grupo.autorNombre}</span>
               )}
             </div>
-          </div>
+          </button>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="text-white">
             <IconX size={24} />
           </button>

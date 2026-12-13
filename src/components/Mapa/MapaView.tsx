@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
@@ -278,10 +278,12 @@ function PopupOtroMiembro({
   miembro,
   onAbrirChat,
   onAbrirReconocimiento,
+  onAbrirPerfil,
 }: {
   miembro: OtroMiembro;
   onAbrirChat: (miembro: OtroMiembro) => void;
   onAbrirReconocimiento: (miembro: OtroMiembro) => void;
+  onAbrirPerfil: (miembro: OtroMiembro) => void;
 }) {
   const map = useMap();
 
@@ -295,11 +297,17 @@ function PopupOtroMiembro({
     onAbrirReconocimiento(m);
   }
 
+  function manejarAbrirPerfil(m: OtroMiembro) {
+    map.closePopup();
+    onAbrirPerfil(m);
+  }
+
   return (
     <ContenidoPopupMiembro
       miembro={miembro}
       onAbrirChat={manejarAbrirChat}
       onAbrirReconocimiento={manejarAbrirReconocimiento}
+      onAbrirPerfil={manejarAbrirPerfil}
     />
   );
 }
@@ -329,22 +337,26 @@ function FilaMiembroCluster({
   miembro,
   onAbrirChat,
   onAbrirReconocimiento,
+  onAbrirPerfil,
 }: {
   miembro: OtroMiembro;
   onAbrirChat: (miembro: OtroMiembro) => void;
   onAbrirReconocimiento: (miembro: OtroMiembro) => void;
+  onAbrirPerfil: (miembro: OtroMiembro) => void;
 }) {
   return (
     <ContenidoPopupMiembro
       miembro={miembro}
       onAbrirChat={onAbrirChat}
       onAbrirReconocimiento={onAbrirReconocimiento}
+      onAbrirPerfil={onAbrirPerfil}
       fondo="bg-surface-2"
     />
   );
 }
 
 export function MapaView() {
+  const router = useRouter();
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
 
@@ -1486,6 +1498,13 @@ export function MapaView() {
     });
   }
 
+  // Perfil de otro patinador (la tarjeta solo existe para OTROS, nunca para
+  // uno mismo). Funciona como un cambio de pestaña: esta pantalla se desmonta
+  // y la grabación sigue (ver el comentario de "watcher continúa").
+  function abrirPerfilDe(m: OtroMiembro) {
+    router.push(`/perfil/${m.miembroId}`);
+  }
+
   function abrirReconocimientoPara(m: OtroMiembro) {
     setTextoReconocimiento("");
     setReconocimientoEnviado(false);
@@ -1575,6 +1594,7 @@ export function MapaView() {
             gruposOtros={gruposOtros}
             onAbrirChat={abrirChatCon}
             onAbrirReconocimiento={abrirReconocimientoPara}
+            onAbrirPerfil={abrirPerfilDe}
             onAbrirCluster={(grupo) => setClusterAbierto(grupo)}
             puntosPartida={puntosPartida}
             puntosGrabados={puntosGrabados}
@@ -1662,6 +1682,7 @@ export function MapaView() {
                       miembro={representante}
                       onAbrirChat={abrirChatCon}
                       onAbrirReconocimiento={abrirReconocimientoPara}
+                      onAbrirPerfil={abrirPerfilDe}
                     />
                   </Popup>
                 )}
@@ -2162,6 +2183,10 @@ export function MapaView() {
                   onAbrirReconocimiento={(miembro) => {
                     setClusterAbierto(null);
                     abrirReconocimientoPara(miembro);
+                  }}
+                  onAbrirPerfil={(miembro) => {
+                    setClusterAbierto(null);
+                    abrirPerfilDe(miembro);
                   }}
                 />
               ))}

@@ -17,6 +17,7 @@ import { ComentariosPost } from "@/components/Posts/ComentariosPost";
 import { SelectorCompartirPost } from "@/components/Posts/SelectorCompartirPost";
 import { VideoTrimmer } from "@/components/VideoTrimmer";
 import { Avatar } from "@/components/Avatar";
+import { EnlacePerfil } from "@/components/Perfil/EnlacePerfil";
 import { BarraHistorias } from "@/components/Historias/BarraHistorias";
 import { generarTarjetaCompartirPost } from "@/lib/tarjetaPost";
 import { forzarHttps } from "@/lib/imagenDataUrl";
@@ -719,9 +720,13 @@ export default function PostPage() {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Avatar fotoUrl={p.autorFotoUrl} nombre={p.autorNombre} tamano={40} />
+                <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre} className="shrink-0">
+                  <Avatar fotoUrl={p.autorFotoUrl} nombre={p.autorNombre} tamano={40} />
+                </EnlacePerfil>
                 <div>
-                  <p className="text-sm font-semibold text-text-primary">{p.autorNombre}</p>
+                  <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre}>
+                    <p className="text-sm font-semibold text-text-primary">{p.autorNombre}</p>
+                  </EnlacePerfil>
                   <p className="text-xs text-text-muted">
                     {tiempoRelativo(p.createdAt)}
                     {p.ubicacion ? ` · ${p.ubicacion}` : ""} · {mensajeVencimiento(p.diasRestantes)}

@@ -15,6 +15,7 @@ import { tiempoTranscurrido } from "@/lib/tiempo";
 import { primerNombre, separarMencion } from "@/lib/texto";
 import { useSession } from "@/context/SessionContext";
 import { Avatar } from "@/components/Avatar";
+import { EnlacePerfil } from "@/components/Perfil/EnlacePerfil";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
 type Vista = "reacciones" | "comentarios";
@@ -144,10 +145,14 @@ export function ComentariosPost({
           destacado ? "bg-fill-primary/15 ring-1 ring-fill-primary/50" : ""
         }`}
       >
-        <Avatar fotoUrl={c.fotoUrl} nombre={c.nombre} tamano={esRespuesta ? 24 : 28} />
+        <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} className="shrink-0">
+          <Avatar fotoUrl={c.fotoUrl} nombre={c.nombre} tamano={esRespuesta ? 24 : 28} />
+        </EnlacePerfil>
         <div className="flex flex-1 flex-col">
           <p className="text-sm text-text-secondary">
-            <span className="font-semibold text-text-primary">{c.nombre}:</span>{" "}
+            <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} className="font-semibold text-text-primary">
+              {c.nombre}:
+            </EnlacePerfil>{" "}
             {mencion && <span className="font-semibold text-text-accent">{mencion} </span>}
             {resto}
           </p>
@@ -220,8 +225,10 @@ export function ComentariosPost({
           <div className="flex flex-col gap-1">
             {reacciones.map((r) => (
               <div key={r.miembroId} className="flex items-center gap-2">
-                <Avatar fotoUrl={r.fotoUrl} nombre={r.nombre} tamano={24} />
-                <span className="text-xs text-text-primary">{r.nombre}</span>
+                <EnlacePerfil miembroId={r.miembroId} nombre={r.nombre} className="flex items-center gap-2">
+                  <Avatar fotoUrl={r.fotoUrl} nombre={r.nombre} tamano={24} />
+                  <span className="text-xs text-text-primary">{r.nombre}</span>
+                </EnlacePerfil>
                 <span className="text-[11px] text-text-muted">{tiempoTranscurrido(r.createdAt)}</span>
               </div>
             ))}
