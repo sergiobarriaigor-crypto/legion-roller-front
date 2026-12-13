@@ -34,6 +34,7 @@ import { ETIQUETA_MOTIVO, type MiEmergencia } from "@/lib/emergencias";
 import type { Post } from "@/lib/posts";
 import { ImageUploadCrop, type ImageUploadCropHandle } from "@/components/ImageUploadCrop";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
+import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 import { Avatar } from "@/components/Avatar";
 import { CalendarioPanel } from "@/components/Calendario/CalendarioPanel";
 import { listarMesCalendario, misInvitacionesPendientes } from "@/lib/calendario";
@@ -281,19 +282,14 @@ export default function PerfilPage() {
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-4">
-          <div className="relative h-[76px] w-[76px] shrink-0">
-            {perfil.fotoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={perfil.fotoUrl}
-                alt={perfil.nombre}
-                className="h-[76px] w-[76px] rounded-full border-2 border-border-accent object-cover"
-              />
-            ) : (
-              <div className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-border-accent bg-bg-accent text-2xl font-semibold text-text-accent">
-                {perfil.nombre.charAt(0).toUpperCase()}
-              </div>
-            )}
+          <FotoPerfilHistorias
+            token={token}
+            miembroId={sesion?.id ?? perfil.id}
+            fotoUrl={perfil.fotoUrl}
+            nombre={perfil.nombre}
+            tamano={76}
+            alTocarSinHistorias={() => setHojaFoto(true)}
+          >
             <button
               type="button"
               onClick={() => setHojaFoto(true)}
@@ -302,7 +298,7 @@ export default function PerfilPage() {
             >
               <IconPlus size={14} />
             </button>
-          </div>
+          </FotoPerfilHistorias>
           <div className="grid flex-1 grid-cols-3 text-center">
             <div>
               <p className="text-lg font-semibold text-text-accent">{perfil.stats.numRutas}</p>

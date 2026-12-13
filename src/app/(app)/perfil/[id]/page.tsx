@@ -8,6 +8,7 @@ import { useSession } from "@/context/SessionContext";
 import { ApiError } from "@/lib/api";
 import { CATALOGO_TECNICAS, HITOS_DISTANCIA_KM, formatearDuracionCorta, perfilPublico, type PerfilPublico } from "@/lib/perfil";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
+import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 
 // Vista de solo lectura del perfil de OTRO miembro — abierta desde "Ver
 // perfil" en el encabezado de una conversación de chat. Es un subconjunto
@@ -55,18 +56,13 @@ export default function PerfilPublicoPage() {
       </Link>
 
       <div className="card -mx-4 flex flex-col items-center gap-3 px-3 py-5">
-        {perfil.fotoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={perfil.fotoUrl}
-            alt={perfil.nombre}
-            className="h-20 w-20 rounded-full border-2 border-border-accent object-cover"
-          />
-        ) : (
-          <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-border-accent bg-bg-accent text-2xl font-semibold text-text-accent">
-            {perfil.nombre.charAt(0).toUpperCase()}
-          </div>
-        )}
+        <FotoPerfilHistorias
+          token={token}
+          miembroId={miembroId}
+          fotoUrl={perfil.fotoUrl}
+          nombre={perfil.nombre}
+          tamano={80}
+        />
         <div className="flex flex-col items-center gap-1">
           <h1 className="text-lg font-semibold text-text-accent">{perfil.nombre}</h1>
           <p className="text-xs text-text-secondary">

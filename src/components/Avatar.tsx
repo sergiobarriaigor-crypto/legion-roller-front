@@ -16,7 +16,8 @@ export function Avatar({
   fotoUrl: string | null;
   nombre: string;
   tamano?: number;
-  anillo?: "dorado" | "ninguno";
+  // "visto": la persona tiene historias activas pero ya las viste todas (aro gris, como en Instagram).
+  anillo?: "dorado" | "visto" | "ninguno";
   children?: ReactNode;
 }) {
   const inicial = (nombre.charAt(0) || "?").toUpperCase();
@@ -32,10 +33,10 @@ export function Avatar({
 
   return (
     <div className="relative shrink-0" style={{ width: tamano, height: tamano }}>
-      {anillo === "dorado" ? (
+      {anillo !== "ninguno" ? (
         <div
-          className="h-full w-full rounded-full p-[2.5px]"
-          style={{ background: "linear-gradient(135deg, #e7c168, #c99a3d)" }}
+          className={`h-full w-full rounded-full p-[2.5px] ${anillo === "visto" ? "bg-border" : ""}`}
+          style={anillo === "dorado" ? { background: "linear-gradient(135deg, #e7c168, #c99a3d)" } : undefined}
         >
           <div className="h-full w-full rounded-full bg-page-bg p-[2px]">{contenido}</div>
         </div>
