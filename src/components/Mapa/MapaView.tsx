@@ -46,6 +46,8 @@ import {
   type EstadoGrabacionGps,
 } from "@/lib/grabacionGps";
 import { marcarBackendConfirmada } from "@/lib/reconciliacionGps";
+import { metaCruzada } from "@/lib/metasDistancia";
+import { AvisoMeta } from "@/components/Mapa/AvisoMeta";
 import { obtenerResumenGpsV2ConDiagnosticoNativo } from "@/lib/gpsV2";
 import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPanel";
 import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
@@ -392,6 +394,8 @@ export function MapaView() {
   // vivo mientras el modo sigue activo.
   const distanciaActualKm = useMemo(() => distanciaTotalKm(puntosGrabados), [puntosGrabados]);
   const [resumen, setResumen] = useState<{ distanciaKm: number; duracionSeg: number } | null>(null);
+  // Meta de distancia recién lograda (km) para el aviso de celebración.
+  const [metaLograda, setMetaLograda] = useState<number | null>(null);
   // Comparte el mismo polling/estado que el candado de navegación y el
   // banner global (ver EmergenciaContext) -- antes el mapa pedía
   // /emergencias/activas por su cuenta cada 15s, así que activar/cancelar
@@ -1139,6 +1143,19 @@ export function MapaView() {
     const distanciaKm = distanciaTotalKm(puntos);
 
     if (tokenActual && puntos.length >= 2 && reconciliacionOk) {
+      // Aviso de meta: se lee la mejor distancia ANTES de guardar para saber
+      // si esta ruta cruza una meta nueva. Si falla o tarda más de 2,5 s, no
+      // hay aviso (nunca retrasa ni afecta el guardado de la ruta).
+      let mejorAntes: number | null = null;
+      try {
+        const perfilAntes = await Promise.race([
+          apiGet<{ mejorDistanciaRuta: number }>("/perfil/mio", tokenActual),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]);
+        mejorAntes = perfilAntes ? perfilAntes.mejorDistanciaRuta : null;
+      } catch {
+        mejorAntes = null;
+      }
       try {
         const resultado = await apiPost<{ id?: number | null; guardado?: boolean; guardadoDetalle?: boolean }>(
           "/mapa/recorridos",
@@ -1169,6 +1186,8 @@ export function MapaView() {
             }
           }
           setResumen({ distanciaKm, duracionSeg });
+          const metaNueva = metaCruzada(mejorAntes, distanciaKm);
+          if (metaNueva !== null) setMetaLograda(metaNueva);
           if (resultado?.guardadoDetalle === false) {
             setMensaje(
               "Tus estadísticas se guardaron, pero no el detalle de esta ruta: alcanzaste el máximo de 10 rutas mapeadas en Mis Rutas.",
@@ -1531,6 +1550,7 @@ export function MapaView() {
 
   return (
     <div className={pantallaCompleta ? "fixed inset-0 z-50 bg-page-bg" : "flex flex-col gap-3"}>
+      {metaLograda !== null && <AvisoMeta km={metaLograda} onCerrar={() => setMetaLograda(null)} />}
       <div
         className={
           pantallaCompleta

@@ -446,6 +446,68 @@ body {
   display: none;
 }
 
+/* Aviso de meta de distancia lograda (AvisoMeta.tsx): entrada con rebote,
+   confeti que cae, patín que cruza dejando estela y rueda que gira. */
+@keyframes metaEntrada {
+  0% { transform: translateY(-160%); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.meta-entrada {
+  animation: metaEntrada 450ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+@keyframes metaCaida {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(var(--dx), 110vh) rotate(var(--rot)); opacity: 0; }
+}
+.meta-confeti {
+  position: absolute;
+  top: -30px;
+  animation: metaCaida linear forwards;
+  will-change: transform;
+}
+@keyframes metaPasa {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(calc(100vw + 160px)); }
+}
+.meta-patin {
+  position: absolute;
+  left: -80px;
+  font-size: 34px;
+  animation: metaPasa 1.5s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+.meta-patin::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 90px;
+  height: 4px;
+  margin-right: 2px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent, #e7c168);
+  box-shadow: 0 8px 0 -1px rgba(231, 193, 104, 0.55), 0 -8px 0 -1px rgba(231, 193, 104, 0.35);
+}
+@keyframes metaGiro {
+  to { transform: rotate(360deg); }
+}
+.meta-rueda {
+  animation: metaGiro 1.6s linear infinite;
+}
+.meta-rueda-epica {
+  animation-duration: 0.9s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .meta-entrada,
+  .meta-rueda {
+    animation: none;
+  }
+  .meta-confeti,
+  .meta-patin {
+    display: none;
+  }
+}
+
 /* Barra de progreso sin porcentaje (video 3D): el servidor no informa el avance real. */
 @keyframes barraIndeterminada {
   0% { transform: translateX(-100%); }
