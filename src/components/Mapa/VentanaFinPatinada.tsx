@@ -8,12 +8,14 @@ export interface ResumenFinPatinada {
   distanciaKm: number;
   duracionSeg: number;
   velocidadMaxima: number;
+  // Sin mapa no hay nada que compartir: solo el resumen y "Aceptar".
+  mapeado: boolean;
   // null cuando no quedó guardado el detalle (cupo de Mis rutas lleno): no hay
   // recorrido que compartir.
   recorridoId: number | null;
 }
 
-// Ventana flotante al terminar una patinada mapeada. No se cierra tocando
+// Ventana flotante al terminar una patinada. No se cierra tocando
 // afuera: recién terminado, un toque sin querer se llevaría el resumen.
 export function VentanaFinPatinada({
   resumen,
@@ -24,7 +26,7 @@ export function VentanaFinPatinada({
   onCompartir: (recorridoId: number) => void;
   onCerrar: () => void;
 }) {
-  const { distanciaKm, duracionSeg, velocidadMaxima, recorridoId } = resumen;
+  const { distanciaKm, duracionSeg, velocidadMaxima, mapeado, recorridoId } = resumen;
 
   // En un portal: así ningún ancestro con transform o recorte afecta al "fixed".
   return createPortal(
@@ -35,18 +37,24 @@ export function VentanaFinPatinada({
         aria-label="Patinada guardada"
         className="relative flex w-full max-w-sm flex-col items-center gap-3 rounded-card border border-border-accent bg-surface-2 p-5 text-center shadow-2xl"
       >
-        <button
-          type="button"
-          onClick={onCerrar}
-          aria-label="Cerrar resumen"
-          className="absolute right-2 top-2 p-1 text-text-secondary"
-        >
-          <IconX size={18} />
-        </button>
+        {mapeado && (
+          <button
+            type="button"
+            onClick={onCerrar}
+            aria-label="Cerrar resumen"
+            className="absolute right-2 top-2 p-1 text-text-secondary"
+          >
+            <IconX size={18} />
+          </button>
+        )}
 
         <div>
           <h2 className="text-lg font-semibold text-text-accent">¡Patinada guardada!</h2>
-          {recorridoId !== null && <p className="text-xs text-text-secondary">Quedó en Mis rutas</p>}
+          {!mapeado ? (
+            <p className="text-xs text-text-secondary">Sin mapa · quedó en tu historial</p>
+          ) : (
+            recorridoId !== null && <p className="text-xs text-text-secondary">Quedó en Mis rutas</p>
+          )}
         </div>
 
         <div>
@@ -67,24 +75,32 @@ export function VentanaFinPatinada({
           </div>
         </div>
 
-        {recorridoId !== null ? (
-          <button
-            type="button"
-            onClick={() => onCompartir(recorridoId)}
-            className="btn-hero flex w-full items-center justify-center gap-2 rounded-app px-3 py-3 text-sm"
-          >
-            <IconShare size={18} aria-hidden="true" />
-            Compartir
+        {!mapeado ? (
+          <button type="button" onClick={onCerrar} className="btn-hero w-full rounded-app px-3 py-3 text-sm">
+            Aceptar
           </button>
         ) : (
-          <p className="text-xs text-fill-warning">
-            No se guardó el mapa de esta ruta: ya tienes el máximo de 10 en Mis rutas.
-          </p>
-        )}
+          <>
+            {recorridoId !== null ? (
+              <button
+                type="button"
+                onClick={() => onCompartir(recorridoId)}
+                className="btn-hero flex w-full items-center justify-center gap-2 rounded-app px-3 py-3 text-sm"
+              >
+                <IconShare size={18} aria-hidden="true" />
+                Compartir
+              </button>
+            ) : (
+              <p className="text-xs text-fill-warning">
+                No se guardó el mapa de esta ruta: ya tienes el máximo de 10 en Mis rutas.
+              </p>
+            )}
 
-        <button type="button" onClick={onCerrar} className="text-sm text-text-secondary">
-          {recorridoId !== null ? "Ahora no" : "Cerrar"}
-        </button>
+            <button type="button" onClick={onCerrar} className="text-sm text-text-secondary">
+              {recorridoId !== null ? "Ahora no" : "Cerrar"}
+            </button>
+          </>
+        )}
       </div>
     </div>,
     document.body,

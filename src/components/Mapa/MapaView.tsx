@@ -56,7 +56,6 @@ import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
 import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
 import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
 import { PanelMapaAmpliado } from "@/components/Mapa/PanelMapaAmpliado";
-import { formatearDuracionSeg } from "@/lib/duracion";
 import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
@@ -408,7 +407,6 @@ export function MapaView() {
   // puntosGrabados que ya se usan para dibujar la línea) para mostrarlo en
   // vivo mientras el modo sigue activo.
   const distanciaActualKm = useMemo(() => distanciaTotalKm(puntosGrabados), [puntosGrabados]);
-  const [resumen, setResumen] = useState<{ distanciaKm: number; duracionSeg: number } | null>(null);
   // Meta de distancia recién lograda (km) para el aviso de celebración.
   const [metaLograda, setMetaLograda] = useState<number | null>(null);
   // Comparte el mismo polling/estado que el candado de navegación y el
@@ -450,7 +448,7 @@ export function MapaView() {
 
   const [mostrarPreguntaMapeo, setMostrarPreguntaMapeo] = useState(false);
   const [mostrarMisRutas, setMostrarMisRutas] = useState(false);
-  // Resumen flotante al terminar una ruta mapeada, y la ruta que se abre en
+  // Resumen flotante al terminar de patinar, y la ruta mapeada que se abre en
   // Mis rutas con el editor de compartir.
   const [finPatinada, setFinPatinada] = useState<ResumenFinPatinada | null>(null);
   const [rutaPorCompartir, setRutaPorCompartir] = useState<number | null>(null);
@@ -980,7 +978,6 @@ export function MapaView() {
     necesitaEnvioInicialRef.current = true;
     necesitaCentrarInicialRef.current = true;
     ultimaPosSignificativaRef.current = null;
-    setResumen(null);
     setFinPatinada(null);
     setModo(nuevoModo);
     setMostrarPreguntaMapeo(true);
@@ -1205,18 +1202,15 @@ export function MapaView() {
               // silencioso -- la ruta ya se guardó igual, ver comentario arriba
             }
           }
-          // Ruta mapeada: el resumen sale en una ventana flotante con la opción
-          // de compartir. Sin mapa no hay nada que compartir: línea de siempre.
-          if (eraMapeado) {
-            setFinPatinada({
-              distanciaKm,
-              duracionSeg,
-              velocidadMaxima: velocidadMaximaValidadaV2(puntos).kmh,
-              recorridoId: resultado?.guardadoDetalle === false ? null : (resultado?.id ?? null),
-            });
-          } else {
-            setResumen({ distanciaKm, duracionSeg });
-          }
+          // El resumen sale en una ventana flotante; si la ruta se mapeó,
+          // además ofrece compartirla.
+          setFinPatinada({
+            distanciaKm,
+            duracionSeg,
+            velocidadMaxima: velocidadMaximaValidadaV2(puntos).kmh,
+            mapeado: eraMapeado,
+            recorridoId: resultado?.guardadoDetalle === false ? null : (resultado?.id ?? null),
+          });
           const metaNueva = metaCruzada(mejorAntes, distanciaKm);
           if (metaNueva !== null) setMetaLograda(metaNueva);
           if (resultado?.guardadoDetalle === false) {
@@ -1958,11 +1952,6 @@ export function MapaView() {
                     Estoy en ruta
                   </BotonRecorrido>
                 )}
-                {resumen && (
-                  <p className="rounded-app bg-page-bg/95 px-2 py-1 text-xs text-fill-success">
-                    Recorrido guardado: {resumen.distanciaKm.toFixed(2)} km
-                  </p>
-                )}
               </>
             ) : (
               <ControlDescanso vertical>
@@ -2070,13 +2059,6 @@ export function MapaView() {
                   </BotonRecorrido>
                 </ControlDescanso>
               </>
-            )}
-
-            {resumen && (
-              <p className="text-xs text-fill-success">
-                Recorrido guardado: {resumen.distanciaKm.toFixed(2)} km en{" "}
-                {formatearDuracionSeg(resumen.duracionSeg)}.
-              </p>
             )}
           </div>
 
