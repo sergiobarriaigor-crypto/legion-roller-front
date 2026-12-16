@@ -8,9 +8,6 @@ import {
   IconLock,
   IconPlayerPlay,
   IconPhoto,
-  IconCalendar,
-  IconEyeOff,
-  IconEye,
   IconX,
   IconPencil,
   IconSparkles,
@@ -34,6 +31,7 @@ import { ETIQUETA_MOTIVO, type MiEmergencia } from "@/lib/emergencias";
 import type { Post } from "@/lib/posts";
 import { ImageUploadCrop, type ImageUploadCropHandle } from "@/components/ImageUploadCrop";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
+import { AccesosPerfil } from "@/components/Perfil/AccesosPerfil";
 import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 import { Avatar } from "@/components/Avatar";
 import { CalendarioPanel } from "@/components/Calendario/CalendarioPanel";
@@ -317,45 +315,19 @@ export default function PerfilPage() {
           </div>
         </div>
 
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
             <p className="text-sm text-text-secondary">
               {perfil.ciudad ?? "Sin ciudad"} · {perfil.rol}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={alternarModoOculto}
-              aria-label={perfil.modoOculto ? "Desactivar modo oculto" : "Activar modo oculto"}
-              title={
-                perfil.modoOculto
-                  ? "Modo oculto activado: tu avatar no aparece en el mapa de los demás"
-                  : "Activar modo oculto en el mapa"
-              }
-              className={`flex h-9 w-9 items-center justify-center rounded-full border ${
-                perfil.modoOculto
-                  ? "border-fill-primary bg-fill-primary text-on-primary"
-                  : "border-border-accent bg-bg-accent text-text-accent"
-              }`}
-            >
-              {perfil.modoOculto ? <IconEyeOff size={18} /> : <IconEye size={18} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMostrarCalendario(true)}
-              aria-label="Calendario"
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-border-accent bg-bg-accent text-text-accent"
-            >
-              <IconCalendar size={18} />
-              {eventosHoyCalendario > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-fill-primary px-1 text-[11px] font-medium leading-none text-on-primary">
-                  {eventosHoyCalendario}
-                </span>
-              )}
-            </button>
-          </div>
+          <AccesosPerfil
+            oculto={perfil.modoOculto}
+            eventosHoy={eventosHoyCalendario}
+            onCambiarOculto={alternarModoOculto}
+            onAbrirCalendario={() => setMostrarCalendario(true)}
+          />
         </div>
 
         {editandoEstado ? (
