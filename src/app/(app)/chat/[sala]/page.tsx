@@ -20,7 +20,6 @@ import {
   IconPin,
   IconPinnedOff,
   IconSend,
-  IconTrash,
   IconX,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
@@ -56,6 +55,7 @@ import { VisorClima } from "@/components/Chat/VisorClima";
 import { AlbumChatPanel } from "@/components/Chat/AlbumChatPanel";
 import { CrearEncuestaModal } from "@/components/Chat/CrearEncuestaModal";
 import { useGrabadorAudio, soportaGrabarAudio } from "@/components/Chat/GrabadorNotaVoz";
+import { PanelGrabacion } from "@/components/Chat/PanelGrabacion";
 import { CamaraHistoria, soportaCamaraEnVivo } from "@/components/Historias/CamaraHistoria";
 import { Avatar } from "@/components/Avatar";
 import { useNoAutofill } from "@/lib/useNoAutofill";
@@ -176,10 +176,15 @@ export default function ConversacionPage() {
   const setChatHeader = useSetChatHeader();
   const {
     grabando,
+    pausado: grabacionEnPausa,
     segundos: segundosGrabando,
     iniciar: iniciarGrabacion,
+    pausar: pausarGrabacion,
+    continuar: continuarGrabacion,
     cancelar: cancelarGrabacion,
     enviar: detenerYEnviarGrabacion,
+    leerNivel: leerNivelMicrofono,
+    puedePausar: puedePausarGrabacion,
   } = useGrabadorAudio({ onGrabada: onNotaVozGrabada, onError: setErrorAdjunto });
 
   async function cargarTitulo() {
@@ -353,6 +358,12 @@ export default function ConversacionPage() {
   useEffect(() => {
     if (respondiendoA) scrollAlFondo();
   }, [respondiendoA]);
+
+  // El panel de grabación es más alto que el compositor: si se estaba al final
+  // de la conversación, el último mensaje sigue a la vista.
+  useEffect(() => {
+    if (grabando) alCargarAdjunto();
+  }, [grabando]);
 
   // (Se intentó enganchar el resize del viewport visual para reubicar el
   // scroll al abrir/cerrar el teclado y mantener visible el último mensaje,
@@ -765,28 +776,16 @@ export default function ConversacionPage() {
           className="hidden"
         />
         {grabando ? (
-          <>
-            <button
-              type="button"
-              onClick={cancelarGrabacion}
-              aria-label="Cancelar grabación"
-              className="shrink-0 rounded-app border border-border px-3 py-2 text-fill-warning"
-            >
-              <IconTrash size={18} />
-            </button>
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary">
-              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-fill-warning" />
-              <span className="tabular-nums">{formatearReloj(segundosGrabando)}</span>
-            </div>
-            <button
-              type="button"
-              onClick={detenerYEnviarGrabacion}
-              aria-label="Enviar nota de voz"
-              className="btn-hero shrink-0 rounded-app px-4 py-2 text-sm"
-            >
-              <IconSend size={18} />
-            </button>
-          </>
+          <PanelGrabacion
+            tiempo={formatearReloj(segundosGrabando)}
+            pausado={grabacionEnPausa}
+            puedePausar={puedePausarGrabacion}
+            leerNivel={leerNivelMicrofono}
+            onCancelar={cancelarGrabacion}
+            onPausar={pausarGrabacion}
+            onContinuar={continuarGrabacion}
+            onEnviar={detenerYEnviarGrabacion}
+          />
         ) : (
           <>
             <button
