@@ -47,8 +47,16 @@ import {
 } from "@/lib/grabacionGps";
 import { marcarBackendConfirmada } from "@/lib/reconciliacionGps";
 import { metaCruzada } from "@/lib/metasDistancia";
-import { AvisoMeta } from "@/components/Mapa/AvisoMeta";
-import { VentanaFinPatinada, type ResumenFinPatinada } from "@/components/Mapa/VentanaFinPatinada";
+import {
+  cerrarResumen,
+  empezarGuardado,
+  guardandoRecorrido,
+  mostrarError,
+  mostrarMeta,
+  mostrarResumen,
+  terminarGuardado,
+  useFinRecorrido,
+} from "@/lib/finRecorrido";
 import { velocidadMaximaValidadaV2 } from "@/lib/velocidadMaximaValidadaV2";
 import { obtenerResumenGpsV2ConDiagnosticoNativo } from "@/lib/gpsV2";
 import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPanel";
@@ -407,8 +415,6 @@ export function MapaView() {
   // puntosGrabados que ya se usan para dibujar la línea) para mostrarlo en
   // vivo mientras el modo sigue activo.
   const distanciaActualKm = useMemo(() => distanciaTotalKm(puntosGrabados), [puntosGrabados]);
-  // Meta de distancia recién lograda (km) para el aviso de celebración.
-  const [metaLograda, setMetaLograda] = useState<number | null>(null);
   // Comparte el mismo polling/estado que el candado de navegación y el
   // banner global (ver EmergenciaContext) -- antes el mapa pedía
   // /emergencias/activas por su cuenta cada 15s, así que activar/cancelar
@@ -448,10 +454,15 @@ export function MapaView() {
 
   const [mostrarPreguntaMapeo, setMostrarPreguntaMapeo] = useState(false);
   const [mostrarMisRutas, setMostrarMisRutas] = useState(false);
-  // Resumen flotante al terminar de patinar, y la ruta mapeada que se abre en
-  // Mis rutas con el editor de compartir.
-  const [finPatinada, setFinPatinada] = useState<ResumenFinPatinada | null>(null);
-  const [rutaPorCompartir, setRutaPorCompartir] = useState<number | null>(null);
+  // Los avisos de fin de recorrido viven fuera de esta pantalla (ver lib/finRecorrido).
+  const { guardando } = useFinRecorrido();
+  const montadoRef = useRef(true);
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
   const [chatFlotante, setChatFlotante] = useState<{
     sala: string;
     nombre: string;
@@ -705,6 +716,9 @@ export function MapaView() {
       restauroModoRef.current = true;
     }
 
+    // El recorrido anterior se sigue guardando: no hay nada que restaurar.
+    if (guardandoRecorrido()) return;
+
     if (hayGrabacionActiva() && !modoRef.current) {
       const estado = obtenerGrabacionActiva();
       if (estado) {
@@ -721,7 +735,7 @@ export function MapaView() {
     // acá, después del await.
     let cancelado = false;
     intentarRecuperarGrabacionActiva().then(() => {
-      if (cancelado || modoRef.current) return;
+      if (cancelado || modoRef.current || guardandoRecorrido()) return;
       const estado = obtenerGrabacionActiva();
       if (estado) {
         restaurarDesdeGrabacionActiva(estado);
@@ -867,7 +881,7 @@ export function MapaView() {
         // volvían a null y mi propio avatar desaparecía del mapa aunque el
         // backend todavía me tuviera como activo — se restaura una sola vez
         // por montaje a partir de mi propio registro en esta misma lista.
-        if (!restauroModoRef.current) {
+        if (!restauroModoRef.current && !guardandoRecorrido()) {
           restauroModoRef.current = true;
           const mia = lista.find((m) => m.miembroId === sesion?.id);
           if (mia && !modoRef.current) {
@@ -972,13 +986,13 @@ export function MapaView() {
     // real (nunca segundo watcher) ya está en grabacionGps.ts de todas
     // formas -- esto es solo para no confundir al usuario con un intento
     // que quedaría en espera.
-    if (hayRecuperacionEnCurso()) return;
+    if (hayRecuperacionEnCurso() || guardandoRecorrido()) return;
     setMensaje("");
     setLimiteRutasAlcanzado(false);
     necesitaEnvioInicialRef.current = true;
     necesitaCentrarInicialRef.current = true;
     ultimaPosSignificativaRef.current = null;
-    setFinPatinada(null);
+    cerrarResumen();
     setModo(nuevoModo);
     setMostrarPreguntaMapeo(true);
     rodadaUnidaIdRef.current = null;
@@ -1103,6 +1117,15 @@ export function MapaView() {
   }
 
   async function finalizarModo() {
+    if (!empezarGuardado()) return;
+    try {
+      await guardarYCerrarRecorrido();
+    } finally {
+      terminarGuardado();
+    }
+  }
+
+  async function guardarYCerrarRecorrido() {
     const tokenActual = tokenRef.current;
     const modoActual = modo;
     const eraMapeado = mapeadoRef.current;
@@ -1139,7 +1162,9 @@ export function MapaView() {
       // nada: SQLite sigue intacta, la sesión no quedó BACKEND_CONFIRMADA,
       // así que sigue recuperable en una reconciliación futura. Se avisa
       // en vez de guardar una ruta potencialmente incompleta en silencio.
-      setMensaje("No se pudo confirmar la reconciliación completa de esta ruta. Intentá guardarla de nuevo.");
+      const aviso = "No se pudo confirmar la reconciliación completa de esta ruta. Intentá guardarla de nuevo.";
+      setMensaje(aviso);
+      if (!montadoRef.current && sesion?.id != null) mostrarError(sesion.id, aviso);
     }
     setModo(null);
     setMostrarPreguntaMapeo(false);
@@ -1210,7 +1235,7 @@ export function MapaView() {
           }
           // El resumen sale en una ventana flotante; si la ruta se mapeó,
           // además ofrece compartirla.
-          setFinPatinada({
+          if (sesion?.id != null) mostrarResumen(sesion.id, {
             distanciaKm,
             duracionSeg,
             velocidadMaxima: velocidadMaximaValidadaV2(puntos).kmh,
@@ -1218,7 +1243,7 @@ export function MapaView() {
             recorridoId: resultado?.guardadoDetalle === false ? null : (resultado?.id ?? null),
           });
           const metaNueva = metaCruzada(mejorAntes, distanciaKm);
-          if (metaNueva !== null) setMetaLograda(metaNueva);
+          if (metaNueva !== null && sesion?.id != null) mostrarMeta(sesion.id, metaNueva);
           if (resultado?.guardadoDetalle === false) {
             setMensaje(
               "Tus estadísticas se guardaron, pero no el detalle de esta ruta: alcanzaste el máximo de 10 rutas mapeadas en Mis Rutas.",
@@ -1242,7 +1267,10 @@ export function MapaView() {
           }
         }
       } catch (err) {
-        setMensaje(err instanceof ApiError ? err.message : "No se pudo guardar el recorrido.");
+        const aviso = err instanceof ApiError ? err.message : "No se pudo guardar el recorrido.";
+        setMensaje(aviso);
+        // Si ya se cambió de pestaña, el aviso de arriba no se ve.
+        if (!montadoRef.current && sesion?.id != null) mostrarError(sesion.id, aviso);
         setLimiteRutasAlcanzado(err instanceof ApiError && err.status === 409);
       }
     }
@@ -1588,18 +1616,6 @@ export function MapaView() {
 
   return (
     <div className={pantallaCompleta ? "fixed inset-0 z-50 bg-page-bg" : "flex flex-col gap-3"}>
-      {metaLograda !== null && <AvisoMeta km={metaLograda} onCerrar={() => setMetaLograda(null)} />}
-      {finPatinada && (
-        <VentanaFinPatinada
-          resumen={finPatinada}
-          onCerrar={() => setFinPatinada(null)}
-          onCompartir={(recorridoId) => {
-            setFinPatinada(null);
-            setRutaPorCompartir(recorridoId);
-            setMostrarMisRutas(true);
-          }}
-        />
-      )}
       <div
         className={
           pantallaCompleta
@@ -1943,15 +1959,20 @@ export function MapaView() {
             )}
             {!modo ? (
               <>
-                <BotonRecorrido variante="patinar" onClick={() => activarModo("patinando")}>
+                <BotonRecorrido
+                  variante="patinar"
+                  onClick={() => activarModo("patinando")}
+                  disabled={guardando}
+                  className="disabled:opacity-60"
+                >
                   <span className="btn-logo btn-logo-patin" aria-hidden="true" />
-                  Patinando
+                  {guardando ? "Guardando…" : "Patinando"}
                 </BotonRecorrido>
                 {rodadaActiva && rodadaActivableAhora && (
                   <BotonRecorrido
                     variante="patinar"
                     onClick={unirseARodadaActiva}
-                    disabled={verificandoCercaniaRodada}
+                    disabled={verificandoCercaniaRodada || guardando}
                     className="disabled:opacity-60"
                   >
                     <span className="btn-logo btn-logo-ruta" aria-hidden="true" />
@@ -1961,8 +1982,13 @@ export function MapaView() {
               </>
             ) : (
               <ControlDescanso vertical>
-                <BotonRecorrido variante="finalizar" onClick={finalizarModo}>
-                  {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
+                <BotonRecorrido
+                  variante="finalizar"
+                  onClick={finalizarModo}
+                  disabled={guardando}
+                  className="disabled:opacity-60"
+                >
+                  {guardando ? "Guardando…" : mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
                 </BotonRecorrido>
               </ControlDescanso>
             )}
@@ -2022,16 +2048,17 @@ export function MapaView() {
                   <BotonRecorrido
                     variante="patinar"
                     onClick={() => activarModo("patinando")}
-                    className="w-[48%]"
+                    disabled={guardando}
+                    className="w-[48%] disabled:opacity-60"
                   >
                     <span className="btn-logo btn-logo-patin" aria-hidden="true" />
-                    Patinando
+                    {guardando ? "Guardando…" : "Patinando"}
                   </BotonRecorrido>
                   {rodadaActiva && rodadaActivableAhora && (
                     <BotonRecorrido
                       variante="patinar"
                       onClick={unirseARodadaActiva}
-                      disabled={verificandoCercaniaRodada}
+                      disabled={verificandoCercaniaRodada || guardando}
                       className="w-[48%] disabled:opacity-60"
                     >
                       <span className="btn-logo btn-logo-ruta" aria-hidden="true" />
@@ -2060,8 +2087,13 @@ export function MapaView() {
                   {distanciaActualKm.toFixed(2)} <span className="text-sm font-normal">km recorridos</span>
                 </p>
                 <ControlDescanso>
-                  <BotonRecorrido variante="finalizar" onClick={finalizarModo}>
-                    {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
+                  <BotonRecorrido
+                    variante="finalizar"
+                    onClick={finalizarModo}
+                    disabled={guardando}
+                    className="disabled:opacity-60"
+                  >
+                    {guardando ? "Guardando…" : mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
                   </BotonRecorrido>
                 </ControlDescanso>
               </>
@@ -2300,10 +2332,8 @@ export function MapaView() {
       {mostrarMisRutas && (
         <MisRutasPanel
           token={token}
-          compartirRecorridoId={rutaPorCompartir}
           onClose={() => {
             setMostrarMisRutas(false);
-            setRutaPorCompartir(null);
           }}
         />
       )}
