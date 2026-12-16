@@ -163,7 +163,11 @@ function FichaRecorrido({
   estadoPublicacion,
   onPublicarRuta,
   distanciaMaximaOtrosKm,
+  abrirCompartirAlEntrar = false,
 }: {
+  // Se llega desde la ventana de fin de patinada: el editor se abre solo apenas
+  // están los puntos completos (misma carga de siempre).
+  abrirCompartirAlEntrar?: boolean;
   recorrido: Recorrido;
   token: string | null;
   onToggleFavorito: () => void;
@@ -178,7 +182,7 @@ function FichaRecorrido({
 }) {
   const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
   const [eliminando, setEliminando] = useState(false);
-  const [mostrarCompartir, setMostrarCompartir] = useState(false);
+  const [mostrarCompartir, setMostrarCompartir] = useState(abrirCompartirAlEntrar);
   const [cargandoCompartir, setCargandoCompartir] = useState(false);
   const [errorCompartir, setErrorCompartir] = useState("");
   // Geometría completa (sin decimar) de ESTE recorrido puntual -- la lista
@@ -525,10 +529,14 @@ function FichaRecorrido({
 export function MisRutasPanel({
   token,
   onClose,
+  compartirRecorridoId = null,
 }: {
   token: string | null;
   onClose: () => void;
+  // Ruta que se abre directo con el editor de compartir.
+  compartirRecorridoId?: number | null;
 }) {
+  const [porCompartir, setPorCompartir] = useState(compartirRecorridoId);
   const [recorridos, setRecorridos] = useState<Recorrido[]>([]);
   const [cargando, setCargando] = useState(true);
   const [seleccionado, setSeleccionado] = useState<Recorrido | null>(null);
@@ -544,9 +552,16 @@ export function MisRutasPanel({
   useEffect(() => {
     if (!token) return;
     apiGet<Recorrido[]>("/mapa/recorridos", token)
-      .then(setRecorridos)
+      .then((lista) => {
+        setRecorridos(lista);
+        const pedida = lista.find((r) => r.id === compartirRecorridoId);
+        if (pedida) {
+          setSeleccionado(pedida);
+          setAlturaVh(ALTURA_EXPANDIDA_VH);
+        }
+      })
       .finally(() => setCargando(false));
-  }, [token]);
+  }, [token, compartirRecorridoId]);
 
   async function cargarMias() {
     if (!token) return;
@@ -679,6 +694,7 @@ export function MisRutasPanel({
           {seleccionado ? (
             <FichaRecorrido
               recorrido={seleccionado}
+              abrirCompartirAlEntrar={porCompartir === seleccionado.id}
               token={token}
               onToggleFavorito={() => alternarFavorito(seleccionado.id)}
               onEliminar={() => eliminarRecorrido(seleccionado.id)}
@@ -732,6 +748,7 @@ export function MisRutasPanel({
                     <button
                       type="button"
                       onClick={() => {
+                        setPorCompartir(null);
                         setSeleccionado(r);
                         setAlturaVh(ALTURA_EXPANDIDA_VH);
                       }}

@@ -521,6 +521,10 @@ export function CompartirRecorridoModal({
   // escribir era trabajo perdido. Mientras se regenera, la imagen anterior se
   // mantiene visible; recién se reemplaza cuando la nueva está lista, así
   // nunca queda en blanco.
+  // Los nombres de lugar se piden a internet y pueden llegar con el editor ya
+  // abierto (al entrar desde el fin de una patinada): la tarjeta se rehace.
+  const claveLugares = [datos.sector, datos.ciudad, ...(datos.sectoresRuta ?? []).map((s) => s.nombre)].join("|");
+
   useEffect(() => {
     const demora = primeraVezRef.current ? 0 : 150;
     primeraVezRef.current = false;
@@ -562,7 +566,7 @@ export function CompartirRecorridoModal({
 
     return () => clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opcionesTarjeta, mostrarDescanso]);
+  }, [opcionesTarjeta, mostrarDescanso, claveLugares]);
 
   useEffect(() => {
     return () => {
