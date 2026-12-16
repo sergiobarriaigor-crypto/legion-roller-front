@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import {
+  IconAlignLeft,
   IconPhoto,
-  IconPlus,
   IconRollerSkating,
   IconSparkles,
   IconTargetArrow,
-  IconUsers,
+  IconUserPlus,
   IconUsersGroup,
   IconX,
 } from "@tabler/icons-react";
@@ -51,7 +51,7 @@ export function CrearActividadModal({
   const [minutosAvisoCreador, setMinutosAvisoCreador] = useState<number>(60);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [musicaId, setMusicaId] = useState<string | null>(null);
-  const [masOpciones, setMasOpciones] = useState(false);
+  const [verDetalle, setVerDetalle] = useState(false);
   const [mostrarInvitados, setMostrarInvitados] = useState(false);
   const [mostrarApoyoVisual, setMostrarApoyoVisual] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -198,42 +198,64 @@ export function CrearActividadModal({
           </div>
         </div>
 
-        {!masOpciones ? (
-          <button
-            type="button"
-            onClick={() => setMasOpciones(true)}
-            className="flex items-center justify-center gap-1 py-1 text-xs text-text-accent"
-          >
-            <IconPlus size={14} />
-            Más opciones: invitar, foto, música, detalle
-          </button>
-        ) : (
-          <>
-            <textarea
-              placeholder="Descripción (opcional)"
-              value={descripcion}
-              maxLength={500}
-              rows={2}
-              onChange={(e) => setDescripcion(e.target.value)}
-              className="shrink-0 resize-none rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-            />
+        <div className="grid grid-cols-3 gap-2 py-1">
+          {[
+            {
+              nombre: "Invitar",
+              Icono: IconUserPlus,
+              marca: invitadosIds.length > 0 ? String(invitadosIds.length) : "",
+              abrir: () => setMostrarInvitados(true),
+            },
+            {
+              nombre: "Foto y música",
+              Icono: IconPhoto,
+              marca: fotoUrl ? "✓" : "",
+              abrir: () => setMostrarApoyoVisual(true),
+            },
+            {
+              nombre: "Detalle",
+              Icono: IconAlignLeft,
+              marca: descripcion.trim() ? "✓" : "",
+              abrir: () => setVerDetalle((v) => !v),
+            },
+          ].map(({ nombre, Icono, marca, abrir }) => (
             <button
+              key={nombre}
               type="button"
-              onClick={() => setMostrarInvitados(true)}
-              className="flex items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary"
+              onClick={abrir}
+              className={`flex flex-col items-center gap-1.5 text-[11px] ${
+                marca ? "font-bold text-text-primary" : "text-text-secondary"
+              }`}
             >
-              <IconUsers size={16} className="text-text-accent" />
-              {invitadosIds.length > 0 ? `${invitadosIds.length} invitado(s)` : "Invitar personas"}
+              <span
+                className="relative flex h-12 w-12 items-center justify-center rounded-full border-2 text-text-accent"
+                style={{
+                  borderColor: marca ? "var(--border-accent)" : "rgba(201,154,62,0.4)",
+                  backgroundColor: marca ? "rgba(201,154,62,0.22)" : "rgba(201,154,62,0.08)",
+                }}
+              >
+                <Icono size={22} />
+                {marca && (
+                  <span className="absolute -right-1.5 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-fill-primary px-1 text-[11px] font-bold text-on-primary">
+                    {marca}
+                  </span>
+                )}
+              </span>
+              {nombre}
             </button>
-            <button
-              type="button"
-              onClick={() => setMostrarApoyoVisual(true)}
-              className="flex items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary"
-            >
-              <IconPhoto size={16} className="text-text-accent" />
-              {fotoUrl ? "Foto agregada" : "Foto y música"}
-            </button>
-          </>
+          ))}
+        </div>
+
+        {verDetalle && (
+          <textarea
+            autoFocus
+            placeholder="Descripción (opcional)"
+            value={descripcion}
+            maxLength={500}
+            rows={2}
+            onChange={(e) => setDescripcion(e.target.value)}
+            className="shrink-0 resize-none rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          />
         )}
 
         {error && <p className="text-xs text-fill-warning">{error}</p>}

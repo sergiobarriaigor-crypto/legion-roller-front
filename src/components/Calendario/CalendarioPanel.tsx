@@ -3,11 +3,17 @@
 import { useEffect, useState } from "react";
 import {
   IconCake,
+  IconCalendarEvent,
   IconChevronLeft,
   IconChevronRight,
   IconDotsVertical,
+  IconFlag,
   IconMapPin,
   IconPlus,
+  IconRollerSkating,
+  IconSparkles,
+  IconTargetArrow,
+  IconUsersGroup,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -43,6 +49,17 @@ const NOMBRES_MES = [
 const NOMBRES_DIA = ["D", "L", "M", "M", "J", "V", "S"];
 const DIAS_SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
+const ICONO_CATEGORIA: Record<string, typeof IconFlag> = {
+  patinada_libre: IconRollerSkating,
+  rodada: IconRollerSkating,
+  entrenamiento: IconTargetArrow,
+  reunion: IconUsersGroup,
+  evento: IconCalendarEvent,
+  otros: IconSparkles,
+  cumpleanos: IconCake,
+  feriado: IconFlag,
+};
+
 function pad(n: number) {
   return String(n).padStart(2, "0");
 }
@@ -68,7 +85,8 @@ export function CalendarioPanel({
   const hoy = new Date();
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
-  const [diaSeleccionado, setDiaSeleccionado] = useState(hoyStr());
+  // Día cuyo panel está abierto; null = se ve solo el mes.
+  const [diaAbierto, setDiaAbierto] = useState<string | null>(null);
   const [items, setItems] = useState<ItemCalendario[]>([]);
   const [pendientes, setPendientes] = useState<InvitacionPendiente[]>([]);
   const [mostrarCrear, setMostrarCrear] = useState(false);
@@ -110,6 +128,7 @@ export function CalendarioPanel({
       m = 1;
       a += 1;
     }
+    cerrarDia();
     setMes(m);
     setAnio(a);
   }
@@ -158,13 +177,17 @@ export function CalendarioPanel({
     lista.push(item);
     itemsPorDia.set(item.fecha, lista);
   }
-  // El día elegido (aunque esté vacío) y, debajo, los siguientes que tengan
-  // algo. Si se mira otro mes, se listan las actividades de ese mes.
-  const conActividades = [...itemsPorDia.keys()].sort();
-  const enEsteMes = diaSeleccionado.startsWith(`${anio}-${String(mes).padStart(2, "0")}-`);
-  const diasEnLista = enEsteMes
-    ? [diaSeleccionado, ...conActividades.filter((f) => f > diaSeleccionado).slice(0, 4)]
-    : conActividades.slice(0, 5);
+  const itemsDelDia = diaAbierto ? (itemsPorDia.get(diaAbierto) ?? []) : [];
+  // Fecha que propone «Agendar»: el día abierto; si no hay, hoy, o el primero
+  // del mes cuando se está mirando otro.
+  const mesVisible = `${anio}-${pad(mes)}`;
+  const fechaParaAgendar =
+    diaAbierto ?? (hoyStr().startsWith(mesVisible) ? hoyStr() : `${mesVisible}-01`);
+
+  function cerrarDia() {
+    setDiaAbierto(null);
+    setMenuAbiertoId(null);
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-page-bg" data-no-swipe>
@@ -175,7 +198,8 @@ export function CalendarioPanel({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
+      <div className="relative min-h-0 flex-1">
+      <div className="flex h-full flex-col overflow-y-auto px-3 pb-1">
         {pendientes.length > 0 && (
           <div className="flex flex-col gap-2 pt-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-text-accent">
@@ -248,62 +272,77 @@ export function CalendarioPanel({
           </button>
         </div>
 
-        <div className="mt-2 grid grid-cols-7 gap-1 text-center text-[11px] text-text-secondary">
+        <div className="mt-2 grid grid-cols-7 gap-1 pb-1 text-center text-[11px] text-text-secondary">
           {NOMBRES_DIA.map((d, i) => (
             <span key={i}>{d}</span>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1">
+        <div
+          className="grid flex-1 grid-cols-7 gap-1"
+          style={{ gridAutoRows: "minmax(68px, 1fr)" }}
+        >
           {celdas.map((fecha, i) => {
             if (!fecha) return <div key={i} />;
             const diaItems = itemsPorDia.get(fecha) ?? [];
             const esHoy = fecha === hoyStr();
-            const esSeleccionado = fecha === diaSeleccionado;
+            // Caben dos íconos; con más, se muestra uno y cuántos faltan.
+            const visibles = diaItems.length > 2 ? diaItems.slice(0, 1) : diaItems;
             return (
               <button
                 key={fecha}
                 type="button"
-                onClick={() => setDiaSeleccionado(fecha)}
+                onClick={() => setDiaAbierto(fecha)}
                 aria-label={`${nombreDia(fecha)}${diaItems.length ? `, ${diaItems.length} en agenda` : ""}`}
-                aria-pressed={esSeleccionado}
                 style={{ border: esHoy ? "1px solid var(--border-accent)" : "1px solid transparent" }}
-                className={`flex h-10 flex-col items-center justify-center rounded-app text-xs leading-none ${
-                  esSeleccionado ? "bg-fill-primary font-bold text-on-primary" : "text-text-primary"
-                }`}
+                className={`flex flex-col items-center gap-1 overflow-hidden rounded-app pt-1.5 text-[13px] leading-none ${
+                  fecha === diaAbierto ? "bg-bg-accent" : "bg-surface-1"
+                } ${esHoy ? "font-bold text-text-accent" : "text-text-primary"}`}
               >
                 {Number(fecha.slice(-2))}
-                <span className="mt-1 flex h-1.5 gap-0.5">
-                  {diaItems.slice(0, 3).map((it, idx) => (
+                {visibles.map((it) => {
+                  const Icono = ICONO_CATEGORIA[it.categoria] ?? IconSparkles;
+                  const color = it.cancelada ? "#8a8177" : COLOR_CATEGORIA[it.categoria];
+                  return (
                     <span
-                      key={idx}
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{
-                        backgroundColor: esSeleccionado
-                          ? "currentColor"
-                          : it.cancelada
-                            ? "#8a8177"
-                            : COLOR_CATEGORIA[it.categoria],
-                      }}
-                    />
-                  ))}
-                </span>
+                      key={`${it.origen}-${it.id}`}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                      style={{ color, backgroundColor: `${color}2b` }}
+                    >
+                      <Icono size={18} stroke={1.8} />
+                    </span>
+                  );
+                })}
+                {diaItems.length > visibles.length && (
+                  <span className="text-[10px] text-text-secondary">+{diaItems.length - visibles.length}</span>
+                )}
               </button>
             );
           })}
         </div>
+      </div>
 
-        <div className="mt-4 flex flex-col gap-2">
-          {cargando && <p className="text-sm text-text-secondary">Cargando...</p>}
-          {!cargando &&
-            diasEnLista.map((dia) => (
-              <div key={dia} className="flex flex-col gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-text-accent">
-                  {nombreDia(dia)}
-                </p>
-                {!itemsPorDia.has(dia) && (
-                  <p className="text-sm text-text-secondary">Sin actividades este día.</p>
-                )}
-                {(itemsPorDia.get(dia) ?? []).map((it) =>
+      {diaAbierto && (
+        <div className="absolute inset-0 z-10 flex flex-col justify-end">
+          <button
+            type="button"
+            onClick={cerrarDia}
+            aria-label="Cerrar el día"
+            className="min-h-16 flex-1 bg-black/40"
+          />
+          <div
+            className="flex flex-col gap-2 overflow-y-auto rounded-t-3xl border-t border-border bg-surface-2 px-3 pb-3 pt-2"
+            style={{ minHeight: "15rem", maxHeight: "75%" }}
+          >
+            <span className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border" />
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-accent">
+              {nombreDia(diaAbierto)}
+            </p>
+            {cargando && <p className="text-sm text-text-secondary">Cargando...</p>}
+            {!cargando && itemsDelDia.length === 0 && (
+              <p className="text-sm text-text-secondary">Sin actividades este día.</p>
+            )}
+            {!cargando &&
+              itemsDelDia.map((it, indice) =>
             it.origen === "cumpleanos" ? (
               <div
                 key={`cumple-${it.id}`}
@@ -348,7 +387,12 @@ export function CalendarioPanel({
                       {menuAbiertoId === it.id && (
                         <>
                           <div className="fixed inset-0 z-40" onClick={() => setMenuAbiertoId(null)} />
-                          <div className="absolute right-0 top-7 z-50 flex w-36 flex-col overflow-hidden rounded-app border border-border bg-surface-2">
+                          {/* En la última tarjeta se abre hacia arriba: abajo no hay lugar. */}
+                          <div
+                            className={`absolute right-0 z-50 flex w-36 flex-col overflow-hidden rounded-app border border-border bg-surface-2 ${
+                              indice > 0 && indice === itemsDelDia.length - 1 ? "bottom-0" : "top-7"
+                            }`}
+                          >
                             {!it.cancelada && (
                               <>
                                 <button
@@ -434,10 +478,10 @@ export function CalendarioPanel({
                 </div>
               </div>
             ),
-                )}
-              </div>
-            ))}
+              )}
+          </div>
         </div>
+      )}
       </div>
 
       <div
@@ -458,7 +502,7 @@ export function CalendarioPanel({
         <CrearActividadModal
           propioId={propioId}
           token={token}
-          fechaInicial={diaSeleccionado}
+          fechaInicial={fechaParaAgendar}
           onCreada={() => {
             setMostrarCrear(false);
             recargar();
