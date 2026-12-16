@@ -1106,6 +1106,8 @@ export function MapaView() {
     const tokenActual = tokenRef.current;
     const modoActual = modo;
     const eraMapeado = mapeadoRef.current;
+    // Se toma antes de detener el grabador, que la borra.
+    const inicioEnGrabador = obtenerGrabacionActiva()?.inicioGrabacion;
     // GPS V2 (Fase 2, modo sombra) -- snapshot capturado ANTES de
     // detenerGrabacionGps(), que internamente llama detenerPipelineV2() y
     // borra el estado del pipeline V2 (y los contadores diagnósticos de
@@ -1156,7 +1158,11 @@ export function MapaView() {
     // Ya no depende de si se eligió mapear: toda actividad "Patinando"/"Estoy
     // en Ruta" registra km/tiempo, se haya mostrado el trazado o no (ver
     // activarModo, que graba desde el inicio del modo en ambos casos).
-    const duracionSeg = Math.round((Date.now() - inicioGrabacionRef.current) / 1000);
+    // La hora de inicio la tiene el grabador: la de esta pantalla queda en 0 si
+    // se volvió a entrar durante la patinada, y la duración salía como la fecha
+    // completa contada en segundos.
+    const inicio = inicioEnGrabador || inicioGrabacionRef.current || puntos[0]?.timestamp || Date.now();
+    const duracionSeg = Math.round((Date.now() - inicio) / 1000);
     const distanciaKm = distanciaTotalKm(puntos);
 
     if (tokenActual && puntos.length >= 2 && reconciliacionOk) {
