@@ -502,7 +502,9 @@ export function VisorHistorias({
             aria-label={esAutor ? undefined : `Ver perfil de ${historia.compartida ? historia.autorNombre : grupo.autorNombre}`}
             onClick={() => {
               onClose();
-              router.push(`/perfil/${historia.autorId}`);
+              router.push(
+                `/perfil/${historia.autorId}?volver=${encodeURIComponent(`/post?historia=${historia.id}`)}`,
+              );
             }}
             className="flex items-center gap-2 text-left disabled:cursor-default"
           >

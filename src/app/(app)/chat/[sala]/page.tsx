@@ -598,7 +598,7 @@ export default function ConversacionPage() {
           <IconChevronLeft size={20} />
         </Link>
         {otro ? (
-          <Link href={`/perfil/${otro.id}`} aria-label="Ver perfil" className="shrink-0">
+          <Link href={`/perfil/${otro.id}?desde=chat`} aria-label="Ver perfil" className="shrink-0">
             <Avatar fotoUrl={otro.fotoUrl} nombre={otro.nombre} tamano={44}>
               {estado?.enLinea && (
                 <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full border-2 border-surface-1 bg-fill-success" />

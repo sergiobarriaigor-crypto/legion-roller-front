@@ -145,12 +145,12 @@ export function ComentariosPost({
           destacado ? "bg-fill-primary/15 ring-1 ring-fill-primary/50" : ""
         }`}
       >
-        <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} className="shrink-0">
+        <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} volverA={`/post?post=${postId}`} className="shrink-0">
           <Avatar fotoUrl={c.fotoUrl} nombre={c.nombre} tamano={esRespuesta ? 24 : 28} />
         </EnlacePerfil>
         <div className="flex flex-1 flex-col">
           <p className="text-sm text-text-secondary">
-            <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} className="font-semibold text-text-primary">
+            <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} volverA={`/post?post=${postId}`} className="font-semibold text-text-primary">
               {c.nombre}:
             </EnlacePerfil>{" "}
             {mencion && <span className="font-semibold text-text-accent">{mencion} </span>}
@@ -225,7 +225,7 @@ export function ComentariosPost({
           <div className="flex flex-col gap-1">
             {reacciones.map((r) => (
               <div key={r.miembroId} className="flex items-center gap-2">
-                <EnlacePerfil miembroId={r.miembroId} nombre={r.nombre} className="flex items-center gap-2">
+                <EnlacePerfil miembroId={r.miembroId} nombre={r.nombre} volverA={`/post?post=${postId}`} className="flex items-center gap-2">
                   <Avatar fotoUrl={r.fotoUrl} nombre={r.nombre} tamano={24} />
                   <span className="text-xs text-text-primary">{r.nombre}</span>
                 </EnlacePerfil>
