@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
+import { AvisosFinRecorrido } from "@/components/AvisosFinRecorrido";
 import { CintaVideoRecorrido } from "@/components/CintaVideoRecorrido";
 import { EmergenciaBanner } from "@/components/EmergenciaBanner";
 import { SwipeNavigator } from "@/components/SwipeNavigator";
@@ -135,6 +136,7 @@ export default function AppGroupLayout({
             WhatsApp/Telegram/Messenger. "/chat" (la lista) la sigue mostrando. */}
         {sesion.rol !== "visitante" && <CintaVideoRecorrido ocultarCinta={enConversacionChat} />}
         {!enConversacionChat && <BottomNav />}
+        {sesion.rol !== "visitante" && <AvisosFinRecorrido />}
       </div>
     </EmergenciaProvider>
   );
