@@ -706,8 +706,8 @@ export default function AdminPage() {
             {form.texto.trim() && (
               <div className="flex flex-col gap-1">
                 <p className="text-xs text-text-muted">Vista previa</p>
-                <p className="whitespace-pre-wrap rounded-app bg-surface-2 px-3 py-2 text-sm text-text-secondary">
-                  {renderizarTextoFormateado(form.texto)}
+                <p className="whitespace-pre-wrap break-words rounded-app bg-surface-2 px-3 py-2 text-sm text-text-secondary">
+                  {renderizarTextoFormateado(form.texto, { enlaces: true })}
                 </p>
               </div>
             )}

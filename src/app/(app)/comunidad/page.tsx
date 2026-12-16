@@ -185,8 +185,8 @@ export default function ComunidadPage() {
             </div>
 
             <h2 className="text-sm font-semibold text-text-primary">{p.titulo}</h2>
-            <p className="whitespace-pre-wrap text-sm text-text-secondary">
-              {renderizarTextoFormateado(p.texto)}
+            <p className="whitespace-pre-wrap break-words text-sm text-text-secondary">
+              {renderizarTextoFormateado(p.texto, { enlaces: true })}
             </p>
 
             <CarruselFotos fotos={p.fotos} alt={p.titulo} />
