@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   IconArrowBackUp,
@@ -43,6 +43,7 @@ import {
   type EventoPresencia,
   type MensajeChat,
   type MensajeFijado,
+  type MiembroSimple,
 } from "@/lib/chat";
 import { useConversacion } from "@/hooks/useConversacion";
 import { useSetChatHeader } from "@/context/ChatHeaderContext";
@@ -114,6 +115,9 @@ function lineaEstado(estado: EstadoMiembro | null): string | null {
 export default function ConversacionPage() {
   const params = useParams<{ sala: string }>();
   const sala = params.sala;
+  // Desde el botón «Enviar mensaje» de un perfil, la flecha vuelve a ese perfil.
+  const desdePerfil = useSearchParams().get("desde") === "perfil";
+  const router = useRouter();
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
   const propioId = sesion?.id ?? null;
@@ -204,6 +208,15 @@ export default function ConversacionPage() {
           nombre: encontrada.otroNombre,
           fotoUrl: encontrada.otroFotoUrl,
         });
+      } else {
+        // Conversación nueva (todavía sin mensajes): no sale en la lista, así
+        // que la persona se busca entre los integrantes.
+        const otroId = sala.split("-").slice(1).map(Number).find((id) => id !== propioId);
+        const persona = (await apiGet<MiembroSimple[]>("/chat/miembros", token)).find((m) => m.id === otroId);
+        if (persona) {
+          setTitulo(persona.nombre);
+          setOtro({ id: persona.id, nombre: persona.nombre, fotoUrl: persona.fotoUrl ?? null });
+        }
       }
     } catch {
       // ignorar
@@ -605,7 +618,16 @@ export default function ConversacionPage() {
   useLayoutEffect(() => {
     setChatHeader(
       <div className="card z-10 flex items-center gap-2 rounded-t-none px-3 py-2.5">
-        <Link href="/chat" aria-label="Volver" className="shrink-0 text-text-secondary">
+        <Link
+          href="/chat"
+          aria-label="Volver"
+          onClick={(e) => {
+            if (!desdePerfil) return;
+            e.preventDefault();
+            router.back();
+          }}
+          className="shrink-0 text-text-secondary"
+        >
           <IconChevronLeft size={20} />
         </Link>
         {otro ? (
@@ -653,7 +675,7 @@ export default function ConversacionPage() {
     );
     return () => setChatHeader(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [otro, sala, titulo, estadoTexto, puedeSilenciar, silenciado]);
+  }, [otro, sala, titulo, estadoTexto, puedeSilenciar, silenciado, desdePerfil]);
 
   return (
     <div ref={raizRef} className="relative flex h-full flex-col gap-3">

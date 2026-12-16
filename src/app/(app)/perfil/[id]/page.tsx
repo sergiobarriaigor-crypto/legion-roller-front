@@ -6,13 +6,19 @@ import {
   IconCheck,
   IconChevronLeft,
   IconLock,
+  IconMessageCircle,
   IconPhoto,
+  IconPlayerPlay,
   IconSparkles,
   IconTarget,
   IconX,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
-import { ApiError } from "@/lib/api";
+import { apiGet, ApiError } from "@/lib/api";
+import { salaIndividual } from "@/lib/chat";
+import type { Post } from "@/lib/posts";
+import { tiempoTranscurrido } from "@/lib/tiempo";
+import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 import {
   CATALOGO_TECNICAS,
   HITOS_DISTANCIA_KM,
@@ -26,7 +32,7 @@ import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 // Vista de solo lectura del perfil de OTRO miembro — se abre desde el chat, el
 // mapa, las publicaciones y las historias. Usa el mismo diseño que "Mi perfil"
 // (perfil/page.tsx), sin lo que solo tiene sentido para uno mismo: editar
-// estado, reconocimientos, historial, publicaciones y cerrar sesión.
+// estado, reconocimientos, historial y cerrar sesión. Suma «Enviar mensaje».
 export default function PerfilPublicoPage() {
   const params = useParams<{ id: string }>();
   const miembroId = Number(params.id);
@@ -46,6 +52,9 @@ export default function PerfilPublicoPage() {
   const [perfil, setPerfil] = useState<PerfilPublico | null>(null);
   const [error, setError] = useState("");
   const [hoja, setHoja] = useState<"tecnicas" | "metas" | null>(null);
+  const [pestana, setPestana] = useState<"fotos" | "publicaciones">("fotos");
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [mostrarTodas, setMostrarTodas] = useState(false);
 
   useEffect(() => {
     if (sesion?.id === miembroId) {
@@ -58,6 +67,11 @@ export default function PerfilPublicoPage() {
         setPerfil(datos);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "No se pudo cargar el perfil.");
+      }
+      try {
+        setPosts(await apiGet<Post[]>(`/posts?autorId=${miembroId}`, token));
+      } catch {
+        // Sin las publicaciones el perfil se muestra igual.
       }
     }
     cargar();
@@ -137,6 +151,17 @@ export default function PerfilPublicoPage() {
           </p>
         </div>
 
+        {sesion?.id && (
+          <button
+            type="button"
+            onClick={() => router.push(`/chat/${salaIndividual(sesion.id!, miembroId)}?desde=perfil`)}
+            className="btn-hero flex w-full items-center justify-center gap-2 rounded-app py-2.5 text-sm"
+          >
+            <IconMessageCircle size={18} aria-hidden="true" />
+            Enviar mensaje
+          </button>
+        )}
+
         {perfil.estado && (
           <div className="rounded-full border border-border bg-surface-2 px-4 py-2">
             <p className="truncate text-sm text-text-secondary">&quot;{perfil.estado.texto}&quot;</p>
@@ -199,15 +224,80 @@ export default function PerfilPublicoPage() {
       </div>
 
       <div className="-mx-4 flex border-b border-border">
-        <div className="flex flex-1 items-center justify-center gap-1.5 border-b-2 border-border-accent py-2.5 text-sm font-semibold text-text-accent">
-          <IconPhoto size={16} /> Fotos
-        </div>
+        {(["fotos", "publicaciones"] as const).map((valor) => (
+          <button
+            key={valor}
+            type="button"
+            onClick={() => setPestana(valor)}
+            className={`flex flex-1 items-center justify-center gap-1.5 py-2.5 text-sm ${
+              pestana === valor ? "border-b-2 border-border-accent font-semibold text-text-accent" : "text-text-muted"
+            }`}
+          >
+            {valor === "fotos" ? (
+              <>
+                <IconPhoto size={16} /> Fotos
+              </>
+            ) : (
+              <>
+                <IconPlayerPlay size={16} /> Publicaciones · {posts.length}
+              </>
+            )}
+          </button>
+        ))}
       </div>
 
       {/* mb-16: el botón redondo del Mapa se superpone sobre el último elemento
           (mismo criterio que en "Mi perfil"). */}
-      <div className="-mx-4 mb-16">
+      <div className={pestana === "fotos" ? "-mx-4 mb-16" : "hidden"}>
         <GaleriaPerfil miembroId={perfil.id} esPropio={false} token={token} />
+      </div>
+
+      <div className={pestana === "publicaciones" ? "mb-16 flex flex-col gap-2" : "hidden"}>
+        {posts.length === 0 && <p className="text-sm text-text-secondary">Todavía no tiene publicaciones.</p>}
+        {(mostrarTodas ? posts : posts.slice(0, 2)).map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => router.push(`/post?post=${p.id}`)}
+            className="card flex items-center gap-3 p-2 text-left"
+          >
+            {p.tipo === "video" && p.videoUrl ? (
+              <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-app bg-surface-2">
+                <video
+                  src={urlConPrimerCuadro(p.videoUrl)}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover"
+                />
+                <IconPlayerPlay size={18} className="absolute inset-0 m-auto text-white" />
+              </div>
+            ) : p.fotos.length > 0 ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={p.fotos[0]} alt={p.titulo} className="h-16 w-16 shrink-0 rounded-app object-cover" />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-app bg-surface-2">
+                <IconPhoto size={22} className="text-text-muted" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-text-primary">{p.titulo}</p>
+              <p className="truncate text-sm text-text-secondary">{p.resena}</p>
+              <p className="mt-1 text-[11px] text-text-muted">
+                {tiempoTranscurrido(p.createdAt)} · {p.reaccionesCount} me gusta
+              </p>
+            </div>
+          </button>
+        ))}
+        {posts.length > 2 && (
+          <button
+            type="button"
+            onClick={() => setMostrarTodas((v) => !v)}
+            className="self-start text-xs text-text-accent underline"
+          >
+            {mostrarTodas ? "Ocultar" : `Mostrar todas (${posts.length})`}
+          </button>
+        )}
       </div>
 
       {hoja === "tecnicas" && (
