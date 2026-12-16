@@ -1,17 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { IconPhoto, IconUsers, IconX } from "@tabler/icons-react";
+import {
+  IconPhoto,
+  IconPlus,
+  IconRollerSkating,
+  IconSparkles,
+  IconTargetArrow,
+  IconUsers,
+  IconUsersGroup,
+  IconX,
+} from "@tabler/icons-react";
 import {
   crearActividad,
-  CATEGORIAS_ACTIVIDAD,
-  ETIQUETA_CATEGORIA,
+  COLOR_CATEGORIA,
   MINUTOS_AVISO_CREADOR_VALIDOS,
   type CategoriaActividad,
 } from "@/lib/calendario";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { SelectorInvitadosActividad } from "./SelectorInvitadosActividad";
 import { ApoyoVisualActividad } from "./ApoyoVisualActividad";
+
+const TIPOS: { categoria: CategoriaActividad; nombre: string; Icono: typeof IconRollerSkating }[] = [
+  { categoria: "patinada_libre", nombre: "Patinada", Icono: IconRollerSkating },
+  { categoria: "entrenamiento", nombre: "Entreno", Icono: IconTargetArrow },
+  { categoria: "reunion", nombre: "Reunión", Icono: IconUsersGroup },
+  { categoria: "otros", nombre: "Otro", Icono: IconSparkles },
+];
 
 export function CrearActividadModal({
   propioId,
@@ -33,9 +48,10 @@ export function CrearActividadModal({
   const [hora, setHora] = useState("");
   const [puntoEncuentro, setPuntoEncuentro] = useState("");
   const [invitadosIds, setInvitadosIds] = useState<number[]>([]);
-  const [minutosAvisoCreador, setMinutosAvisoCreador] = useState<number | null>(null);
+  const [minutosAvisoCreador, setMinutosAvisoCreador] = useState<number>(60);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [musicaId, setMusicaId] = useState<string | null>(null);
+  const [masOpciones, setMasOpciones] = useState(false);
   const [mostrarInvitados, setMostrarInvitados] = useState(false);
   const [mostrarApoyoVisual, setMostrarApoyoVisual] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -43,8 +59,12 @@ export function CrearActividadModal({
   const noAutofillTitulo = useNoAutofill();
   const noAutofillPunto = useNoAutofill();
 
+  const falta = [!titulo.trim() && "el título", !fecha && "la fecha", !hora && "la hora"].filter(
+    Boolean,
+  );
+
   async function guardar() {
-    if (!token || !titulo.trim() || !fecha || !hora || !minutosAvisoCreador) return;
+    if (!token || falta.length > 0) return;
     setGuardando(true);
     setError("");
     try {
@@ -71,32 +91,51 @@ export function CrearActividadModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6" onClick={onCerrar}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70" onClick={onCerrar}>
       <div
-        className="card flex w-full max-w-xs flex-col gap-3 p-5"
-        style={{ maxHeight: "88vh", overflowY: "auto" }}
+        className="flex w-full max-w-md flex-col gap-3 rounded-t-3xl bg-surface-1 px-4 pt-4"
+        style={{
+          maxHeight: "90dvh",
+          overflowY: "auto",
+          paddingBottom: "max(1rem, env(safe-area-inset-bottom))",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-text-accent">Nueva actividad</h2>
+          <h2 className="text-sm font-semibold text-text-accent">¿Qué vas a agendar?</h2>
           <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary">
             <IconX size={18} />
           </button>
         </div>
 
-        <div className="flex gap-1.5 rounded-app bg-surface-2 p-1">
-          {CATEGORIAS_ACTIVIDAD.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategoria(cat)}
-              className={`flex-1 rounded-app py-1.5 text-[11px] font-semibold ${
-                categoria === cat ? "bg-fill-primary text-on-primary" : "text-text-secondary"
-              }`}
-            >
-              {ETIQUETA_CATEGORIA[cat]}
-            </button>
-          ))}
+        <div className="grid grid-cols-4 gap-2">
+          {TIPOS.map(({ categoria: cat, nombre, Icono }) => {
+            const elegido = categoria === cat;
+            const color = COLOR_CATEGORIA[cat];
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoria(cat)}
+                aria-pressed={elegido}
+                className={`flex flex-col items-center gap-1.5 text-[11px] ${
+                  elegido ? "font-bold text-text-primary" : "text-text-secondary"
+                }`}
+              >
+                <span
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl border-2"
+                  style={{
+                    color,
+                    backgroundColor: `${color}${elegido ? "47" : "24"}`,
+                    borderColor: elegido ? color : "transparent",
+                  }}
+                >
+                  <Icono size={28} stroke={1.7} />
+                </span>
+                {nombre}
+              </button>
+            );
+          })}
         </div>
 
         <input
@@ -107,39 +146,25 @@ export function CrearActividadModal({
           value={titulo}
           maxLength={60}
           onChange={(e) => setTitulo(e.target.value)}
-          className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
         />
 
-        <textarea
-          placeholder="Descripción (opcional)"
-          value={descripcion}
-          maxLength={500}
-          rows={1}
-          onChange={(e) => {
-            setDescripcion(e.target.value);
-            e.target.style.height = "auto";
-            e.target.style.height = `${e.target.scrollHeight}px`;
-          }}
-          className="resize-none overflow-hidden rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-        />
-
-        <div className="flex flex-col gap-1">
-          <p className="text-xs text-text-secondary">Fecha y hora de asistencia</p>
-          <div className="flex gap-2">
-            <input
-              type="date"
-              value={fecha}
-              onChange={(e) => setFecha(e.target.value)}
-              className="w-1/2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-            />
-            <input
-              type="time"
-              required
-              value={hora}
-              onChange={(e) => setHora(e.target.value)}
-              className="w-1/2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-            />
-          </div>
+        <div className="flex gap-2">
+          <input
+            type="date"
+            aria-label="Fecha"
+            value={fecha}
+            onChange={(e) => setFecha(e.target.value)}
+            className="w-1/2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          />
+          <input
+            type="time"
+            aria-label="Hora"
+            required
+            value={hora}
+            onChange={(e) => setHora(e.target.value)}
+            className="w-1/2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          />
         </div>
 
         <input
@@ -149,38 +174,21 @@ export function CrearActividadModal({
           placeholder="Punto de encuentro (opcional)"
           value={puntoEncuentro}
           onChange={(e) => setPuntoEncuentro(e.target.value)}
-          className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+          className="shrink-0 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
         />
 
-        <button
-          type="button"
-          onClick={() => setMostrarInvitados(true)}
-          className="flex items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary"
-        >
-          <IconUsers size={16} className="text-text-accent" />
-          {invitadosIds.length > 0 ? `${invitadosIds.length} invitado(s)` : "Invitar personas (opcional)"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMostrarApoyoVisual(true)}
-          className="flex items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary"
-        >
-          <IconPhoto size={16} className="text-text-accent" />
-          {fotoUrl ? "Foto agregada" : "Apoyo visual (opcional)"}
-        </button>
-
-        <div className="flex flex-col gap-1">
-          <p className="text-xs text-text-secondary">Tiempo de recordatorio</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-text-secondary">Avisarme antes</p>
           <div className="flex gap-1.5">
             {MINUTOS_AVISO_CREADOR_VALIDOS.map((min) => (
               <button
                 key={min}
                 type="button"
-                onClick={() => setMinutosAvisoCreador((prev) => (prev === min ? null : min))}
-                className={`flex-1 rounded-app border py-1.5 text-xs ${
+                onClick={() => setMinutosAvisoCreador(min)}
+                aria-pressed={minutosAvisoCreador === min}
+                className={`rounded-full border px-3 py-1 text-xs ${
                   minutosAvisoCreador === min
-                    ? "border-fill-primary bg-fill-primary text-on-primary"
+                    ? "border-fill-primary bg-fill-primary font-bold text-on-primary"
                     : "border-border text-text-secondary"
                 }`}
               >
@@ -190,16 +198,57 @@ export function CrearActividadModal({
           </div>
         </div>
 
+        {!masOpciones ? (
+          <button
+            type="button"
+            onClick={() => setMasOpciones(true)}
+            className="flex items-center justify-center gap-1 py-1 text-xs text-text-accent"
+          >
+            <IconPlus size={14} />
+            Más opciones: invitar, foto, música, detalle
+          </button>
+        ) : (
+          <>
+            <textarea
+              placeholder="Descripción (opcional)"
+              value={descripcion}
+              maxLength={500}
+              rows={2}
+              onChange={(e) => setDescripcion(e.target.value)}
+              className="shrink-0 resize-none rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setMostrarInvitados(true)}
+              className="flex items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary"
+            >
+              <IconUsers size={16} className="text-text-accent" />
+              {invitadosIds.length > 0 ? `${invitadosIds.length} invitado(s)` : "Invitar personas"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMostrarApoyoVisual(true)}
+              className="flex items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary"
+            >
+              <IconPhoto size={16} className="text-text-accent" />
+              {fotoUrl ? "Foto agregada" : "Foto y música"}
+            </button>
+          </>
+        )}
+
         {error && <p className="text-xs text-fill-warning">{error}</p>}
 
         <button
           type="button"
-          disabled={!titulo.trim() || !fecha || !hora || !minutosAvisoCreador || guardando}
+          disabled={falta.length > 0 || guardando}
           onClick={guardar}
-          className="btn-hero rounded-app px-4 py-2 text-sm disabled:opacity-50"
+          className="btn-hero shrink-0 rounded-app px-4 py-3 text-sm font-semibold disabled:opacity-50"
         >
-          {guardando ? "Creando..." : "Crear actividad"}
+          {guardando ? "Agendando..." : "Agendar"}
         </button>
+        {falta.length > 0 && (
+          <p className="-mt-1 text-center text-[11px] text-text-secondary">Falta {falta.join(" y ")}.</p>
+        )}
       </div>
 
       {mostrarInvitados && (
