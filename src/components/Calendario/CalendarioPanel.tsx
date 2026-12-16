@@ -77,16 +77,19 @@ export function CalendarioPanel({
   propioId,
   token,
   onCerrar,
+  diaInicial = null,
 }: {
   propioId: number | null | undefined;
   token: string | null;
   onCerrar: () => void;
+  // "AAAA-MM-DD": abre ese mes con el panel del día a la vista.
+  diaInicial?: string | null;
 }) {
   const hoy = new Date();
-  const [anio, setAnio] = useState(hoy.getFullYear());
-  const [mes, setMes] = useState(hoy.getMonth() + 1);
+  const [anio, setAnio] = useState(diaInicial ? Number(diaInicial.slice(0, 4)) : hoy.getFullYear());
+  const [mes, setMes] = useState(diaInicial ? Number(diaInicial.slice(5, 7)) : hoy.getMonth() + 1);
   // Día cuyo panel está abierto; null = se ve solo el mes.
-  const [diaAbierto, setDiaAbierto] = useState<string | null>(null);
+  const [diaAbierto, setDiaAbierto] = useState<string | null>(diaInicial);
   const [items, setItems] = useState<ItemCalendario[]>([]);
   const [pendientes, setPendientes] = useState<InvitacionPendiente[]>([]);
   const [mostrarCrear, setMostrarCrear] = useState(false);

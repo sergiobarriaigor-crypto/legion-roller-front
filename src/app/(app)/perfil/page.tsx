@@ -94,12 +94,16 @@ export default function PerfilPage() {
 
   const [mostrarCalendario, setMostrarCalendario] = useState(false);
   const [eventosHoyCalendario, setEventosHoyCalendario] = useState(0);
+  // Día que se abre directo al llegar desde un aviso de la campana.
+  const [diaAgenda, setDiaAgenda] = useState<string | null>(null);
 
   // Al tocar el aviso de una invitación en la campana (AppHeader.tsx navega
   // acá con ?calendario=1), se abre el calendario directo.
   useEffect(() => {
+    if (searchParams.get("calendario") !== "1") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (searchParams.get("calendario") === "1") setMostrarCalendario(true);
+    setDiaAgenda(searchParams.get("dia"));
+    setMostrarCalendario(true);
   }, [searchParams]);
 
   useEffect(() => {
@@ -879,7 +883,11 @@ export default function PerfilPage() {
         <CalendarioPanel
           propioId={sesion?.id}
           token={token}
-          onCerrar={() => setMostrarCalendario(false)}
+          diaInicial={diaAgenda}
+          onCerrar={() => {
+            setMostrarCalendario(false);
+            setDiaAgenda(null);
+          }}
         />
       )}
     </div>

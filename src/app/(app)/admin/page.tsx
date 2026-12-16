@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
@@ -123,6 +124,22 @@ export default function AdminPage() {
   const { activas: emergenciasActivas, refrescar: refrescarEmergencias } = useEmergencias();
 
   const [subTab, setSubTab] = useState<SubTab>("publicaciones");
+
+  // Los avisos de administración de la campana llegan con ?ver=…
+  const parametros = useSearchParams();
+  const ver = parametros.get("ver");
+  const toque = parametros.get("t");
+  useEffect(() => {
+    if (!ver) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSubTab(ver === "rutas" ? "rutas" : ver === "reportes" ? "reportes" : "integrantes");
+    if (ver !== "registro" && ver !== "impulsa") return;
+    // La sección aparece recién al cambiar de pestaña.
+    const espera = setTimeout(() => {
+      document.getElementById(`solicitudes-${ver}`)?.scrollIntoView({ block: "start" });
+    }, 400);
+    return () => clearTimeout(espera);
+  }, [ver, toque]);
   const [publicaciones, setPublicaciones] = useState<Publicacion[]>([]);
   const [form, setForm] = useState(FORM_VACIO);
   const noAutofillTitulo = useNoAutofill();
@@ -1080,7 +1097,7 @@ export default function AdminPage() {
 
       {subTab === "integrantes" && (
         <>
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
+          <div id="solicitudes-registro" className="card -mx-4 flex flex-col gap-2 px-3 py-4">
             <h2 className="text-sm font-semibold text-text-primary">Solicitudes de registro</h2>
             {solicitudesRegistro.length === 0 && (
               <p className="text-xs text-text-secondary">No hay solicitudes pendientes.</p>
@@ -1128,7 +1145,7 @@ export default function AdminPage() {
             ))}
           </div>
 
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
+          <div id="solicitudes-impulsa" className="card -mx-4 flex flex-col gap-2 px-3 py-4">
             <h2 className="text-sm font-semibold text-text-primary">
               Solicitudes de Impulsa (emprendedores)
             </h2>
