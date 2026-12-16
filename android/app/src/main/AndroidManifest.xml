@@ -56,5 +56,7 @@
          ejecución: Android lo rechaza en silencio. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Sin este permiso el WebView niega el microfono (notas de voz): Capacitor lo pide junto con RECORD_AUDIO. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

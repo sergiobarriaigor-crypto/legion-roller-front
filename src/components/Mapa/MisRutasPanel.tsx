@@ -163,7 +163,13 @@ function FichaRecorrido({
   estadoPublicacion,
   onPublicarRuta,
   distanciaMaximaOtrosKm,
+  abrirCompartirAlEntrar = false,
+  tabCompartir,
 }: {
+  // Se llega desde la ventana de fin de patinada: el editor se abre solo apenas
+  // están los puntos completos (misma carga de siempre).
+  abrirCompartirAlEntrar?: boolean;
+  tabCompartir?: "video3d";
   recorrido: Recorrido;
   token: string | null;
   onToggleFavorito: () => void;
@@ -178,7 +184,7 @@ function FichaRecorrido({
 }) {
   const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
   const [eliminando, setEliminando] = useState(false);
-  const [mostrarCompartir, setMostrarCompartir] = useState(false);
+  const [mostrarCompartir, setMostrarCompartir] = useState(abrirCompartirAlEntrar);
   const [cargandoCompartir, setCargandoCompartir] = useState(false);
   const [errorCompartir, setErrorCompartir] = useState("");
   // Geometría completa (sin decimar) de ESTE recorrido puntual -- la lista
@@ -477,6 +483,7 @@ function FichaRecorrido({
           distanciaMaximaPreviaKm={distanciaMaximaOtrosKm}
           onClose={() => setMostrarCompartir(false)}
           onPublicado={onPublicado}
+          tabInicial={tabCompartir}
         />
       )}
 
@@ -525,17 +532,27 @@ function FichaRecorrido({
 export function MisRutasPanel({
   token,
   onClose,
+  compartirRecorridoId = null,
+  tabCompartir,
+  vistaInicial = "recorridos",
 }: {
   token: string | null;
   onClose: () => void;
+  // Ruta que se abre directo con el editor de compartir.
+  compartirRecorridoId?: number | null;
+  // Pestaña del editor de compartir y vista con la que abre el panel (la
+  // campana entra directo al video 3D o a «Mis publicaciones»).
+  tabCompartir?: "video3d";
+  vistaInicial?: "recorridos" | "publicaciones";
 }) {
+  const [porCompartir, setPorCompartir] = useState(compartirRecorridoId);
   const [recorridos, setRecorridos] = useState<Recorrido[]>([]);
   const [cargando, setCargando] = useState(true);
   const [seleccionado, setSeleccionado] = useState<Recorrido | null>(null);
   const [alturaVh, setAlturaVh] = useState(ALTURA_PEEK_VH);
   const [toastMensaje, setToastMensaje] = useState<string | null>(null);
   // Rutas de la comunidad: «Mis publicaciones» y el formulario de publicar.
-  const [vista, setVista] = useState<"recorridos" | "publicaciones">("recorridos");
+  const [vista, setVista] = useState<"recorridos" | "publicaciones">(vistaInicial);
   const [mias, setMias] = useState<{ cupos: { usados: number; maximo: number }; rutas: PublicacionMia[] } | null>(null);
   const [publicando, setPublicando] = useState<Recorrido | null>(null);
 
@@ -544,9 +561,16 @@ export function MisRutasPanel({
   useEffect(() => {
     if (!token) return;
     apiGet<Recorrido[]>("/mapa/recorridos", token)
-      .then(setRecorridos)
+      .then((lista) => {
+        setRecorridos(lista);
+        const pedida = lista.find((r) => r.id === compartirRecorridoId);
+        if (pedida) {
+          setSeleccionado(pedida);
+          setAlturaVh(ALTURA_EXPANDIDA_VH);
+        }
+      })
       .finally(() => setCargando(false));
-  }, [token]);
+  }, [token, compartirRecorridoId]);
 
   async function cargarMias() {
     if (!token) return;
@@ -679,6 +703,8 @@ export function MisRutasPanel({
           {seleccionado ? (
             <FichaRecorrido
               recorrido={seleccionado}
+              abrirCompartirAlEntrar={porCompartir === seleccionado.id}
+              tabCompartir={porCompartir === seleccionado.id ? tabCompartir : undefined}
               token={token}
               onToggleFavorito={() => alternarFavorito(seleccionado.id)}
               onEliminar={() => eliminarRecorrido(seleccionado.id)}
@@ -732,6 +758,7 @@ export function MisRutasPanel({
                     <button
                       type="button"
                       onClick={() => {
+                        setPorCompartir(null);
                         setSeleccionado(r);
                         setAlturaVh(ALTURA_EXPANDIDA_VH);
                       }}

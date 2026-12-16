@@ -59,6 +59,7 @@ import {
   type EstadoFlyover,
   type EstiloFlyover,
 } from "@/lib/flyover";
+import { olvidarVideoPedido } from "@/lib/videosPedidos";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { formatearDuracionCorta } from "@/lib/duracion";
 import { generarVideoImagenMusica, type VideoImagen } from "@/lib/videoImagenMusica";
@@ -521,6 +522,10 @@ export function CompartirRecorridoModal({
   // escribir era trabajo perdido. Mientras se regenera, la imagen anterior se
   // mantiene visible; recién se reemplaza cuando la nueva está lista, así
   // nunca queda en blanco.
+  // Los nombres de lugar se piden a internet y pueden llegar con el editor ya
+  // abierto (al entrar desde el fin de una patinada): la tarjeta se rehace.
+  const claveLugares = [datos.sector, datos.ciudad, ...(datos.sectoresRuta ?? []).map((s) => s.nombre)].join("|");
+
   useEffect(() => {
     const demora = primeraVezRef.current ? 0 : 150;
     primeraVezRef.current = false;
@@ -562,7 +567,7 @@ export function CompartirRecorridoModal({
 
     return () => clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opcionesTarjeta, mostrarDescanso]);
+  }, [opcionesTarjeta, mostrarDescanso, claveLugares]);
 
   useEffect(() => {
     return () => {
@@ -610,6 +615,19 @@ export function CompartirRecorridoModal({
       setCargandoFlyover(false);
     }
   }
+
+  // Si se entra directo a la pestaña 3D (desde la campana), hay que pedir el
+  // estado igual que al tocarla.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (tabInicial === "video3d") consultarEstadoFlyoverInicial();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Si el video 3D ya se está viendo aquí, la campana no tiene que avisarlo.
+  useEffect(() => {
+    if (tab === "video3d" && estadoFlyover?.estado === "listo") olvidarVideoPedido(estadoFlyover.id);
+  }, [tab, estadoFlyover]);
 
   async function generarFlyover() {
     if (!token || cargandoFlyover) return;

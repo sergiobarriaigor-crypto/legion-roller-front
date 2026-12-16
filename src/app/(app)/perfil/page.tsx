@@ -8,9 +8,6 @@ import {
   IconLock,
   IconPlayerPlay,
   IconPhoto,
-  IconCalendar,
-  IconEyeOff,
-  IconEye,
   IconX,
   IconPencil,
   IconSparkles,
@@ -34,6 +31,7 @@ import { ETIQUETA_MOTIVO, type MiEmergencia } from "@/lib/emergencias";
 import type { Post } from "@/lib/posts";
 import { ImageUploadCrop, type ImageUploadCropHandle } from "@/components/ImageUploadCrop";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
+import { AccesosPerfil } from "@/components/Perfil/AccesosPerfil";
 import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 import { Avatar } from "@/components/Avatar";
 import { CalendarioPanel } from "@/components/Calendario/CalendarioPanel";
@@ -96,12 +94,16 @@ export default function PerfilPage() {
 
   const [mostrarCalendario, setMostrarCalendario] = useState(false);
   const [eventosHoyCalendario, setEventosHoyCalendario] = useState(0);
+  // Día que se abre directo al llegar desde un aviso de la campana.
+  const [diaAgenda, setDiaAgenda] = useState<string | null>(null);
 
   // Al tocar el aviso de una invitación en la campana (AppHeader.tsx navega
   // acá con ?calendario=1), se abre el calendario directo.
   useEffect(() => {
+    if (searchParams.get("calendario") !== "1") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (searchParams.get("calendario") === "1") setMostrarCalendario(true);
+    setDiaAgenda(searchParams.get("dia"));
+    setMostrarCalendario(true);
   }, [searchParams]);
 
   useEffect(() => {
@@ -317,45 +319,19 @@ export default function PerfilPage() {
           </div>
         </div>
 
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
             <p className="text-sm text-text-secondary">
               {perfil.ciudad ?? "Sin ciudad"} · {perfil.rol}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={alternarModoOculto}
-              aria-label={perfil.modoOculto ? "Desactivar modo oculto" : "Activar modo oculto"}
-              title={
-                perfil.modoOculto
-                  ? "Modo oculto activado: tu avatar no aparece en el mapa de los demás"
-                  : "Activar modo oculto en el mapa"
-              }
-              className={`flex h-9 w-9 items-center justify-center rounded-full border ${
-                perfil.modoOculto
-                  ? "border-fill-primary bg-fill-primary text-on-primary"
-                  : "border-border-accent bg-bg-accent text-text-accent"
-              }`}
-            >
-              {perfil.modoOculto ? <IconEyeOff size={18} /> : <IconEye size={18} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMostrarCalendario(true)}
-              aria-label="Calendario"
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-border-accent bg-bg-accent text-text-accent"
-            >
-              <IconCalendar size={18} />
-              {eventosHoyCalendario > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-fill-primary px-1 text-[11px] font-medium leading-none text-on-primary">
-                  {eventosHoyCalendario}
-                </span>
-              )}
-            </button>
-          </div>
+          <AccesosPerfil
+            oculto={perfil.modoOculto}
+            eventosHoy={eventosHoyCalendario}
+            onCambiarOculto={alternarModoOculto}
+            onAbrirCalendario={() => setMostrarCalendario(true)}
+          />
         </div>
 
         {editandoEstado ? (
@@ -696,7 +672,10 @@ export default function PerfilPage() {
           )}
           {misRecorridos.length > 0 && (
             <>
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+              {/* El filtro queda fijo y solo se desplaza la lista. `shrink-0`
+                  es necesario: al tener desplazamiento horizontal, la hoja lo
+                  aplastaba cuando la lista era más alta que la pantalla. */}
+              <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
                 <select
                   value={filtroFecha}
                   onChange={(e) => setFiltroFecha(e.target.value as FiltroFecha)}
@@ -727,78 +706,80 @@ export default function PerfilPage() {
                 )}
               </div>
 
-              {recorridosFiltrados.length === 0 && (
-                <p className="text-sm text-text-secondary">
-                  No hay recorridos que coincidan con el filtro.
-                </p>
-              )}
+              <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+                {recorridosFiltrados.length === 0 && (
+                  <p className="text-sm text-text-secondary">
+                    No hay recorridos que coincidan con el filtro.
+                  </p>
+                )}
 
-              {(mostrarTodosRecorridos ? recorridosFiltrados : recorridosFiltrados.slice(0, 2)).map(
-                (r) => (
-                  <div
-                    key={r.id}
-                    className="grid grid-cols-4 gap-1.5 rounded-app border border-border bg-surface-2 px-2 py-2 text-center"
+                {(mostrarTodosRecorridos ? recorridosFiltrados : recorridosFiltrados.slice(0, 2)).map(
+                  (r) => (
+                    <div
+                      key={r.id}
+                      className="grid grid-cols-4 gap-1.5 rounded-app border border-border bg-surface-2 px-2 py-2 text-center"
+                    >
+                      <div>
+                        <p className="text-sm text-text-primary">
+                          {new Date(r.createdAt).toLocaleDateString("es-CL")}
+                        </p>
+                        <p className="text-[10px] text-text-muted">fecha</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-text-primary">{r.distanciaKm.toFixed(2)} km</p>
+                        <p className="text-[10px] text-text-muted">distancia</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-text-primary">
+                          {formatearDuracionCorta(Math.round(r.duracionSeg / 60))}
+                        </p>
+                        <p className="text-[10px] text-text-muted">tiempo</p>
+                      </div>
+                      <div>
+                        <p
+                          className={
+                            r.tipo === "ruta" ? "text-sm text-text-accent" : "text-sm text-text-primary"
+                          }
+                        >
+                          {r.tipo === "ruta" ? "Ruta" : "Libre"}
+                          {!r.mapeado && " · SM"}
+                        </p>
+                        <p className="text-[10px] text-text-muted">tipo</p>
+                      </div>
+                    </div>
+                  ),
+                )}
+                {recorridosFiltrados.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setMostrarTodosRecorridos((v) => !v)}
+                    className="self-start text-xs text-text-accent underline"
                   >
-                    <div>
-                      <p className="text-sm text-text-primary">
-                        {new Date(r.createdAt).toLocaleDateString("es-CL")}
-                      </p>
-                      <p className="text-[10px] text-text-muted">fecha</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-text-primary">{r.distanciaKm.toFixed(2)} km</p>
-                      <p className="text-[10px] text-text-muted">distancia</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-text-primary">
-                        {formatearDuracionCorta(Math.round(r.duracionSeg / 60))}
-                      </p>
-                      <p className="text-[10px] text-text-muted">tiempo</p>
-                    </div>
-                    <div>
-                      <p
-                        className={
-                          r.tipo === "ruta" ? "text-sm text-text-accent" : "text-sm text-text-primary"
-                        }
-                      >
-                        {r.tipo === "ruta" ? "Ruta" : "Libre"}
-                        {!r.mapeado && " · SM"}
-                      </p>
-                      <p className="text-[10px] text-text-muted">tipo</p>
-                    </div>
-                  </div>
-                ),
-              )}
-              {recorridosFiltrados.length > 2 && (
-                <button
-                  type="button"
-                  onClick={() => setMostrarTodosRecorridos((v) => !v)}
-                  className="self-start text-xs text-text-accent underline"
-                >
-                  {mostrarTodosRecorridos
-                    ? "Ocultar"
-                    : `Mostrar todos (${recorridosFiltrados.length})`}
-                </button>
-              )}
+                    {mostrarTodosRecorridos
+                      ? "Ocultar"
+                      : `Mostrar todos (${recorridosFiltrados.length})`}
+                  </button>
+                )}
 
-              {filtroFecha !== "todos" && recorridosFiltrados.length > 0 && (
-                <div className="flex gap-2">
-                  <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
-                    <p className="text-sm font-semibold text-text-accent">
-                      {recorridosFiltrados.reduce((s, r) => s + r.distanciaKm, 0).toFixed(2)} km
-                    </p>
-                    <p className="text-[10px] text-text-muted">total distancia</p>
+                {filtroFecha !== "todos" && recorridosFiltrados.length > 0 && (
+                  <div className="flex gap-2">
+                    <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
+                      <p className="text-sm font-semibold text-text-accent">
+                        {recorridosFiltrados.reduce((s, r) => s + r.distanciaKm, 0).toFixed(2)} km
+                      </p>
+                      <p className="text-[10px] text-text-muted">total distancia</p>
+                    </div>
+                    <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
+                      <p className="text-sm font-semibold text-text-accent">
+                        {formatearDuracionCorta(
+                          Math.round(recorridosFiltrados.reduce((s, r) => s + r.duracionSeg, 0) / 60),
+                        )}
+                      </p>
+                      <p className="text-[10px] text-text-muted">total tiempo</p>
+                    </div>
                   </div>
-                  <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
-                    <p className="text-sm font-semibold text-text-accent">
-                      {formatearDuracionCorta(
-                        Math.round(recorridosFiltrados.reduce((s, r) => s + r.duracionSeg, 0) / 60),
-                      )}
-                    </p>
-                    <p className="text-[10px] text-text-muted">total tiempo</p>
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
             </>
           )}
         </HojaInferior>
@@ -902,7 +883,11 @@ export default function PerfilPage() {
         <CalendarioPanel
           propioId={sesion?.id}
           token={token}
-          onCerrar={() => setMostrarCalendario(false)}
+          diaInicial={diaAgenda}
+          onCerrar={() => {
+            setMostrarCalendario(false);
+            setDiaAgenda(null);
+          }}
         />
       )}
     </div>

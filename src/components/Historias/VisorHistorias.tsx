@@ -34,6 +34,7 @@ import { PanelEcosHistoria } from "@/components/Historias/PanelEcosHistoria";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { compartirConLink } from "@/lib/compartir";
 import { POSTER_TRANSPARENTE } from "@/lib/videoMiniatura";
+import { precargarHistoria } from "@/lib/precargaHistorias";
 
 const DURACION_FOTO_MS = DURACION_FOTO_HISTORIA_SEG * 1000;
 const UMBRAL_SWIPE_CIERRE_PX = 80;
@@ -149,6 +150,8 @@ export function VisorHistorias({
   );
   const [indiceHistoria, setIndiceHistoria] = useState(indiceHistoriaInicial);
   const [duracionVideoMs, setDuracionVideoMs] = useState<number | null>(null);
+  // Historia cuya foto o video ya se puede ver: la barra no corre antes.
+  const [historiaListaId, setHistoriaListaId] = useState<number | null>(null);
   const [reaccionLocal, setReaccionLocal] = useState<{ count: number; mia: boolean } | null>(null);
   const [panelSocial, setPanelSocial] = useState<"reacciones" | "comentarios" | null>(
     comentarioDestacadoInicial ? "comentarios" : abrirReaccionesInicial ? "reacciones" : null,
@@ -357,9 +360,24 @@ export function VisorHistorias({
     }
   }, [pausadoEfectivo]);
 
+  // Mientras se mira una historia se va descargando la que viene: la siguiente
+  // de la misma persona o, si era la última, la primera de la siguiente.
+  const siguienteHistoria =
+    grupo?.historias[indiceHistoria + 1] ?? grupos[indiceGrupo + 1]?.historias[0];
+  const historiaLista = !!historia && historiaListaId === historia.id;
+
+  useEffect(() => {
+    // Recién cuando la actual ya se ve, para no competirle la conexión.
+    if (historiaLista) precargarHistoria(siguienteHistoria);
+  }, [historiaLista, siguienteHistoria]);
+
   if (!grupo || !historia) return null;
 
-  const duracionMs = historia.tipo === "foto" ? DURACION_FOTO_MS : (duracionVideoMs ?? 0);
+  const duracionMs = !historiaLista
+    ? 0
+    : historia.tipo === "foto"
+      ? DURACION_FOTO_MS
+      : (duracionVideoMs ?? 0);
   // Ojo: el dueño del GRUPO puede no ser el autor real de esta historia en
   // particular (si el grupo es de alguien que aceptó una mención) — por eso
   // se compara contra `historia.autorId`, no `grupo.autorId`.
@@ -502,7 +520,9 @@ export function VisorHistorias({
             aria-label={esAutor ? undefined : `Ver perfil de ${historia.compartida ? historia.autorNombre : grupo.autorNombre}`}
             onClick={() => {
               onClose();
-              router.push(`/perfil/${historia.autorId}`);
+              router.push(
+                `/perfil/${historia.autorId}?volver=${encodeURIComponent(`/post?historia=${historia.id}`)}`,
+              );
             }}
             className="flex items-center gap-2 text-left disabled:cursor-default"
           >
@@ -613,11 +633,21 @@ export function VisorHistorias({
                 muted={!!historia.musicaUrl}
                 playsInline
                 onLoadedMetadata={(e) => setDuracionVideoMs(e.currentTarget.duration * 1000)}
+                onLoadedData={() => setHistoriaListaId(historia.id)}
                 onEnded={avanzar}
               />
             ) : (
+              // Con error también se da por lista, para que la historia avance
+              // igual en vez de quedarse detenida.
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={historia.mediaUrl} alt="" className="h-full w-full object-cover" />
+              <img
+                key={historia.id}
+                src={historia.mediaUrl}
+                alt=""
+                className="h-full w-full object-cover"
+                onLoad={() => setHistoriaListaId(historia.id)}
+                onError={() => setHistoriaListaId(historia.id)}
+              />
             )}
 
             {/* Música elegida por el autor (catálogo propio de la app) — si la

@@ -3,11 +3,17 @@
 import { useEffect, useState } from "react";
 import {
   IconCake,
+  IconCalendarEvent,
   IconChevronLeft,
   IconChevronRight,
   IconDotsVertical,
+  IconFlag,
   IconMapPin,
   IconPlus,
+  IconRollerSkating,
+  IconSparkles,
+  IconTargetArrow,
+  IconUsersGroup,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -41,6 +47,18 @@ const NOMBRES_MES = [
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 ];
 const NOMBRES_DIA = ["D", "L", "M", "M", "J", "V", "S"];
+const DIAS_SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+const ICONO_CATEGORIA: Record<string, typeof IconFlag> = {
+  patinada_libre: IconRollerSkating,
+  rodada: IconRollerSkating,
+  entrenamiento: IconTargetArrow,
+  reunion: IconUsersGroup,
+  evento: IconCalendarEvent,
+  otros: IconSparkles,
+  cumpleanos: IconCake,
+  feriado: IconFlag,
+};
 
 function pad(n: number) {
   return String(n).padStart(2, "0");
@@ -50,19 +68,28 @@ function hoyStr() {
   return `${h.getFullYear()}-${pad(h.getMonth() + 1)}-${pad(h.getDate())}`;
 }
 
+function nombreDia(fecha: string) {
+  const [a, m, d] = fecha.split("-").map(Number);
+  return `${DIAS_SEMANA[new Date(a, m - 1, d).getDay()]} ${d}`;
+}
+
 export function CalendarioPanel({
   propioId,
   token,
   onCerrar,
+  diaInicial = null,
 }: {
   propioId: number | null | undefined;
   token: string | null;
   onCerrar: () => void;
+  // "AAAA-MM-DD": abre ese mes con el panel del día a la vista.
+  diaInicial?: string | null;
 }) {
   const hoy = new Date();
-  const [anio, setAnio] = useState(hoy.getFullYear());
-  const [mes, setMes] = useState(hoy.getMonth() + 1);
-  const [diaSeleccionado, setDiaSeleccionado] = useState(hoyStr());
+  const [anio, setAnio] = useState(diaInicial ? Number(diaInicial.slice(0, 4)) : hoy.getFullYear());
+  const [mes, setMes] = useState(diaInicial ? Number(diaInicial.slice(5, 7)) : hoy.getMonth() + 1);
+  // Día cuyo panel está abierto; null = se ve solo el mes.
+  const [diaAbierto, setDiaAbierto] = useState<string | null>(diaInicial);
   const [items, setItems] = useState<ItemCalendario[]>([]);
   const [pendientes, setPendientes] = useState<InvitacionPendiente[]>([]);
   const [mostrarCrear, setMostrarCrear] = useState(false);
@@ -104,6 +131,7 @@ export function CalendarioPanel({
       m = 1;
       a += 1;
     }
+    cerrarDia();
     setMes(m);
     setAnio(a);
   }
@@ -152,28 +180,29 @@ export function CalendarioPanel({
     lista.push(item);
     itemsPorDia.set(item.fecha, lista);
   }
-  const itemsDelDia = itemsPorDia.get(diaSeleccionado) ?? [];
+  const itemsDelDia = diaAbierto ? (itemsPorDia.get(diaAbierto) ?? []) : [];
+  // Fecha que propone «Agendar»: el día abierto; si no hay, hoy, o el primero
+  // del mes cuando se está mirando otro.
+  const mesVisible = `${anio}-${pad(mes)}`;
+  const fechaParaAgendar =
+    diaAbierto ?? (hoyStr().startsWith(mesVisible) ? hoyStr() : `${mesVisible}-01`);
+
+  function cerrarDia() {
+    setDiaAbierto(null);
+    setMenuAbiertoId(null);
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-page-bg" data-no-swipe>
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold text-text-accent">Calendario</h2>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setMostrarCrear(true)}
-            aria-label="Nueva actividad"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-fill-primary text-on-primary"
-          >
-            <IconPlus size={18} />
-          </button>
-          <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary">
-            <IconX size={22} />
-          </button>
-        </div>
+        <h2 className="text-sm font-semibold text-text-accent">Agenda</h2>
+        <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary">
+          <IconX size={22} />
+        </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
+      <div className="relative min-h-0 flex-1">
+      <div className="flex h-full flex-col overflow-y-auto px-3 pb-1">
         {pendientes.length > 0 && (
           <div className="flex flex-col gap-2 pt-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-text-accent">
@@ -246,71 +275,77 @@ export function CalendarioPanel({
           </button>
         </div>
 
-        <div className="mt-2 grid grid-cols-7 gap-1.5 text-center text-xs text-text-secondary">
+        <div className="mt-2 grid grid-cols-7 gap-1 pb-1 text-center text-[11px] text-text-secondary">
           {NOMBRES_DIA.map((d, i) => (
             <span key={i}>{d}</span>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1.5">
+        <div
+          className="grid flex-1 grid-cols-7 gap-1"
+          style={{ gridAutoRows: "minmax(68px, 1fr)" }}
+        >
           {celdas.map((fecha, i) => {
             if (!fecha) return <div key={i} />;
             const diaItems = itemsPorDia.get(fecha) ?? [];
             const esHoy = fecha === hoyStr();
-            const esSeleccionado = fecha === diaSeleccionado;
-            const visibles = diaItems.slice(0, 3);
-            const restantes = diaItems.length - visibles.length;
+            // Caben dos íconos; con más, se muestra uno y cuántos faltan.
+            const visibles = diaItems.length > 2 ? diaItems.slice(0, 1) : diaItems;
             return (
               <button
                 key={fecha}
                 type="button"
-                onClick={() => setDiaSeleccionado(fecha)}
-                style={{
-                  minHeight: "76px",
-                  border: esHoy ? "1px solid var(--border-accent)" : "1px solid transparent",
-                }}
-                className={`flex flex-col items-stretch gap-1 rounded-app p-1.5 text-left ${
-                  esSeleccionado ? "bg-bg-accent" : ""
-                }`}
+                onClick={() => setDiaAbierto(fecha)}
+                aria-label={`${nombreDia(fecha)}${diaItems.length ? `, ${diaItems.length} en agenda` : ""}`}
+                style={{ border: esHoy ? "1px solid var(--border-accent)" : "1px solid transparent" }}
+                className={`flex flex-col items-center gap-1 overflow-hidden rounded-app pt-1.5 text-[13px] leading-none ${
+                  fecha === diaAbierto ? "bg-bg-accent" : "bg-surface-1"
+                } ${esHoy ? "font-bold text-text-accent" : "text-text-primary"}`}
               >
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center self-start rounded-full text-xs ${
-                    esHoy ? "bg-fill-primary font-bold text-on-primary" : "bg-surface-2 text-text-primary"
-                  }`}
-                >
-                  {Number(fecha.slice(-2))}
-                </span>
-                <div className="flex flex-col gap-1">
-                  {visibles.map((it, idx) => {
-                    const color = it.cancelada ? "#8a8177" : COLOR_CATEGORIA[it.categoria];
-                    const etiqueta =
-                      it.origen === "cumpleanos" ? it.titulo.replace("Cumpleaños de ", "") : it.titulo;
-                    return (
-                      <span
-                        key={idx}
-                        className={`truncate rounded-[3px] px-1 text-[10px] leading-[14px] ${
-                          it.cancelada ? "line-through" : ""
-                        }`}
-                        style={{ backgroundColor: `${color}33`, color }}
-                      >
-                        {etiqueta}
-                      </span>
-                    );
-                  })}
-                  {restantes > 0 && (
-                    <span className="text-[10px] text-text-secondary">+{restantes} más</span>
-                  )}
-                </div>
+                {Number(fecha.slice(-2))}
+                {visibles.map((it) => {
+                  const Icono = ICONO_CATEGORIA[it.categoria] ?? IconSparkles;
+                  const color = it.cancelada ? "#8a8177" : COLOR_CATEGORIA[it.categoria];
+                  return (
+                    <span
+                      key={`${it.origen}-${it.id}`}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                      style={{ color, backgroundColor: `${color}2b` }}
+                    >
+                      <Icono size={18} stroke={1.8} />
+                    </span>
+                  );
+                })}
+                {diaItems.length > visibles.length && (
+                  <span className="text-[10px] text-text-secondary">+{diaItems.length - visibles.length}</span>
+                )}
               </button>
             );
           })}
         </div>
+      </div>
 
-        <div className="mt-4 flex flex-col gap-2">
-          {cargando && <p className="text-sm text-text-secondary">Cargando...</p>}
-          {!cargando && itemsDelDia.length === 0 && (
-            <p className="text-sm text-text-secondary">Sin actividades este día.</p>
-          )}
-          {itemsDelDia.map((it) =>
+      {diaAbierto && (
+        <div className="absolute inset-0 z-10 flex flex-col justify-end">
+          <button
+            type="button"
+            onClick={cerrarDia}
+            aria-label="Cerrar el día"
+            className="min-h-16 flex-1 bg-black/40"
+          />
+          <div
+            className="flex flex-col gap-2 overflow-y-auto rounded-t-3xl border-t border-border bg-surface-2 px-3 pb-3 pt-2"
+            style={{ minHeight: "15rem", maxHeight: "75%" }}
+          >
+            <span className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border" />
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-accent">
+              {nombreDia(diaAbierto)}
+            </p>
+            {cargando && <p className="text-sm text-text-secondary">Cargando...</p>}
+            {!cargando && itemsDelDia.length === 0 && (
+              <p className="text-sm text-text-secondary">Sin actividades este día.</p>
+            )}
+            {!cargando &&
+              itemsDelDia.map((it, indice) =>
             it.origen === "cumpleanos" ? (
               <div
                 key={`cumple-${it.id}`}
@@ -329,120 +364,148 @@ export function CalendarioPanel({
             ) : (
               <div
                 key={`${it.origen}-${it.id}`}
-                className="relative rounded-app border-l-4 bg-surface-1 p-3"
-                style={{
-                  borderColor: it.cancelada ? "#8a8177" : COLOR_CATEGORIA[it.categoria],
-                  opacity: it.cancelada ? 0.6 : 1,
-                }}
+                className="relative flex gap-3 rounded-app bg-surface-1 p-3"
+                style={{ opacity: it.cancelada ? 0.6 : 1 }}
               >
-                {it.origen === "actividad" && it.esCreador && (
-                  <div className="absolute right-2 top-2">
+                <span className="w-10 shrink-0 text-xs font-bold text-text-primary">
+                  {it.hora ?? ""}
+                </span>
+                <span
+                  className="w-1 shrink-0 self-stretch rounded-full"
+                  style={{
+                    backgroundColor: it.cancelada ? "#8a8177" : COLOR_CATEGORIA[it.categoria],
+                  }}
+                />
+                <div className="min-w-0 flex-1">
+                  {it.origen === "actividad" && it.esCreador && (
+                    <div className="absolute right-2 top-2">
+                      <button
+                        type="button"
+                        onClick={() => setMenuAbiertoId(menuAbiertoId === it.id ? null : it.id)}
+                        aria-label="Más opciones"
+                        className="flex h-6 w-6 items-center justify-center text-text-secondary"
+                      >
+                        <IconDotsVertical size={16} />
+                      </button>
+                      {menuAbiertoId === it.id && (
+                        <>
+                          <div className="fixed inset-0 z-40" onClick={() => setMenuAbiertoId(null)} />
+                          {/* En la última tarjeta se abre hacia arriba: abajo no hay lugar. */}
+                          <div
+                            className={`absolute right-0 z-50 flex w-36 flex-col overflow-hidden rounded-app border border-border bg-surface-2 ${
+                              indice > 0 && indice === itemsDelDia.length - 1 ? "bottom-0" : "top-7"
+                            }`}
+                          >
+                            {!it.cancelada && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMenuAbiertoId(null);
+                                    setEditandoId(it.id);
+                                  }}
+                                  className="px-3 py-2 text-left text-xs text-text-primary active:bg-surface-1"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMenuAbiertoId(null);
+                                    setCancelandoId(it.id);
+                                  }}
+                                  className="px-3 py-2 text-left text-xs text-fill-warning active:bg-surface-1"
+                                >
+                                  Cancelar actividad
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuAbiertoId(null);
+                                setEliminandoId(it.id);
+                              }}
+                              className="px-3 py-2 text-left text-xs text-red-500 active:bg-surface-1"
+                            >
+                              Eliminar
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {it.fotoUrl && (
                     <button
                       type="button"
-                      onClick={() => setMenuAbiertoId(menuAbiertoId === it.id ? null : it.id)}
-                      aria-label="Más opciones"
-                      className="flex h-6 w-6 items-center justify-center text-text-secondary"
+                      onClick={() => setFotoAmpliada(it.fotoUrl)}
+                      aria-label="Ver foto en pantalla completa"
+                      className="mb-2 block w-full"
                     >
-                      <IconDotsVertical size={16} />
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={it.fotoUrl}
+                        alt=""
+                        className="h-32 w-full rounded-app object-cover"
+                      />
                     </button>
-                    {menuAbiertoId === it.id && (
-                      <>
-                        <div className="fixed inset-0 z-40" onClick={() => setMenuAbiertoId(null)} />
-                        <div className="absolute right-0 top-7 z-50 flex w-36 flex-col overflow-hidden rounded-app border border-border bg-surface-2">
-                          {!it.cancelada && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMenuAbiertoId(null);
-                                  setEditandoId(it.id);
-                                }}
-                                className="px-3 py-2 text-left text-xs text-text-primary active:bg-surface-1"
-                              >
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMenuAbiertoId(null);
-                                  setCancelandoId(it.id);
-                                }}
-                                className="px-3 py-2 text-left text-xs text-fill-warning active:bg-surface-1"
-                              >
-                                Cancelar actividad
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMenuAbiertoId(null);
-                              setEliminandoId(it.id);
-                            }}
-                            className="px-3 py-2 text-left text-xs text-red-500 active:bg-surface-1"
-                          >
-                            Eliminar
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-                {it.fotoUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setFotoAmpliada(it.fotoUrl)}
-                    aria-label="Ver foto en pantalla completa"
-                    className="mb-2 block w-full"
+                  )}
+                  {archivoMusica(it.musicaId) && (
+                    <audio controls preload="none" className="mb-2 h-8 w-full" src={archivoMusica(it.musicaId)!} />
+                  )}
+                  <p
+                    className={`pr-6 text-sm font-medium text-text-primary ${it.cancelada ? "line-through" : ""}`}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={it.fotoUrl}
-                      alt=""
-                      className="h-32 w-full rounded-app object-cover"
-                    />
-                  </button>
-                )}
-                {archivoMusica(it.musicaId) && (
-                  <audio controls preload="none" className="mb-2 h-8 w-full" src={archivoMusica(it.musicaId)!} />
-                )}
-                <p
-                  className={`pr-6 text-sm font-medium text-text-primary ${it.cancelada ? "line-through" : ""}`}
-                >
-                  {it.titulo}
-                </p>
-                <p className="text-xs text-text-secondary">
-                  {ETIQUETA_CATEGORIA[it.categoria]}
-                  {it.hora ? ` · ${it.hora}` : ""}
-                  {it.cancelada ? " · Cancelada" : ""}
-                </p>
-                {it.cancelada && it.motivoCancelacion && (
-                  <p className="mt-1 text-xs text-text-secondary">
-                    Motivo: {it.motivoCancelacion}
+                    {it.titulo}
                   </p>
-                )}
-                {it.descripcion && (
-                  <p className="mt-1 whitespace-pre-wrap text-xs text-text-secondary">
-                    {it.descripcion}
+                  <p className="text-xs text-text-secondary">
+                    {ETIQUETA_CATEGORIA[it.categoria]}
+                    {it.cancelada ? " · Cancelada" : ""}
                   </p>
-                )}
-                {it.puntoEncuentro && (
-                  <p className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
-                    <IconMapPin size={13} />
-                    {it.puntoEncuentro}
-                  </p>
-                )}
+                  {it.cancelada && it.motivoCancelacion && (
+                    <p className="mt-1 text-xs text-text-secondary">
+                      Motivo: {it.motivoCancelacion}
+                    </p>
+                  )}
+                  {it.descripcion && (
+                    <p className="mt-1 whitespace-pre-wrap text-xs text-text-secondary">
+                      {it.descripcion}
+                    </p>
+                  )}
+                  {it.puntoEncuentro && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
+                      <IconMapPin size={13} />
+                      {it.puntoEncuentro}
+                    </p>
+                  )}
+                </div>
               </div>
             ),
-          )}
+              )}
+          </div>
         </div>
+      )}
+      </div>
+
+      <div
+        className="px-4 pt-2"
+        style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+      >
+        <button
+          type="button"
+          onClick={() => setMostrarCrear(true)}
+          className="btn-hero flex w-full items-center justify-center gap-2 rounded-app py-3 text-sm font-semibold"
+        >
+          <IconPlus size={18} />
+          Agendar
+        </button>
       </div>
 
       {mostrarCrear && (
         <CrearActividadModal
           propioId={propioId}
           token={token}
-          fechaInicial={diaSeleccionado}
+          fechaInicial={fechaParaAgendar}
           onCreada={() => {
             setMostrarCrear(false);
             recargar();

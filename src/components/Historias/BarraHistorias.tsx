@@ -12,6 +12,9 @@ import { CamaraHistoria, soportaCamaraEnVivo } from "@/components/Historias/Cama
 import { VisorHistorias } from "@/components/Historias/VisorHistorias";
 import { Toast } from "@/components/Toast";
 import { normalizarOrientacionFoto } from "@/lib/orientacionFoto";
+import { precargarHistoria } from "@/lib/precargaHistorias";
+
+const GRUPOS_A_ADELANTAR = 6;
 
 // Barra horizontal de historias arriba del feed de Post, estilo Instagram.
 // Oculta por completo para Visitante (sin token, no hay forma de calcular
@@ -53,6 +56,16 @@ export function BarraHistorias() {
       return null;
     }
   }
+
+  // Adelanta la foto que se abriría al tocar cada uno de los primeros círculos.
+  // Solo fotos: los videos pesan más y se adelantan recién dentro del visor,
+  // para no gastar datos en historias que quizás no se abran.
+  useEffect(() => {
+    for (const g of grupos.slice(0, GRUPOS_A_ADELANTAR)) {
+      const primera = g.historias.find((h) => h.mencionSinVer) ?? g.historias[0];
+      if (primera?.tipo === "foto") precargarHistoria(primera);
+    }
+  }, [grupos]);
 
   // Deep-link desde la notificación de "te respondieron/comentaron/reaccionaron"
   // (ver AppHeader.tsx): abre directo la historia con el panel de comentarios

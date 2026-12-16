@@ -104,6 +104,9 @@ export default function PostPage() {
   // hace falta reaccionar al cambio de `searchParams`, no solo al montar
   // (mismo patrón que BarraHistorias.tsx).
   const ultimoDeepLinkRef = useRef<string | null>(null);
+  // Publicación a la que hay que desplazar el feed al volver de un perfil
+  // (`/post?ir=<id>`); se limpia en cuanto se encuentra su tarjeta.
+  const irAlPostRef = useRef<number | null>(null);
 
   const [posts, setPosts] = useState<Post[]>([]);
   const [misReacciones, setMisReacciones] = useState<number[]>([]);
@@ -182,6 +185,13 @@ export default function PostPage() {
   // gusta/compartieron" (ver AppHeader.tsx): abre directo el panel social del
   // post, en la pestaña de comentarios o de reacciones según corresponda.
   async function cargarYManejarDeepLink() {
+    const irParam = searchParams.get("ir");
+    if (irParam) {
+      irAlPostRef.current = Number(irParam);
+      irAlPostPendiente();
+      router.replace("/post", { scroll: false });
+      return;
+    }
     const postIdParam = searchParams.get("post");
     if (!postIdParam) return;
     const comentarioIdParam = searchParams.get("comentario");
@@ -205,6 +215,21 @@ export default function PostPage() {
     }
     router.replace("/post", { scroll: false });
   }
+
+  function irAlPostPendiente() {
+    const id = irAlPostRef.current;
+    if (id === null) return;
+    const el = document.getElementById(`post-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    irAlPostRef.current = null;
+  }
+
+  // Cuando la lista ya está dibujada (llegaron los posts y se quitó "Cargando"),
+  // si hay una publicación pendiente se desplaza hasta ella.
+  useEffect(() => {
+    irAlPostPendiente();
+  }, [posts, cargando]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -720,11 +745,11 @@ export default function PostPage() {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre} className="shrink-0">
+                <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre} volverA={`/post?ir=${p.id}`} className="shrink-0">
                   <Avatar fotoUrl={p.autorFotoUrl} nombre={p.autorNombre} tamano={40} />
                 </EnlacePerfil>
                 <div>
-                  <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre}>
+                  <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre} volverA={`/post?ir=${p.id}`}>
                     <p className="text-sm font-semibold text-text-primary">{p.autorNombre}</p>
                   </EnlacePerfil>
                   <p className="text-xs text-text-muted">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   IconArrowBackUp,
@@ -20,7 +20,6 @@ import {
   IconPin,
   IconPinnedOff,
   IconSend,
-  IconTrash,
   IconX,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
@@ -44,6 +43,7 @@ import {
   type EventoPresencia,
   type MensajeChat,
   type MensajeFijado,
+  type MiembroSimple,
 } from "@/lib/chat";
 import { useConversacion } from "@/hooks/useConversacion";
 import { useSetChatHeader } from "@/context/ChatHeaderContext";
@@ -56,6 +56,7 @@ import { VisorClima } from "@/components/Chat/VisorClima";
 import { AlbumChatPanel } from "@/components/Chat/AlbumChatPanel";
 import { CrearEncuestaModal } from "@/components/Chat/CrearEncuestaModal";
 import { useGrabadorAudio, soportaGrabarAudio } from "@/components/Chat/GrabadorNotaVoz";
+import { PanelGrabacion } from "@/components/Chat/PanelGrabacion";
 import { CamaraHistoria, soportaCamaraEnVivo } from "@/components/Historias/CamaraHistoria";
 import { Avatar } from "@/components/Avatar";
 import { useNoAutofill } from "@/lib/useNoAutofill";
@@ -114,6 +115,9 @@ function lineaEstado(estado: EstadoMiembro | null): string | null {
 export default function ConversacionPage() {
   const params = useParams<{ sala: string }>();
   const sala = params.sala;
+  // Desde el botón «Enviar mensaje» de un perfil, la flecha vuelve a ese perfil.
+  const desdePerfil = useSearchParams().get("desde") === "perfil";
+  const router = useRouter();
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
   const propioId = sesion?.id ?? null;
@@ -176,10 +180,15 @@ export default function ConversacionPage() {
   const setChatHeader = useSetChatHeader();
   const {
     grabando,
+    pausado: grabacionEnPausa,
     segundos: segundosGrabando,
     iniciar: iniciarGrabacion,
+    pausar: pausarGrabacion,
+    continuar: continuarGrabacion,
     cancelar: cancelarGrabacion,
     enviar: detenerYEnviarGrabacion,
+    leerNivel: leerNivelMicrofono,
+    puedePausar: puedePausarGrabacion,
   } = useGrabadorAudio({ onGrabada: onNotaVozGrabada, onError: setErrorAdjunto });
 
   async function cargarTitulo() {
@@ -199,6 +208,15 @@ export default function ConversacionPage() {
           nombre: encontrada.otroNombre,
           fotoUrl: encontrada.otroFotoUrl,
         });
+      } else {
+        // Conversación nueva (todavía sin mensajes): no sale en la lista, así
+        // que la persona se busca entre los integrantes.
+        const otroId = sala.split("-").slice(1).map(Number).find((id) => id !== propioId);
+        const persona = (await apiGet<MiembroSimple[]>("/chat/miembros", token)).find((m) => m.id === otroId);
+        if (persona) {
+          setTitulo(persona.nombre);
+          setOtro({ id: persona.id, nombre: persona.nombre, fotoUrl: persona.fotoUrl ?? null });
+        }
       }
     } catch {
       // ignorar
@@ -353,6 +371,12 @@ export default function ConversacionPage() {
   useEffect(() => {
     if (respondiendoA) scrollAlFondo();
   }, [respondiendoA]);
+
+  // El panel de grabación es más alto que el compositor: si se estaba al final
+  // de la conversación, el último mensaje sigue a la vista.
+  useEffect(() => {
+    if (grabando) alCargarAdjunto();
+  }, [grabando]);
 
   // (Se intentó enganchar el resize del viewport visual para reubicar el
   // scroll al abrir/cerrar el teclado y mantener visible el último mensaje,
@@ -594,11 +618,20 @@ export default function ConversacionPage() {
   useLayoutEffect(() => {
     setChatHeader(
       <div className="card z-10 flex items-center gap-2 rounded-t-none px-3 py-2.5">
-        <Link href="/chat" aria-label="Volver" className="shrink-0 text-text-secondary">
+        <Link
+          href="/chat"
+          aria-label="Volver"
+          onClick={(e) => {
+            if (!desdePerfil) return;
+            e.preventDefault();
+            router.back();
+          }}
+          className="shrink-0 text-text-secondary"
+        >
           <IconChevronLeft size={20} />
         </Link>
         {otro ? (
-          <Link href={`/perfil/${otro.id}`} aria-label="Ver perfil" className="shrink-0">
+          <Link href={`/perfil/${otro.id}?desde=chat`} aria-label="Ver perfil" className="shrink-0">
             <Avatar fotoUrl={otro.fotoUrl} nombre={otro.nombre} tamano={44}>
               {estado?.enLinea && (
                 <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full border-2 border-surface-1 bg-fill-success" />
@@ -642,7 +675,7 @@ export default function ConversacionPage() {
     );
     return () => setChatHeader(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [otro, sala, titulo, estadoTexto, puedeSilenciar, silenciado]);
+  }, [otro, sala, titulo, estadoTexto, puedeSilenciar, silenciado, desdePerfil]);
 
   return (
     <div ref={raizRef} className="relative flex h-full flex-col gap-3">
@@ -765,28 +798,16 @@ export default function ConversacionPage() {
           className="hidden"
         />
         {grabando ? (
-          <>
-            <button
-              type="button"
-              onClick={cancelarGrabacion}
-              aria-label="Cancelar grabación"
-              className="shrink-0 rounded-app border border-border px-3 py-2 text-fill-warning"
-            >
-              <IconTrash size={18} />
-            </button>
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary">
-              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-fill-warning" />
-              <span className="tabular-nums">{formatearReloj(segundosGrabando)}</span>
-            </div>
-            <button
-              type="button"
-              onClick={detenerYEnviarGrabacion}
-              aria-label="Enviar nota de voz"
-              className="btn-hero shrink-0 rounded-app px-4 py-2 text-sm"
-            >
-              <IconSend size={18} />
-            </button>
-          </>
+          <PanelGrabacion
+            tiempo={formatearReloj(segundosGrabando)}
+            pausado={grabacionEnPausa}
+            puedePausar={puedePausarGrabacion}
+            leerNivel={leerNivelMicrofono}
+            onCancelar={cancelarGrabacion}
+            onPausar={pausarGrabacion}
+            onContinuar={continuarGrabacion}
+            onEnviar={detenerYEnviarGrabacion}
+          />
         ) : (
           <>
             <button

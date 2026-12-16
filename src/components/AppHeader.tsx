@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { IconBell, IconBellPlus, IconMessageCircle2, IconMapPin, IconCalendar } from "@tabler/icons-react";
+import {
+  IconAt,
+  IconBell,
+  IconBellPlus,
+  IconCalendarPlus,
+  IconMapPin,
+  IconMessageCircle,
+  IconMessageCircle2,
+  IconShare3,
+} from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
 import { apiGet } from "@/lib/api";
@@ -31,7 +40,7 @@ import {
   type RespuestaEmprendedorSinLeer,
 } from "@/lib/emprendedores";
 import { proximaRodada, type RodadaProxima } from "@/lib/publicaciones";
-import { misInvitacionesPendientes, ETIQUETA_CATEGORIA, type InvitacionPendiente } from "@/lib/calendario";
+import { misInvitacionesPendientes, type InvitacionPendiente } from "@/lib/calendario";
 import { tiempoTranscurrido } from "@/lib/tiempo";
 import { pushDisponible, estaSuscrito, suscribirPush } from "@/lib/push";
 import { Capacitor } from "@capacitor/core";
@@ -39,6 +48,21 @@ import { estaSuscritoNativo, suscribirPushNativo } from "@/lib/pushNativo";
 import { SosButton } from "@/components/SosButton";
 import { PopupMencion } from "@/components/Historias/PopupMencion";
 import { Avatar } from "@/components/Avatar";
+import {
+  AZUL,
+  diaCorto,
+  DORADO,
+  ListaAvisos,
+  MarcaIcono,
+  MarcaPersona,
+  MORADO,
+  PRIORIDAD,
+  ROJO,
+  useAbrirAviso,
+  useAvisos,
+  VERDE,
+  type FilaCampana,
+} from "@/components/AvisosCampana";
 
 export function AppHeader() {
   const { sesion } = useSession();
@@ -324,13 +348,12 @@ export function AppHeader() {
 
   // Texto adaptado al estilo Legión, calcado de los ejemplos pedidos: 1
   // nombre, 2 nombres, o los primeros 2 + "y otras N personas".
-  function textoReaccionAgrupada(r: ReaccionAgrupadaSinLeer): string {
-    const [n1, n2] = r.primeros.map((p) => p.nombre);
-    if (r.total <= 1) return `${n1} indicó que le gusta tu historia`;
-    if (r.total === 2) return `${n1} y ${n2} indicaron que les gusta tu historia`;
-    return `${n1}, ${n2} y otras ${r.total - 2} personas reaccionaron a tu historia`;
+  function textoMeGusta(r: ReaccionAgrupadaSinLeer | ReaccionPostAgrupadaSinLeer, que: string): string {
+    const [n1, n2] = r.primeros.map((p) => p.nombre.split(" ")[0]);
+    if (r.total <= 1) return `A ${n1} le gusta ${que}`;
+    if (r.total === 2) return `A ${n1} y ${n2} les gusta ${que}`;
+    return `A ${n1}, ${n2} y otras ${r.total - 2} personas les gusta ${que}`;
   }
-
   // Mismo mecanismo que las notificaciones de Historias, apuntando a /post
   // con la publicación en vez de la historia (post/page.tsx interpreta estos
   // mismos parámetros).
@@ -345,13 +368,6 @@ export function AppHeader() {
     setMostrarLista(false);
     setReaccionesAgrupadasPost((prev) => prev.filter((x) => x.postId !== r.postId));
     router.push(`/post?post=${r.postId}&reacciones=1`);
-  }
-
-  function textoReaccionAgrupadaPost(r: ReaccionPostAgrupadaSinLeer): string {
-    const [n1, n2] = r.primeros.map((p) => p.nombre);
-    if (r.total <= 1) return `${n1} indicó que le gusta tu publicación`;
-    if (r.total === 2) return `${n1} y ${n2} indicaron que les gusta tu publicación`;
-    return `${n1}, ${n2} y otras ${r.total - 2} personas reaccionaron a tu publicación`;
   }
 
   // Mismo mecanismo que las notificaciones de Post, apuntando a /impulsa con
@@ -420,7 +436,11 @@ export function AppHeader() {
     }
   }
 
-  const totalNotificaciones =
+  const avisos = useAvisos(token, sesion?.id ?? null, sesion?.rol === "admin", sesion?.rol !== "visitante");
+  const { abrir: abrirAviso, panel: panelDeAviso } = useAbrirAviso(token, avisos);
+
+  // Lo social y la agenda que ya mostraba la campana.
+  const totalSociales =
     (rodadaProxima ? 1 : 0) +
     invitacionesActividad.length +
     mencionesPendientes.length +
@@ -430,6 +450,112 @@ export function AppHeader() {
     reaccionesAgrupadasPost.length +
     respuestasSinLeerImpulsa.length +
     compartidosSinLeer.length;
+  const totalNotificaciones = totalSociales + avisos.total;
+
+  const comentario = (texto: string, fecha: string) =>
+    `“${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}” · ${tiempoTranscurrido(fecha)}`;
+
+  // Los primeros dos que reaccionaron muestran su foto, con el corazón dorado.
+  const marcaMeGusta = (primeros: ReaccionAgrupadaSinLeer["primeros"]) => (
+    <span className={`relative h-8 shrink-0 ${primeros[1] ? "w-11" : "w-8"}`}>
+      {primeros[1] && (
+        <span className="absolute left-3 top-0 rounded-full ring-2 ring-page-bg">
+          <Avatar fotoUrl={primeros[1].fotoUrl} nombre={primeros[1].nombre} tamano={32} />
+        </span>
+      )}
+      <span className="absolute left-0 top-0 rounded-full ring-2 ring-page-bg">
+        <Avatar fotoUrl={primeros[0].fotoUrl} nombre={primeros[0].nombre} tamano={32} />
+      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/corazon2.png"
+        alt=""
+        className="absolute -bottom-1 -right-1 h-4 w-4 drop-shadow-[0_0_6px_rgba(231,193,104,0.8)]"
+      />
+    </span>
+  );
+
+  const sociales: FilaCampana[] = [
+    ...(rodadaProxima
+      ? [
+          {
+            clave: "rodada",
+            prioridad: PRIORIDAD.rodada,
+            marca: <MarcaIcono Icono={IconMapPin} color={ROJO} />,
+            titulo: `Tu rodada empieza en ${rodadaProxima.minutosFaltan} min`,
+            detalle: `${rodadaProxima.titulo} · Toca para ver el punto`,
+            onClick: irARodadaProxima,
+          },
+        ]
+      : []),
+    ...invitacionesActividad.map((inv) => ({
+      clave: `invitacion-${inv.id}`,
+      prioridad: PRIORIDAD.invitacion,
+      marca: <MarcaIcono Icono={IconCalendarPlus} color={MORADO} />,
+      titulo: `${inv.creadorNombre} te invitó`,
+      detalle: `${inv.titulo} · ${diaCorto(inv.fecha)}${inv.hora ? ` · ${inv.hora}` : ""}`,
+      onClick: irACalendario,
+    })),
+    ...mencionesPendientes.map((h) => ({
+      clave: `mencion-${h.id}`,
+      prioridad: PRIORIDAD.mencion,
+      marca: <MarcaPersona fotoUrl={h.autorFotoUrl} nombre={h.autorNombre} Icono={IconAt} color={DORADO} />,
+      titulo: `${h.autorNombre} te mencionó`,
+      detalle: "En una historia · Toca para responder",
+      onClick: () => {
+        setMencionAbierta(h);
+        setMostrarLista(false);
+      },
+    })),
+    ...respuestasSinLeer.map((r) => ({
+      clave: `respuesta-${r.id}`,
+      prioridad: PRIORIDAD.social,
+      marca: <MarcaPersona fotoUrl={r.autorFotoUrl} nombre={r.autorNombre} Icono={IconMessageCircle} color={AZUL} />,
+      titulo: `${r.autorNombre} ${r.esRespuesta ? "respondió tu comentario" : "comentó tu historia"}`,
+      detalle: comentario(r.texto, r.createdAt),
+      onClick: () => irARespuesta(r),
+    })),
+    ...reaccionesAgrupadas.map((r) => ({
+      clave: `reaccion-${r.historiaId}`,
+      prioridad: PRIORIDAD.social,
+      marca: marcaMeGusta(r.primeros),
+      titulo: textoMeGusta(r, "tu historia"),
+      detalle: tiempoTranscurrido(r.createdAt),
+      onClick: () => irAReaccionAgrupada(r),
+    })),
+    ...respuestasSinLeerPost.map((r) => ({
+      clave: `respuesta-post-${r.id}`,
+      prioridad: PRIORIDAD.social,
+      marca: <MarcaPersona fotoUrl={r.autorFotoUrl} nombre={r.autorNombre} Icono={IconMessageCircle} color={AZUL} />,
+      titulo: `${r.autorNombre} ${r.esRespuesta ? "respondió tu comentario" : "comentó tu publicación"}`,
+      detalle: comentario(r.texto, r.createdAt),
+      onClick: () => irARespuestaPost(r),
+    })),
+    ...reaccionesAgrupadasPost.map((r) => ({
+      clave: `reaccion-post-${r.postId}`,
+      prioridad: PRIORIDAD.social,
+      marca: marcaMeGusta(r.primeros),
+      titulo: textoMeGusta(r, "tu publicación"),
+      detalle: tiempoTranscurrido(r.createdAt),
+      onClick: () => irAReaccionAgrupadaPost(r),
+    })),
+    ...respuestasSinLeerImpulsa.map((r) => ({
+      clave: `respuesta-impulsa-${r.id}`,
+      prioridad: PRIORIDAD.social,
+      marca: <MarcaPersona fotoUrl={r.autorFotoUrl} nombre={r.autorNombre} Icono={IconMessageCircle} color={AZUL} />,
+      titulo: `${r.autorNombre} ${r.esRespuesta ? "respondió tu reseña" : "comentó tu ficha"}`,
+      detalle: comentario(r.texto, r.createdAt),
+      onClick: () => irARespuestaImpulsa(r),
+    })),
+    ...compartidosSinLeer.map((c) => ({
+      clave: `compartido-${c.mensajeId}`,
+      prioridad: PRIORIDAD.social,
+      marca: <MarcaPersona fotoUrl={c.autorFotoUrl} nombre={c.autorNombre} Icono={IconShare3} color={VERDE} />,
+      titulo: `${c.autorNombre} te compartió`,
+      detalle: `${c.tipo === "emprendedor" ? "Un emprendimiento" : "Una publicación"} · ${tiempoTranscurrido(c.createdAt)}`,
+      onClick: () => irACompartido(c),
+    })),
+  ];
 
   // El visitante no participa (sin chat, sin notificaciones, sin SOS) — solo
   // mira. Se dejan espaciadores del mismo ancho para que el título quede
@@ -486,7 +612,10 @@ export function AppHeader() {
         </Link>
         <button
           type="button"
-          onClick={() => setMostrarLista((v) => !v)}
+          onClick={() => {
+            if (!mostrarLista) avisos.refrescar();
+            setMostrarLista((v) => !v);
+          }}
           aria-label="Notificaciones"
           className="relative flex h-9 w-9 items-center justify-center rounded-full text-text-secondary hover:text-text-primary"
         >
@@ -501,205 +630,29 @@ export function AppHeader() {
         {mostrarLista && (
           <>
             <div className="fixed inset-0 z-20" onClick={() => setMostrarLista(false)} />
-            <div className="card absolute right-0 top-11 z-30 w-72 p-2">
+            <div className="card absolute right-0 top-11 z-30 max-h-[70dvh] w-72 overflow-y-auto p-2">
               {totalNotificaciones === 0 ? (
                 <p className="px-2 py-3 text-center text-sm text-text-secondary">
                   Sin notificaciones nuevas.
                 </p>
               ) : (
                 <>
-                  {rodadaProxima && (
-                    <button
-                      type="button"
-                      onClick={irARodadaProxima}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-bg-accent text-text-accent">
-                        <IconMapPin size={18} />
-                      </span>
-                      <span className="flex-1">
-                        Tu rodada <strong>{rodadaProxima.titulo}</strong> empieza en{" "}
-                        {rodadaProxima.minutosFaltan} min
-                        <span className="block text-[11px] text-text-secondary">
-                          Toca para ver el punto de encuentro en el mapa
-                        </span>
-                      </span>
-                    </button>
-                  )}
-                  {invitacionesActividad.map((inv) => (
-                    <button
-                      key={`invitacion-${inv.id}`}
-                      type="button"
-                      onClick={irACalendario}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-bg-accent text-text-accent">
-                        <IconCalendar size={18} />
-                      </span>
-                      <span className="flex-1">
-                        {inv.creadorNombre} te invitó a <strong>{inv.titulo}</strong>
-                        <span className="block text-[11px] text-text-secondary">
-                          {ETIQUETA_CATEGORIA[inv.categoria]} · {inv.fecha}
-                          {inv.hora ? ` · ${inv.hora}` : ""} · Toca para responder
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {mencionesPendientes.map((h) => (
-                    <button
-                      key={`mencion-${h.id}`}
-                      type="button"
-                      onClick={() => {
-                        setMencionAbierta(h);
-                        setMostrarLista(false);
-                      }}
-                      className="block w-full rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <strong>{h.autorNombre}</strong> te ha mencionado en una historia
-                    </button>
-                  ))}
-                  {respuestasSinLeer.map((r) => (
-                    <button
-                      key={`respuesta-${r.id}`}
-                      type="button"
-                      onClick={() => irARespuesta(r)}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <Avatar fotoUrl={r.autorFotoUrl} nombre={r.autorNombre} tamano={32} />
-                      <span className="flex-1">
-                        <strong>{r.autorNombre}</strong>{" "}
-                        {r.esRespuesta ? "respondió tu comentario" : "comentó tu historia"}: &ldquo;
-                        {r.texto.length > 40 ? `${r.texto.slice(0, 40)}…` : r.texto}&rdquo;
-                        <span className="block text-[11px] text-text-secondary">
-                          {tiempoTranscurrido(r.createdAt)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {/* Agrupadas por historia (no una fila por persona): los
-                      primeros dos reactores siempre muestran su foto, en
-                      avatares apilados con un corazón dorado de acento. */}
-                  {reaccionesAgrupadas.map((r) => (
-                    <button
-                      key={`reaccion-${r.historiaId}`}
-                      type="button"
-                      onClick={() => irAReaccionAgrupada(r)}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <div className="relative h-8 w-11 shrink-0">
-                        {r.primeros[1] && (
-                          <div className="absolute left-3 top-0 rounded-full ring-2 ring-page-bg">
-                            <Avatar fotoUrl={r.primeros[1].fotoUrl} nombre={r.primeros[1].nombre} tamano={32} />
-                          </div>
-                        )}
-                        <div className="absolute left-0 top-0 rounded-full ring-2 ring-page-bg">
-                          <Avatar fotoUrl={r.primeros[0].fotoUrl} nombre={r.primeros[0].nombre} tamano={32} />
-                        </div>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/corazon2.png"
-                          alt=""
-                          className="absolute -bottom-1 -right-1 h-4 w-4 drop-shadow-[0_0_6px_rgba(231,193,104,0.8)]"
-                        />
-                      </div>
-                      <span className="flex-1 pt-1">
-                        {textoReaccionAgrupada(r)}
-                        <span className="block text-[11px] text-text-secondary">
-                          {tiempoTranscurrido(r.createdAt)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {respuestasSinLeerPost.map((r) => (
-                    <button
-                      key={`respuesta-post-${r.id}`}
-                      type="button"
-                      onClick={() => irARespuestaPost(r)}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <Avatar fotoUrl={r.autorFotoUrl} nombre={r.autorNombre} tamano={32} />
-                      <span className="flex-1">
-                        <strong>{r.autorNombre}</strong>{" "}
-                        {r.esRespuesta ? "respondió tu comentario" : "comentó tu publicación"}: &ldquo;
-                        {r.texto.length > 40 ? `${r.texto.slice(0, 40)}…` : r.texto}&rdquo;
-                        <span className="block text-[11px] text-text-secondary">
-                          {tiempoTranscurrido(r.createdAt)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {reaccionesAgrupadasPost.map((r) => (
-                    <button
-                      key={`reaccion-post-${r.postId}`}
-                      type="button"
-                      onClick={() => irAReaccionAgrupadaPost(r)}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <div className="relative h-8 w-11 shrink-0">
-                        {r.primeros[1] && (
-                          <div className="absolute left-3 top-0 rounded-full ring-2 ring-page-bg">
-                            <Avatar fotoUrl={r.primeros[1].fotoUrl} nombre={r.primeros[1].nombre} tamano={32} />
-                          </div>
-                        )}
-                        <div className="absolute left-0 top-0 rounded-full ring-2 ring-page-bg">
-                          <Avatar fotoUrl={r.primeros[0].fotoUrl} nombre={r.primeros[0].nombre} tamano={32} />
-                        </div>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/corazon2.png"
-                          alt=""
-                          className="absolute -bottom-1 -right-1 h-4 w-4 drop-shadow-[0_0_6px_rgba(231,193,104,0.8)]"
-                        />
-                      </div>
-                      <span className="flex-1 pt-1">
-                        {textoReaccionAgrupadaPost(r)}
-                        <span className="block text-[11px] text-text-secondary">
-                          {tiempoTranscurrido(r.createdAt)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {respuestasSinLeerImpulsa.map((r) => (
-                    <button
-                      key={`respuesta-impulsa-${r.id}`}
-                      type="button"
-                      onClick={() => irARespuestaImpulsa(r)}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <Avatar fotoUrl={r.autorFotoUrl} nombre={r.autorNombre} tamano={32} />
-                      <span className="flex-1">
-                        <strong>{r.autorNombre}</strong>{" "}
-                        {r.esRespuesta ? "respondió tu reseña" : "comentó tu ficha"}: &ldquo;
-                        {r.texto.length > 40 ? `${r.texto.slice(0, 40)}…` : r.texto}&rdquo;
-                        <span className="block text-[11px] text-text-secondary">
-                          {tiempoTranscurrido(r.createdAt)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                  {compartidosSinLeer.map((c) => (
-                    <button
-                      key={`compartido-${c.mensajeId}`}
-                      type="button"
-                      onClick={() => irACompartido(c)}
-                      className="flex w-full items-start gap-2 rounded-app px-2 py-2 text-left text-sm text-text-primary hover:bg-bg-accent"
-                    >
-                      <Avatar fotoUrl={c.autorFotoUrl} nombre={c.autorNombre} tamano={32} />
-                      <span className="flex-1">
-                        <strong>{c.autorNombre}</strong>{" "}
-                        {c.tipo === "emprendedor" ? "te compartió un emprendimiento" : "te compartió una publicación"}
-                        <span className="block text-[11px] text-text-secondary">
-                          {tiempoTranscurrido(c.createdAt)}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
+                  <ListaAvisos
+                    avisos={avisos}
+                    sociales={sociales}
+                    onElegir={(a) => {
+                      setMostrarLista(false);
+                      abrirAviso(a);
+                    }}
+                  />
                 </>
               )}
             </div>
           </>
         )}
       </div>
+
+      {panelDeAviso}
 
       {mencionAbierta && (
         <PopupMencion
