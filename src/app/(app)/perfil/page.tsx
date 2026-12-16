@@ -668,7 +668,10 @@ export default function PerfilPage() {
           )}
           {misRecorridos.length > 0 && (
             <>
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+              {/* El filtro queda fijo y solo se desplaza la lista. `shrink-0`
+                  es necesario: al tener desplazamiento horizontal, la hoja lo
+                  aplastaba cuando la lista era más alta que la pantalla. */}
+              <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
                 <select
                   value={filtroFecha}
                   onChange={(e) => setFiltroFecha(e.target.value as FiltroFecha)}
@@ -699,78 +702,80 @@ export default function PerfilPage() {
                 )}
               </div>
 
-              {recorridosFiltrados.length === 0 && (
-                <p className="text-sm text-text-secondary">
-                  No hay recorridos que coincidan con el filtro.
-                </p>
-              )}
+              <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+                {recorridosFiltrados.length === 0 && (
+                  <p className="text-sm text-text-secondary">
+                    No hay recorridos que coincidan con el filtro.
+                  </p>
+                )}
 
-              {(mostrarTodosRecorridos ? recorridosFiltrados : recorridosFiltrados.slice(0, 2)).map(
-                (r) => (
-                  <div
-                    key={r.id}
-                    className="grid grid-cols-4 gap-1.5 rounded-app border border-border bg-surface-2 px-2 py-2 text-center"
+                {(mostrarTodosRecorridos ? recorridosFiltrados : recorridosFiltrados.slice(0, 2)).map(
+                  (r) => (
+                    <div
+                      key={r.id}
+                      className="grid grid-cols-4 gap-1.5 rounded-app border border-border bg-surface-2 px-2 py-2 text-center"
+                    >
+                      <div>
+                        <p className="text-sm text-text-primary">
+                          {new Date(r.createdAt).toLocaleDateString("es-CL")}
+                        </p>
+                        <p className="text-[10px] text-text-muted">fecha</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-text-primary">{r.distanciaKm.toFixed(2)} km</p>
+                        <p className="text-[10px] text-text-muted">distancia</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-text-primary">
+                          {formatearDuracionCorta(Math.round(r.duracionSeg / 60))}
+                        </p>
+                        <p className="text-[10px] text-text-muted">tiempo</p>
+                      </div>
+                      <div>
+                        <p
+                          className={
+                            r.tipo === "ruta" ? "text-sm text-text-accent" : "text-sm text-text-primary"
+                          }
+                        >
+                          {r.tipo === "ruta" ? "Ruta" : "Libre"}
+                          {!r.mapeado && " · SM"}
+                        </p>
+                        <p className="text-[10px] text-text-muted">tipo</p>
+                      </div>
+                    </div>
+                  ),
+                )}
+                {recorridosFiltrados.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setMostrarTodosRecorridos((v) => !v)}
+                    className="self-start text-xs text-text-accent underline"
                   >
-                    <div>
-                      <p className="text-sm text-text-primary">
-                        {new Date(r.createdAt).toLocaleDateString("es-CL")}
-                      </p>
-                      <p className="text-[10px] text-text-muted">fecha</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-text-primary">{r.distanciaKm.toFixed(2)} km</p>
-                      <p className="text-[10px] text-text-muted">distancia</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-text-primary">
-                        {formatearDuracionCorta(Math.round(r.duracionSeg / 60))}
-                      </p>
-                      <p className="text-[10px] text-text-muted">tiempo</p>
-                    </div>
-                    <div>
-                      <p
-                        className={
-                          r.tipo === "ruta" ? "text-sm text-text-accent" : "text-sm text-text-primary"
-                        }
-                      >
-                        {r.tipo === "ruta" ? "Ruta" : "Libre"}
-                        {!r.mapeado && " · SM"}
-                      </p>
-                      <p className="text-[10px] text-text-muted">tipo</p>
-                    </div>
-                  </div>
-                ),
-              )}
-              {recorridosFiltrados.length > 2 && (
-                <button
-                  type="button"
-                  onClick={() => setMostrarTodosRecorridos((v) => !v)}
-                  className="self-start text-xs text-text-accent underline"
-                >
-                  {mostrarTodosRecorridos
-                    ? "Ocultar"
-                    : `Mostrar todos (${recorridosFiltrados.length})`}
-                </button>
-              )}
+                    {mostrarTodosRecorridos
+                      ? "Ocultar"
+                      : `Mostrar todos (${recorridosFiltrados.length})`}
+                  </button>
+                )}
 
-              {filtroFecha !== "todos" && recorridosFiltrados.length > 0 && (
-                <div className="flex gap-2">
-                  <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
-                    <p className="text-sm font-semibold text-text-accent">
-                      {recorridosFiltrados.reduce((s, r) => s + r.distanciaKm, 0).toFixed(2)} km
-                    </p>
-                    <p className="text-[10px] text-text-muted">total distancia</p>
+                {filtroFecha !== "todos" && recorridosFiltrados.length > 0 && (
+                  <div className="flex gap-2">
+                    <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
+                      <p className="text-sm font-semibold text-text-accent">
+                        {recorridosFiltrados.reduce((s, r) => s + r.distanciaKm, 0).toFixed(2)} km
+                      </p>
+                      <p className="text-[10px] text-text-muted">total distancia</p>
+                    </div>
+                    <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
+                      <p className="text-sm font-semibold text-text-accent">
+                        {formatearDuracionCorta(
+                          Math.round(recorridosFiltrados.reduce((s, r) => s + r.duracionSeg, 0) / 60),
+                        )}
+                      </p>
+                      <p className="text-[10px] text-text-muted">total tiempo</p>
+                    </div>
                   </div>
-                  <div className="flex-1 rounded-app bg-surface-2 p-2 text-center">
-                    <p className="text-sm font-semibold text-text-accent">
-                      {formatearDuracionCorta(
-                        Math.round(recorridosFiltrados.reduce((s, r) => s + r.duracionSeg, 0) / 60),
-                      )}
-                    </p>
-                    <p className="text-[10px] text-text-muted">total tiempo</p>
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
             </>
           )}
         </HojaInferior>
