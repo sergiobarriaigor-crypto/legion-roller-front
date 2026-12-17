@@ -34,6 +34,12 @@ export function textoDuracion(segundos: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+// Un momento dentro de una canción (0:00 es el comienzo).
+export function textoMomento(segundos: number): string {
+  const total = Math.max(0, Math.floor(segundos));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 // Foto de cámara de 12 MP o más: se achica y se reencoda, para que no viaje ni se
 // guarde entera. Si el formato no se puede leer en el navegador se sube como está.
 export async function prepararFotoCarrusel(archivo: File): Promise<Blob> {
@@ -132,4 +138,35 @@ export function miniaturaVideo(p: { tipo: string; videoUrl: string | null; fotos
   if (p.tipo === "video") return p.videoUrl;
   if (p.tipo === "carrusel" && p.fotos[0] && esVideoUrl(p.fotos[0])) return p.fotos[0];
   return null;
+}
+
+// Etiquetas y música (iguales a las que valida el servidor).
+export const MAX_ETIQUETAS_CARRUSEL = 20;
+// De cada canción suena un fragmento de este largo, desde el segundo elegido.
+export const SEG_MUSICA_CARRUSEL = 30;
+
+// Formatos del marco del carrusel: de vertical 3:4 a horizontal 1,91:1.
+export const RATIO_MARCO_MIN = 3 / 4;
+export const RATIO_MARCO_MAX = 1.91;
+export const limitarRatioMarco = (real: number) => Math.min(RATIO_MARCO_MAX, Math.max(RATIO_MARCO_MIN, real));
+
+// Proporción de una foto o video (ancho/alto), ya limitada a los formatos del marco.
+export function medirProporcion(url: string, esVideo: boolean): Promise<number | null> {
+  return new Promise((resolver) => {
+    if (esVideo) {
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.muted = true;
+      v.onloadedmetadata = () =>
+        resolver(v.videoWidth && v.videoHeight ? limitarRatioMarco(v.videoWidth / v.videoHeight) : null);
+      v.onerror = () => resolver(null);
+      v.src = url;
+    } else {
+      const img = new Image();
+      img.onload = () =>
+        resolver(img.naturalWidth && img.naturalHeight ? limitarRatioMarco(img.naturalWidth / img.naturalHeight) : null);
+      img.onerror = () => resolver(null);
+      img.src = url;
+    }
+  });
 }

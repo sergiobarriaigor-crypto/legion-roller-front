@@ -53,11 +53,14 @@ export function SelectorInicioMusica({
   duracionVentanaSeg,
   onConfirmar,
   onCancelar,
+  destino = "la historia",
 }: {
   url: string;
   nombre: string;
   duracionTotal: number;
   duracionVentanaSeg: number;
+  // A qué se le pone la música (para el texto), por ejemplo "el carrusel".
+  destino?: string;
   onConfirmar: (inicioSeg: number) => void;
   onCancelar: () => void;
 }) {
@@ -149,7 +152,7 @@ export function SelectorInicioMusica({
         </div>
 
         <p className="text-xs text-text-secondary">
-          Esta canción dura más que la historia — elige desde qué momento suena.
+          Esta canción dura más que {destino} — elige desde qué momento suena.
         </p>
 
         <div className="flex items-center gap-2">
