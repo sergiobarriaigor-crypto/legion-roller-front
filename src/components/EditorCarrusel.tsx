@@ -366,7 +366,13 @@ export function EditorCarrusel({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-page-bg" role="dialog" aria-modal="true" aria-label="Carrusel">
+    <div
+      data-no-swipe
+      className="fixed inset-0 z-50 flex flex-col bg-page-bg"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Carrusel"
+    >
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <button type="button" onClick={cerrar} className="text-sm text-text-secondary" disabled={guardando}>
           Cancelar
