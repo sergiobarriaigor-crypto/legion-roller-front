@@ -5,6 +5,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
 import { AvisosFinRecorrido } from "@/components/AvisosFinRecorrido";
+import { AvisoSalirApp } from "@/components/AvisoSalirApp";
 import { CintaVideoRecorrido } from "@/components/CintaVideoRecorrido";
 import { EmergenciaBanner } from "@/components/EmergenciaBanner";
 import { SwipeNavigator } from "@/components/SwipeNavigator";
@@ -137,6 +138,7 @@ export default function AppGroupLayout({
         {sesion.rol !== "visitante" && <CintaVideoRecorrido ocultarCinta={enConversacionChat} />}
         {!enConversacionChat && <BottomNav />}
         {sesion.rol !== "visitante" && <AvisosFinRecorrido />}
+        <AvisoSalirApp />
       </div>
     </EmergenciaProvider>
   );
