@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { COLORES, seccionesLeyenda, type Simbolo, type VistaRoller } from "@/lib/mapaRoller/estilo";
 import type { FiltroReportes } from "@/lib/reportes";
 
@@ -10,31 +9,30 @@ const FILTROS: { valor: FiltroReportes; nombre: string }[] = [
   { valor: "bueno", nombre: "Buen pavimento" },
 ];
 
-const VISTAS: { valor: VistaRoller; nombre: string }[] = [
+export const VISTAS: { valor: VistaRoller; nombre: string }[] = [
   { valor: "vias", nombre: "Tipo de vía" },
   { valor: "pavimento", nombre: "Pavimento" },
 ];
 
-// Controles del Modo Roller sobre el mapa: vista y leyenda (diseño del prototipo).
+// Leyenda del Modo Roller sobre el mapa. La vista y el botón para abrirla viven
+// ahora en la tarjeta del botón ☰ (MenuMapaRoller); aquí queda la hoja de la leyenda.
 export function PanelRoller({
   vista,
   ocultas,
-  onVista,
   onOcultas,
-  ampliado,
   filtroReportes,
   onFiltroReportes,
+  leyendaAbierta,
+  onLeyenda,
 }: {
   vista: VistaRoller;
   ocultas: ReadonlySet<Simbolo>;
-  onVista: (vista: VistaRoller) => void;
   onOcultas: (ocultas: ReadonlySet<Simbolo>) => void;
-  ampliado: boolean;
   filtroReportes: FiltroReportes;
   onFiltroReportes: (filtro: FiltroReportes) => void;
+  leyendaAbierta: boolean;
+  onLeyenda: (abierta: boolean) => void;
 }) {
-  const [leyendaAbierta, setLeyendaAbierta] = useState(false);
-
   function alternar(k: Simbolo) {
     const nuevas = new Set(ocultas);
     if (!nuevas.delete(k)) nuevas.add(k);
@@ -43,42 +41,12 @@ export function PanelRoller({
 
   return (
     <>
-      <div
-        role="group"
-        aria-label="Vista del Modo Roller"
-        className="absolute left-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-[998] flex gap-0.5 rounded-full border border-border-accent bg-surface-1 p-0.5"
-      >
-        {VISTAS.map((v) => (
-          <button
-            key={v.valor}
-            type="button"
-            aria-pressed={vista === v.valor}
-            onClick={() => onVista(v.valor)}
-            className={`rounded-full px-3 py-1.5 text-xs ${vista === v.valor ? "bg-surface-2 font-bold text-text-accent" : "text-text-primary"}`}
-          >
-            {v.nombre}
-          </button>
-        ))}
-      </div>
-
-      {!leyendaAbierta && (
-        <button
-          type="button"
-          aria-expanded={false}
-          onClick={() => setLeyendaAbierta(true)}
-          // En pantalla completa, abajo a la izquierda van los botones del recorrido.
-          className={`absolute left-2 ${ampliado ? "top-[calc(3.25rem+env(safe-area-inset-top))]" : "bottom-11"} z-[998] rounded-full border border-border-accent bg-surface-1 px-3 py-1.5 text-xs font-bold text-text-primary`}
-        >
-          Leyenda {ampliado ? "▾" : "▴"}
-        </button>
-      )}
-
       {leyendaAbierta && (
         <section className="absolute inset-x-0 bottom-0 z-[1001] max-h-[75%] overflow-y-auto rounded-t-2xl border-t border-border-accent bg-surface-1 px-3 pb-3">
           <button
             type="button"
             aria-expanded
-            onClick={() => setLeyendaAbierta(false)}
+            onClick={() => onLeyenda(false)}
             className="sticky top-0 flex w-full items-center justify-between bg-surface-1 py-2 text-xs font-bold text-text-primary"
           >
             <span>Leyenda</span>
