@@ -19,6 +19,7 @@ import { salaIndividual } from "@/lib/chat";
 import type { Post } from "@/lib/posts";
 import { tiempoTranscurrido } from "@/lib/tiempo";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
+import { miniaturaVideo } from "@/lib/carrusel";
 import {
   CATALOGO_TECNICAS,
   HITOS_DISTANCIA_KM,
@@ -261,10 +262,10 @@ export default function PerfilPublicoPage() {
             onClick={() => router.push(`/post?post=${p.id}`)}
             className="card flex items-center gap-3 p-2 text-left"
           >
-            {p.tipo === "video" && p.videoUrl ? (
+            {miniaturaVideo(p) ? (
               <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-app bg-surface-2">
                 <video
-                  src={urlConPrimerCuadro(p.videoUrl)}
+                  src={urlConPrimerCuadro(miniaturaVideo(p) ?? "")}
                   muted
                   playsInline
                   preload="metadata"

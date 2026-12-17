@@ -44,6 +44,7 @@ import {
 } from "@/lib/tiempo";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
+import { miniaturaVideo } from "@/lib/carrusel";
 
 interface RecorridoResumen {
   id: number;
@@ -509,10 +510,10 @@ export default function PerfilPage() {
             onClick={() => router.push(`/post?post=${p.id}`)}
             className="card flex items-center gap-3 p-2 text-left"
           >
-            {p.tipo === "video" && p.videoUrl ? (
+            {miniaturaVideo(p) ? (
               <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-app bg-surface-2">
                 <video
-                  src={urlConPrimerCuadro(p.videoUrl)}
+                  src={urlConPrimerCuadro(miniaturaVideo(p) ?? "")}
                   muted
                   playsInline
                   preload="metadata"

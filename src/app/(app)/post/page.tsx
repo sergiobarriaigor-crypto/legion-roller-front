@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
-import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX } from "@tabler/icons-react";
+import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX, IconLayoutGrid, IconPencil } from "@tabler/icons-react";
 import { VideoPortada } from "@/components/VideoPortada";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { useSession } from "@/context/SessionContext";
@@ -13,6 +13,8 @@ import { useNoAutofill } from "@/lib/useNoAutofill";
 import { apiGet, apiPost, apiDelete, apiUpload, ApiError } from "@/lib/api";
 import type { Post } from "@/lib/posts";
 import { CarruselFotos } from "@/components/CarruselFotos";
+import { CarruselMedios } from "@/components/CarruselMedios";
+import { EditorCarrusel } from "@/components/EditorCarrusel";
 import { SelectorUbicacion } from "@/components/SelectorUbicacion";
 import { ComentariosPost } from "@/components/Posts/ComentariosPost";
 import { SelectorCompartirPost } from "@/components/Posts/SelectorCompartirPost";
@@ -25,6 +27,7 @@ import { forzarHttps } from "@/lib/imagenDataUrl";
 import { compartirConLink } from "@/lib/compartir";
 import { Toast } from "@/components/Toast";
 import { useRecordado } from "@/lib/memoriaPantalla";
+import { esVideoUrl } from "@/lib/carrusel";
 
 const MAX_FOTOS_POR_POST = 3;
 const DURACION_MAXIMA_VIDEO_SEG = 50;
@@ -67,13 +70,15 @@ async function compartirPost(p: Post, onError: (mensaje: string) => void) {
       return;
     }
 
-    if (p.fotos.length === 0) {
+    // En un carrusel se comparte la primera foto; si abre con un video, solo el link.
+    const portada = p.fotos[0];
+    if (!portada || (p.tipo === "carrusel" && esVideoUrl(portada))) {
       await compartirConLink(p.titulo, p.resena, link);
       return;
     }
 
     const blobTarjeta = await generarTarjetaCompartirPost({
-      imagenUrl: p.fotos[0],
+      imagenUrl: portada,
       titulo: p.titulo,
       resena: p.resena,
     });
@@ -163,6 +168,8 @@ export default function PostPage() {
   } | null>(null);
   const [postACompartir, setPostACompartir] = useState<Post | null>(null);
   const [postAEliminar, setPostAEliminar] = useState<Post | null>(null);
+  // Editor del carrusel: abierto para crear (true) o para editar el publicado.
+  const [editorCarrusel, setEditorCarrusel] = useState<"nuevo" | Post | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
   async function cargar() {
@@ -449,6 +456,8 @@ export default function PostPage() {
     return <p className="text-sm text-text-secondary">Cargando...</p>;
   }
 
+  // Cada persona tiene un solo carrusel activo (el feed solo trae los vigentes).
+  const miCarrusel = posts.find((p) => p.tipo === "carrusel" && p.autorId === sesion?.id) ?? null;
   function abrirSelectorFotos() {
     if (Capacitor.isNativePlatform()) {
       elegirFotosNativo();
@@ -562,14 +571,28 @@ export default function PostPage() {
                       )}
                     </button>
                     {!subiendoFotos && !subiendoVideo && (
-                      <button
-                        type="button"
-                        onClick={() => videoInputRef.current?.click()}
-                        className="absolute bottom-3 right-3 z-10 flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/70 px-3 py-2 text-xs text-text-primary"
-                      >
-                        <IconVideo size={16} className="text-text-accent" />
-                        Usar video
-                      </button>
+                      <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditorCarrusel(miCarrusel ?? "nuevo")}
+                          className="flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/70 px-3 py-2 text-xs text-text-primary"
+                        >
+                          {miCarrusel ? (
+                            <IconPencil size={16} className="text-text-accent" />
+                          ) : (
+                            <IconLayoutGrid size={16} className="text-text-accent" />
+                          )}
+                          {miCarrusel ? "Editar" : "Carrusel"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => videoInputRef.current?.click()}
+                          className="flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/70 px-3 py-2 text-xs text-text-primary"
+                        >
+                          <IconVideo size={16} className="text-text-accent" />
+                          Usar video
+                        </button>
+                      </div>
                     )}
                   </>
                 ) : (
@@ -754,15 +777,26 @@ export default function PostPage() {
                   </p>
                 </div>
               </div>
-              {puedeEliminar && (
-                <button
-                  type="button"
-                  onClick={() => setPostAEliminar(p)}
-                  className="text-xs text-fill-warning underline"
-                >
-                  Eliminar
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                {esAutor && p.tipo === "carrusel" && (
+                  <button
+                    type="button"
+                    onClick={() => setEditorCarrusel(p)}
+                    className="text-xs text-text-accent underline"
+                  >
+                    Editar
+                  </button>
+                )}
+                {puedeEliminar && (
+                  <button
+                    type="button"
+                    onClick={() => setPostAEliminar(p)}
+                    className="text-xs text-fill-warning underline"
+                  >
+                    Eliminar
+                  </button>
+                )}
+              </div>
             </div>
 
             <h2 className="text-sm font-semibold text-text-accent">{p.titulo}</h2>
@@ -770,6 +804,8 @@ export default function PostPage() {
 
             {p.tipo === "video" && p.videoUrl ? (
               <VideoPortada src={p.videoUrl} />
+            ) : p.tipo === "carrusel" ? (
+              <CarruselMedios medios={p.fotos} alt={p.titulo} />
             ) : (
               <CarruselFotos fotos={p.fotos} alt={p.titulo} />
             )}
@@ -840,6 +876,19 @@ export default function PostPage() {
           </div>
         );
       })}
+
+      {editorCarrusel && (
+        <EditorCarrusel
+          token={token}
+          post={editorCarrusel === "nuevo" ? undefined : editorCarrusel}
+          onCerrar={() => setEditorCarrusel(null)}
+          onGuardado={() => {
+            setEditorCarrusel(null);
+            limpiarCompose();
+            cargar();
+          }}
+        />
+      )}
 
       {postACompartir && (
         <SelectorCompartirPost

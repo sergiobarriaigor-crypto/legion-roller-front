@@ -1,5 +1,5 @@
 import { Capacitor } from "@capacitor/core";
-import { Camera, MediaTypeSelection, type MediaResult } from "@capacitor/camera";
+import { Camera, MediaType, MediaTypeSelection, type MediaResult } from "@capacitor/camera";
 
 // Reemplaza el <input type="file" capture> por la cámara nativa dentro de
 // la app empaquetada con Capacitor. No es solo estético: los inputs de
@@ -40,6 +40,32 @@ export async function elegirDeGaleriaNativa(): Promise<File | null> {
     return await mediaResultAFile(primero, `foto-${Date.now()}.jpg`);
   } catch {
     return null;
+  }
+}
+
+// Fotos y videos juntos para el carrusel. Cada archivo conserva su tipo real
+// (mediaResultAFile le pondría nombre de foto), así que acá se nombra aparte.
+export async function elegirMediosDeGaleriaNativa(limite: number): Promise<File[]> {
+  if (!Capacitor.isNativePlatform() || limite <= 0) return [];
+  try {
+    const { results } = await Camera.chooseFromGallery({
+      mediaType: MediaTypeSelection.All,
+      allowMultipleSelection: true,
+      limit: limite,
+    });
+    const archivos = await Promise.all(
+      results.map(async (resultado, i) => {
+        if (!resultado.webPath) return null;
+        const blob = await (await fetch(resultado.webPath)).blob();
+        const esVideo = blob.type.startsWith("video/") || resultado.type === MediaType.Video;
+        const tipo = blob.type || (esVideo ? "video/mp4" : "image/jpeg");
+        const extension = esVideo ? "mp4" : "jpg";
+        return new File([blob], `medio-${Date.now()}-${i}.${extension}`, { type: tipo });
+      }),
+    );
+    return archivos.filter((archivo): archivo is File => archivo !== null);
+  } catch {
+    return [];
   }
 }
 
