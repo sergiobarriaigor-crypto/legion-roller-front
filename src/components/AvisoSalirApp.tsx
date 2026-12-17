@@ -1,54 +1,55 @@
 "use client";
 
-// Botón "atrás" del celular en la última pantalla: en vez de sacar de la app de
-// golpe, el primer toque muestra un aviso ("Presiona otra vez para salir") durante
-// 2 segundos; si se vuelve a apretar en ese plazo, el celular cierra la app.
-//
-// Cómo funciona (solo en la app instalada, sin plugins nativos): al iniciar se deja
-// una entrada de historial "de reserva" debajo de la pantalla. Si al retroceder se
-// llega a ella, se muestra el aviso; ahí el historial ya no tiene más atrás, así que
-// un segundo toque cierra la app. Pasados los 2 segundos se vuelve a poner la entrada
-// de arriba para que el aviso vuelva a aparecer. Retroceder dentro de la app (cerrar
-// una ficha, volver de un chat, etc.) funciona igual que siempre.
+// Botón "atrás" del celular. Android, por sí solo, cierra la app desde cualquier
+// pantalla; el plugin @capacitor/app deja manejarlo desde acá:
+//  - si hay una pantalla anterior en la app, se retrocede como en cualquier página;
+//  - si es la última, el primer toque muestra "Presiona otra vez para salir" durante
+//    2 segundos y un segundo toque dentro de ese plazo cierra la app.
+// Solo actúa en la app instalada. En una APK vieja (sin el plugin nativo) la
+// suscripción falla en silencio y el botón atrás queda como siempre.
 import { useEffect, useRef, useState } from "react";
+import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 
 const MS_AVISO = 2000;
 
-// Posición de la pantalla actual en el historial (0 = la primera). Es null si el
-// teléfono no ofrece la API: en ese caso no se hace nada y el botón atrás queda como antes.
-function posicionEnHistorial(): number | null {
-  const nav = (window as unknown as { navigation?: { currentEntry?: { index: number } | null } }).navigation;
-  return nav?.currentEntry ? nav.currentEntry.index : null;
-}
-
-function entradaDeReserva() {
-  window.history.pushState(window.history.state, "", window.location.href);
-}
-
 export function AvisoSalirApp() {
   const [visible, setVisible] = useState(false);
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const esperandoSegundoToque = useRef(false);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    const inicio = posicionEnHistorial();
-    if (inicio === null) return;
-    if (inicio === 0) entradaDeReserva();
+    let cancelado = false;
+    let escucha: { remove: () => Promise<void> } | null = null;
 
-    const alRetroceder = () => {
-      if (posicionEnHistorial() !== 0) return;
+    App.addListener("backButton", ({ canGoBack }) => {
+      if (canGoBack) {
+        window.history.back();
+        return;
+      }
+      if (esperandoSegundoToque.current) {
+        void App.exitApp();
+        return;
+      }
+      esperandoSegundoToque.current = true;
       setVisible(true);
       if (temporizador.current) clearTimeout(temporizador.current);
       temporizador.current = setTimeout(() => {
         temporizador.current = null;
+        esperandoSegundoToque.current = false;
         setVisible(false);
-        if (posicionEnHistorial() === 0) entradaDeReserva();
       }, MS_AVISO);
-    };
-    window.addEventListener("popstate", alRetroceder);
+    })
+      .then((handle) => {
+        if (cancelado) void handle.remove();
+        else escucha = handle;
+      })
+      .catch(() => {});
+
     return () => {
-      window.removeEventListener("popstate", alRetroceder);
+      cancelado = true;
+      void escucha?.remove();
       if (temporizador.current) clearTimeout(temporizador.current);
     };
   }, []);

@@ -10,7 +10,7 @@ export function MiniaturaVideo({ src, className = "" }: { src: string; className
   const [conImagen, setConImagen] = useState(false);
   return (
     <video
-      src={src.startsWith("blob:") ? src : urlConPrimerCuadro(src)}
+      src={urlConPrimerCuadro(src)}
       muted
       playsInline
       preload="metadata"
