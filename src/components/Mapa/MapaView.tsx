@@ -1694,7 +1694,7 @@ export function MapaView() {
             />
           )}
           {capaMapa === "roller" && token && sesion?.id != null && (
-            <CapaReportes token={token} miembroId={sesion.id} filtro={filtroReportes} ampliado={pantallaCompleta} />
+            <CapaReportes token={token} miembroId={sesion.id} filtro={filtroReportes} ampliado={pantallaCompleta} posicion={posicion} />
           )}
           {capaMapa === "roller" && token && sesion?.id != null && rutasComunidad.activas && (
             <CapaRutasComunidad

@@ -86,6 +86,25 @@
   stroke: var(--k);
 }
 
+/* Íconos de la bandeja y del aviso: mismo dibujo que el marcador, en otro tamaño. */
+.rep-op svg {
+  width: 55%;
+  height: 55%;
+}
+.rep-cuenta {
+  animation-name: rep-cuenta;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes rep-cuenta {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 .rep-grupo {
   width: 40px;
   height: 40px;
