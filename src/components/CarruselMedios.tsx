@@ -3,15 +3,21 @@
 // Carrusel de fotos y videos mezclados (publicación tipo "carrusel" de Post).
 // Se desliza con scroll-snap nativo. La primera foto o video define la forma del
 // marco para todos. Los videos parten solos y sin sonido cuando se ven; un botón
-// activa el sonido. Contador arriba y puntitos abajo.
+// activa el sonido. Contador arriba y puntitos abajo. Gestos: pellizcar con dos
+// dedos agranda la foto o el video y al soltar vuelve a su tamaño; doble toque
+// da "me gusta" (con un corazón animado).
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
-import { IconVolume, IconVolumeOff } from "@tabler/icons-react";
+import { IconHeartFilled, IconVolume, IconVolumeOff } from "@tabler/icons-react";
 import { esVideoUrl } from "@/lib/carrusel";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 // Formatos que acepta Instagram: de vertical 3:4 a horizontal 1,91:1.
 const RATIO_MIN = 3 / 4;
 const RATIO_MAX = 1.91;
+// Zoom máximo del pellizco y tiempos del doble toque.
+const ZOOM_MAXIMO = 4;
+const MS_DOBLE_TOQUE = 320;
+const PX_DOBLE_TOQUE = 40;
 
 function MedioVideo({
   url,
@@ -94,13 +100,152 @@ function Puntos({ total, activo }: { total: number; activo: number }) {
   );
 }
 
-export function CarruselMedios({ medios, alt }: { medios: string[]; alt: string }) {
+export function CarruselMedios({
+  medios,
+  alt,
+  onDobleToque,
+}: {
+  medios: string[];
+  alt: string;
+  // Con un doble toque. Sin esta función, el doble toque no hace nada.
+  onDobleToque?: () => void;
+}) {
   const marcoRef = useRef<HTMLDivElement>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
   const [indice, setIndice] = useState(0);
   const [ratio, setRatio] = useState<number | null>(null);
   const [visible, setVisible] = useState(false);
   const [conSonido, setConSonido] = useState(false);
+  const corazonRef = useRef<HTMLDivElement>(null);
+  const dobleToqueRef = useRef(onDobleToque);
+  const ultimoDisparoRef = useRef(0);
+
+  useEffect(() => {
+    dobleToqueRef.current = onDobleToque;
+  }, [onDobleToque]);
+
+  function dispararDobleToque() {
+    // El doble clic del mouse y el doble toque pueden llegar los dos: cuenta uno.
+    const ahora = Date.now();
+    if (ahora - ultimoDisparoRef.current < 600) return;
+    ultimoDisparoRef.current = ahora;
+    if (!dobleToqueRef.current) return;
+    dobleToqueRef.current();
+    corazonRef.current?.animate(
+      [
+        { opacity: 0, transform: "scale(0.4)" },
+        { opacity: 1, transform: "scale(1.15)", offset: 0.3 },
+        { opacity: 1, transform: "scale(1)", offset: 0.6 },
+        { opacity: 0, transform: "scale(1)" },
+      ],
+      { duration: 800, easing: "ease-out" },
+    );
+  }
+
+  // Pellizco con dos dedos y doble toque, con eventos táctiles propios (los de
+  // React son pasivos y no dejarían frenar el desplazamiento mientras se pellizca).
+  useEffect(() => {
+    const el = contenedorRef.current;
+    if (!el) return;
+    type Pellizco = { dist0: number; mx: number; my: number; objetivo: HTMLElement };
+    let pellizco: Pellizco | null = null;
+    let inicio: { x: number; y: number; t: number } | null = null;
+    let ultimo: { x: number; y: number; t: number } | null = null;
+
+    const distancia = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const medio = (t: TouchList) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+
+    const alEmpezar = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        if (pellizco) return;
+        const objetivo = el.children[Math.round(el.scrollLeft / el.clientWidth)] as HTMLElement | undefined;
+        if (!objetivo) return;
+        const m = medio(e.touches);
+        const caja = objetivo.getBoundingClientRect();
+        objetivo.style.transition = "none";
+        objetivo.style.transformOrigin = `${m.x - caja.left}px ${m.y - caja.top}px`;
+        objetivo.style.position = "relative";
+        objetivo.style.zIndex = "5";
+        pellizco = { dist0: distancia(e.touches), mx: m.x, my: m.y, objetivo };
+        inicio = null;
+        ultimo = null;
+        if (e.cancelable) e.preventDefault();
+      } else if (e.touches.length === 1 && !pellizco) {
+        inicio = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+      }
+    };
+
+    const alMover = (e: TouchEvent) => {
+      if (pellizco && e.touches.length >= 2) {
+        const escala = Math.min(ZOOM_MAXIMO, Math.max(1, distancia(e.touches) / pellizco.dist0));
+        const m = medio(e.touches);
+        pellizco.objetivo.style.transform = `translate(${m.x - pellizco.mx}px, ${m.y - pellizco.my}px) scale(${escala})`;
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      if (inicio && Math.hypot(e.touches[0].clientX - inicio.x, e.touches[0].clientY - inicio.y) > 10) {
+        inicio = null;
+        ultimo = null;
+      }
+    };
+
+    const soltarPellizco = () => {
+      if (!pellizco) return;
+      const { objetivo } = pellizco;
+      pellizco = null;
+      objetivo.style.transition = "transform 220ms ease-out";
+      objetivo.style.transform = "none";
+      setTimeout(() => {
+        objetivo.style.transition = "";
+        objetivo.style.transform = "";
+        objetivo.style.transformOrigin = "";
+        objetivo.style.position = "";
+        objetivo.style.zIndex = "";
+      }, 240);
+    };
+
+    const alTerminar = (e: TouchEvent) => {
+      if (pellizco) {
+        if (e.touches.length < 2) soltarPellizco();
+        inicio = null;
+        ultimo = null;
+        return;
+      }
+      if (e.touches.length > 0 || !inicio) return;
+      const t = e.changedTouches[0];
+      const ahora = Date.now();
+      if (ahora - inicio.t > 300) {
+        inicio = null;
+        return;
+      }
+      const toque = { x: t.clientX, y: t.clientY, t: ahora };
+      inicio = null;
+      if (ultimo && ahora - ultimo.t < MS_DOBLE_TOQUE && Math.hypot(toque.x - ultimo.x, toque.y - ultimo.y) < PX_DOBLE_TOQUE) {
+        ultimo = null;
+        dispararDobleToque();
+      } else {
+        ultimo = toque;
+      }
+    };
+
+    const alCancelar = () => {
+      soltarPellizco();
+      inicio = null;
+      ultimo = null;
+    };
+
+    el.addEventListener("touchstart", alEmpezar, { passive: false });
+    el.addEventListener("touchmove", alMover, { passive: false });
+    el.addEventListener("touchend", alTerminar);
+    el.addEventListener("touchcancel", alCancelar);
+    return () => {
+      el.removeEventListener("touchstart", alEmpezar);
+      el.removeEventListener("touchmove", alMover);
+      el.removeEventListener("touchend", alTerminar);
+      el.removeEventListener("touchcancel", alCancelar);
+      soltarPellizco();
+    };
+  }, []);
 
   // Los videos solo corren mientras el carrusel está a la vista.
   useEffect(() => {
@@ -141,6 +286,8 @@ export function CarruselMedios({ medios, alt }: { medios: string[]; alt: string 
         <div
           ref={contenedorRef}
           onScroll={alDeslizar}
+          onDoubleClick={dispararDobleToque}
+          style={{ touchAction: "pan-x pan-y" }}
           data-no-swipe
           className="flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
         >
@@ -170,6 +317,16 @@ export function CarruselMedios({ medios, alt }: { medios: string[]; alt: string 
             ),
           )}
         </div>
+
+        {onDobleToque && (
+          <div
+            ref={corazonRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center opacity-0"
+          >
+            <IconHeartFilled size={96} className="text-white drop-shadow-lg" />
+          </div>
+        )}
 
         {medios.length > 1 && (
           <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-xs font-semibold text-text-primary">
