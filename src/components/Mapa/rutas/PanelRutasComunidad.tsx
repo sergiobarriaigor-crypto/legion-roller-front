@@ -2,7 +2,6 @@
 
 // Controles de «Rutas de la comunidad» en el mapa Roller: se activa y desactiva por
 // su cuenta, sin tocar las demás capas ni sus controles.
-import { useState } from "react";
 import { Hoja } from "@/components/Mapa/reportes/HojasReporte";
 import {
   DIFICULTADES,
@@ -86,45 +85,24 @@ function Filtros({
   );
 }
 
+// El interruptor de la capa y «Filtros» están en la tarjeta del botón ☰
+// (MenuMapaRoller); aquí quedan la barra de la ruta elegida, la ficha y los filtros.
 export function PanelRutasComunidad({
   token,
   rutas,
-  ampliado,
+  filtrando,
+  onFiltrando,
 }: {
   token: string;
   rutas: EstadoRutas;
-  ampliado: boolean;
+  filtrando: boolean;
+  onFiltrando: (abierto: boolean) => void;
 }) {
-  const [filtrando, setFiltrando] = useState(false);
-  const filtrado = hayFiltro(rutas.filtro);
-  // Bajo el selector de vista; en pantalla completa se corre para no pisar «Leyenda».
-  const arriba = ampliado ? "top-[calc(6rem+env(safe-area-inset-top))]" : "top-[calc(3.3rem+env(safe-area-inset-top))]";
-  // La barra de la ruta elegida va debajo de esos botones: abajo la taparía «Reportar».
-  const barra = ampliado ? "top-[calc(8.8rem+env(safe-area-inset-top))]" : "top-[calc(6.2rem+env(safe-area-inset-top))]";
+  // La barra de la ruta elegida va bajo el botón ☰: abajo la taparía «Reportar».
+  const barra = "top-[calc(3.6rem+env(safe-area-inset-top))]";
 
   return (
     <>
-      <div className={`absolute left-2 ${arriba} z-[998] flex gap-1.5`}>
-        <button
-          type="button"
-          aria-pressed={rutas.activas}
-          onClick={rutas.alternar}
-          className={`rounded-full border border-border-accent bg-surface-1 px-3 py-1.5 text-xs transition active:scale-95 ${rutas.activas ? "!border-text-accent bg-surface-2 font-bold text-text-accent shadow-[0_0_0_1px_var(--text-accent)]" : "text-text-primary"}`}
-        >
-          {rutas.activas ? "✓ " : ""}Rutas de la comunidad
-        </button>
-        {rutas.activas && (
-          <button
-            type="button"
-            aria-label="Filtrar rutas"
-            onClick={() => setFiltrando(true)}
-            className={`rounded-full border bg-surface-1 px-3 py-1.5 text-xs ${filtrado ? "border-text-accent font-bold text-text-accent" : "border-border-accent text-text-primary"}`}
-          >
-            Filtros{filtrado ? " •" : ""}
-          </button>
-        )}
-      </div>
-
       {rutas.activas && rutas.seleccionada && !rutas.fichaAbierta && (
         <div className={`absolute inset-x-2 ${barra} z-[998] mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-border-accent bg-surface-1 px-3 py-2`}>
           <span className="min-w-0 flex-1 truncate text-xs font-bold text-text-primary">{rutas.seleccionada.nombre}</span>
@@ -148,7 +126,7 @@ export function PanelRutasComunidad({
         />
       )}
 
-      {filtrando && <Filtros filtro={rutas.filtro} onCambiar={rutas.setFiltro} onCerrar={() => setFiltrando(false)} />}
+      {filtrando && <Filtros filtro={rutas.filtro} onCambiar={rutas.setFiltro} onCerrar={() => onFiltrando(false)} />}
     </>
   );
 }

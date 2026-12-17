@@ -70,6 +70,7 @@ import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
 import { AtribucionMapa } from "@/components/Mapa/AtribucionMapa";
+import { MenuMapaRoller } from "@/components/Mapa/roller/MenuMapaRoller";
 import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
 import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
 import { CapaRutasComunidad } from "@/components/Mapa/rutas/CapaRutasComunidad";
@@ -445,6 +446,10 @@ export function MapaView() {
   const [vistaRoller, setVistaRoller] = useState<VistaRoller>(ultimaVistaRoller);
   const [ocultasRoller, setOcultasRoller] = useState<ReadonlySet<Simbolo>>(() => new Set());
   const [filtroReportes, setFiltroReportes] = useState<FiltroReportes>("todo");
+  // Botón ☰ del Modo Roller: tarjeta abierta, hoja de leyenda y hoja de filtros de rutas.
+  const [menuRoller, setMenuRoller] = useState(false);
+  const [leyendaRoller, setLeyendaRoller] = useState(false);
+  const [filtrandoRutas, setFiltrandoRutas] = useState(false);
   const rutasComunidad = useRutasComunidad(token);
   // Lo lee el callback de posición, que no ve el estado actualizado.
   const rollerActivoRef = useRef(false);
@@ -1837,18 +1842,35 @@ export function MapaView() {
         )}
 
         {capaMapa === "roller" && (
-          <PanelRoller
-            vista={vistaRoller}
-            ocultas={ocultasRoller}
-            onVista={cambiarVistaRoller}
-            onOcultas={setOcultasRoller}
-            ampliado={pantallaCompleta}
-            filtroReportes={filtroReportes}
-            onFiltroReportes={setFiltroReportes}
-          />
+          <>
+            <MenuMapaRoller
+              abierto={menuRoller}
+              onAlternar={() => setMenuRoller((a) => !a)}
+              vista={vistaRoller}
+              onVista={cambiarVistaRoller}
+              onLeyenda={() => {
+                setMenuRoller(false);
+                setLeyendaRoller(true);
+              }}
+              rutas={token && sesion?.id != null ? rutasComunidad : null}
+              onFiltros={() => {
+                setMenuRoller(false);
+                setFiltrandoRutas(true);
+              }}
+            />
+            <PanelRoller
+              vista={vistaRoller}
+              ocultas={ocultasRoller}
+              onOcultas={setOcultasRoller}
+              filtroReportes={filtroReportes}
+              onFiltroReportes={setFiltroReportes}
+              leyendaAbierta={leyendaRoller}
+              onLeyenda={setLeyendaRoller}
+            />
+          </>
         )}
         {capaMapa === "roller" && token && sesion?.id != null && (
-          <PanelRutasComunidad token={token} rutas={rutasComunidad} ampliado={pantallaCompleta} />
+          <PanelRutasComunidad token={token} rutas={rutasComunidad} filtrando={filtrandoRutas} onFiltrando={setFiltrandoRutas} />
         )}
 
         {(capaMapa === "estandar" || capaMapa === "satelite") && (

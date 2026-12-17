@@ -18,14 +18,30 @@ export const GRAVEDAD_RAPIDA: Record<TipoReporte, Gravedad | undefined> = {
   excelente: undefined,
 };
 
-const ANILLOS: { tipos: TipoReporte[]; angulos: number[] }[] = [
-  { tipos: ["bache", "mojado", "piedras"], angulos: [205, 238, 270] },
-  { tipos: ["obstaculo", "obra", "rejilla", "desnivel", "excelente"], angulos: [192, 213, 234, 255, 274] },
+// Una sola palabra y angosta, para que los nombres vecinos del arco no se pisen.
+const NOMBRE_CORTO: Record<TipoReporte, string> = {
+  bache: "Bache",
+  mojado: "Mojado",
+  piedras: "Piedras",
+  obstaculo: "Obstáculo",
+  obra: "Trabajos",
+  rejilla: "Rejilla",
+  desnivel: "Desnivel",
+  excelente: "Excelente",
+};
+
+// «sube»: px que se alejan del botón los íconos alternos del anillo exterior (solo
+// con nombres, en pantalla completa), para que el nombre de uno no toque al vecino.
+const ANILLOS: { tipos: TipoReporte[]; angulos: number[]; sube?: number[] }[] = [
+  { tipos: ["bache", "mojado", "piedras"], angulos: [190, 230, 270] },
+  { tipos: ["obstaculo", "obra", "rejilla", "desnivel", "excelente"], angulos: [190, 210, 230, 250, 270], sube: [0, 30, 0, 30, 0] },
 ];
 
 const MEDIDAS = {
-  // tamaño del ícono y radio de cada anillo, en px
-  grande: { tam: 46, radios: [100, 185] },
+  // tamaño del ícono y radio de cada anillo, en px. En pantalla completa cada
+  // nombre cuelga bajo su ícono: los radios dejan aire entre ese nombre y el
+  // ícono vecino aunque la letra del teléfono sea más ancha.
+  grande: { tam: 46, radios: [126, 225] },
   chico: { tam: 36, radios: [72, 124] },
 };
 
@@ -55,8 +71,9 @@ export function BandejaReportar({
           {ANILLOS.map((anillo, n) =>
             anillo.tipos.map((tipo, i) => {
               const ang = (anillo.angulos[i] * Math.PI) / 180;
-              const x = radios[n] * Math.cos(ang);
-              const y = radios[n] * Math.sin(ang);
+              const radio = radios[n] + (ampliado ? (anillo.sube?.[i] ?? 0) : 0);
+              const x = radio * Math.cos(ang);
+              const y = radio * Math.sin(ang);
               return (
                 <div key={tipo}>
                   <button
@@ -81,9 +98,9 @@ export function BandejaReportar({
                   {ampliado && (
                     <span
                       className="pointer-events-none absolute w-16 text-center text-[10px] font-bold leading-none text-white [text-shadow:0_1px_3px_#000,0_0_6px_#000]"
-                      style={{ left: x - 32, top: y + tam / 2 + 3 }}
+                      style={{ left: x - 32, top: y + tam / 2 + 4 }}
                     >
-                      {CATEGORIAS[tipo].nombre.split(" ")[0]}
+                      {NOMBRE_CORTO[tipo]}
                     </span>
                   )}
                 </div>
