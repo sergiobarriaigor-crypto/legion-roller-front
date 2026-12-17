@@ -38,6 +38,7 @@ import {
   textoMomento,
 } from "@/lib/carrusel";
 import { CANCIONES_HISTORIA } from "@/lib/musicaHistorias";
+import { MiniaturaVideo } from "@/components/MiniaturaVideo";
 import { SelectorMusicaHistoria } from "@/components/Historias/SelectorMusicaHistoria";
 import {
   AJUSTE_NEUTRO,
@@ -46,7 +47,7 @@ import {
   type EtiquetaEditor,
 } from "@/components/EditorElementoCarrusel";
 import type { Post } from "@/lib/posts";
-import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
+
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
 type Estado = "preparando" | "subiendo" | "listo" | "error";
@@ -177,6 +178,8 @@ export function EditorCarrusel({
   const cuerpoRef = useRef<HTMLDivElement>(null);
   const tilesRef = useRef(new Map<string, HTMLDivElement>());
   const posiciones = useRef(new Map<string, { left: number; top: number }>());
+  // Dónde se ve cada elemento justo antes de reordenar (incluye animaciones en curso).
+  const antesRef = useRef<Map<string, { left: number; top: number }> | null>(null);
   const elementosRef = useRef(elementos);
   useEffect(() => {
     elementosRef.current = elementos;
@@ -223,26 +226,40 @@ export function EditorCarrusel({
     return () => rejilla.removeEventListener("touchmove", alMover);
   }, []);
 
-  // Cuando cambia el orden, cada elemento se desliza desde donde estaba hasta su
-  // nuevo lugar (posiciones medidas respecto a la rejilla, así el scroll no cuenta).
+  // Posición de cada elemento donde se ve ahora (con sus animaciones), respecto a la rejilla.
+  function fotografiar() {
+    const origen = rejillaRef.current?.getBoundingClientRect();
+    if (!origen) return;
+    const foto = new Map<string, { left: number; top: number }>();
+    tilesRef.current.forEach((nodo, id) => {
+      const caja = nodo.getBoundingClientRect();
+      foto.set(id, { left: caja.left - origen.left, top: caja.top - origen.top });
+    });
+    antesRef.current = foto;
+  }
+
+  // Cuando cambia el orden, cada elemento se desliza desde donde se veía hasta su
+  // nuevo lugar. Las animaciones en curso se cortan antes de medir, para que el lugar
+  // real de cada uno no incluya su movimiento anterior (eso causaba saltos bruscos).
   useLayoutEffect(() => {
     const origen = rejillaRef.current?.getBoundingClientRect();
     if (!origen) return;
+    const foto = antesRef.current;
+    antesRef.current = null;
+    tilesRef.current.forEach((nodo) => nodo.getAnimations().forEach((an) => an.cancel()));
     const nuevas = new Map<string, { left: number; top: number }>();
     tilesRef.current.forEach((nodo, id) => {
       const caja = nodo.getBoundingClientRect();
       const pos = { left: caja.left - origen.left, top: caja.top - origen.top };
       nuevas.set(id, pos);
-      const antes = posiciones.current.get(id);
+      const antes = foto?.get(id) ?? posiciones.current.get(id);
       if (antes && (Math.abs(antes.left - pos.left) > 1 || Math.abs(antes.top - pos.top) > 1)) {
         nodo.animate(
           [
-            {
-              transform: `translate(${antes.left - pos.left}px, ${antes.top - pos.top}px)`,
-            },
+            { transform: `translate(${antes.left - pos.left}px, ${antes.top - pos.top}px)` },
             { transform: "translate(0, 0)" },
           ],
-          { duration: 220, easing: "ease-out" }
+          { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
         );
       }
     });
@@ -393,6 +410,7 @@ export function EditorCarrusel({
     };
     const alSoltar = () => terminar(true);
     const alCancelar = () => terminar(false);
+    let ultimoCambio = 0;
     const alMover = (ev: PointerEvent) => {
       if (!a.activo) {
         // Si el dedo se movió antes de tiempo, es un desplazamiento, no un arrastre.
@@ -406,9 +424,30 @@ export function EditorCarrusel({
         if (ev.clientY < cuerpo.top + 70) cuerpoRef.current?.scrollBy(0, -12);
         else if (ev.clientY > cuerpo.bottom - 70) cuerpoRef.current?.scrollBy(0, 12);
       }
-      const bajo = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-medio-id]");
-      const destino = bajo?.dataset.medioId;
-      if (!destino || destino === id) return;
+      // Se busca sobre el lugar real de cada elemento (no sobre donde se ve mientras se
+      // anima) y solo cuenta la zona central: así no hay idas y vueltas en los bordes.
+      const rejilla = rejillaRef.current?.getBoundingClientRect();
+      if (!rejilla || Date.now() - ultimoCambio < 160) return;
+      const px = ev.clientX - rejilla.left;
+      const py = ev.clientY - rejilla.top;
+      let destino: string | undefined;
+      tilesRef.current.forEach((nodo, otro) => {
+        const pos = posiciones.current.get(otro);
+        if (!pos || otro === id) return;
+        const w = nodo.offsetWidth;
+        const h = nodo.offsetHeight;
+        if (
+          px >= pos.left + w * 0.2 &&
+          px <= pos.left + w * 0.8 &&
+          py >= pos.top + h * 0.2 &&
+          py <= pos.top + h * 0.8
+        ) {
+          destino = otro;
+        }
+      });
+      if (!destino) return;
+      ultimoCambio = Date.now();
+      fotografiar();
       setElementos((prev) => {
         const desde = prev.findIndex((x) => x.id === id);
         const hasta = prev.findIndex((x) => x.id === destino);
@@ -545,13 +584,7 @@ export function EditorCarrusel({
               } ${seleccionado === el.id ? "ring-2 ring-fill-primary" : ""}`}
             >
               {el.esVideo ? (
-                <video
-                  src={el.vista.startsWith("blob:") ? el.vista : urlConPrimerCuadro(el.vista)}
-                  muted
-                  playsInline
-                  preload="metadata"
-                  className="pointer-events-none h-full w-full object-cover"
-                />
+                <MiniaturaVideo src={el.vista} className="pointer-events-none h-full w-full object-cover" />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -823,13 +856,7 @@ export function EditorCarrusel({
               }}
             >
               {el.esVideo ? (
-                <video
-                  src={el.vista.startsWith("blob:") ? el.vista : urlConPrimerCuadro(el.vista)}
-                  muted
-                  playsInline
-                  preload="metadata"
-                  className="h-full w-full object-cover"
-                />
+                <MiniaturaVideo src={el.vista} className="h-full w-full object-cover" />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={el.vista} alt="" className="h-full w-full object-cover" />

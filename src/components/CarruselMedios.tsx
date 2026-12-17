@@ -17,7 +17,7 @@ import {
   IconVolume,
   IconVolumeOff,
 } from "@tabler/icons-react";
-import { SEG_MUSICA_CARRUSEL, esVideoUrl } from "@/lib/carrusel";
+import { SEG_MUSICA_CARRUSEL, esVideoUrl, textoDuracion } from "@/lib/carrusel";
 import { CANCIONES_HISTORIA } from "@/lib/musicaHistorias";
 import type { EtiquetaPost } from "@/lib/posts";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
@@ -51,6 +51,12 @@ function MedioVideo({
   onProporcion?: (ratio: number) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  // Igual que VideoPortada: el video se oculta hasta tener su primer cuadro (sin él,
+  // Android dibuja un cuadro gris gigante) y, mientras no se reproduce, muestra el
+  // botón de play y la duración.
+  const [conImagen, setConImagen] = useState(false);
+  const [reproduciendo, setReproduciendo] = useState(false);
+  const [duracion, setDuracion] = useState<number | null>(null);
 
   useEffect(() => {
     const video = ref.current;
@@ -73,19 +79,39 @@ function MedioVideo({
   function alCargarMetadatos(e: SyntheticEvent<HTMLVideoElement>) {
     const v = e.currentTarget;
     if (onProporcion && v.videoWidth && v.videoHeight) onProporcion(v.videoWidth / v.videoHeight);
+    if (Number.isFinite(v.duration)) setDuracion(v.duration);
   }
 
   return (
-    <video
-      ref={ref}
-      src={urlConPrimerCuadro(url)}
-      muted
-      loop
-      playsInline
-      preload={cerca ? "metadata" : "none"}
-      onLoadedMetadata={alCargarMetadatos}
-      className="h-full w-full object-cover"
-    />
+    <>
+      <video
+        ref={ref}
+        src={urlConPrimerCuadro(url)}
+        muted
+        loop
+        playsInline
+        preload={cerca ? "metadata" : "none"}
+        onLoadedMetadata={alCargarMetadatos}
+        onLoadedData={() => setConImagen(true)}
+        onSeeked={() => setConImagen(true)}
+        onError={() => setConImagen(true)}
+        onPlaying={() => setReproduciendo(true)}
+        onPause={() => setReproduciendo(false)}
+        className={`h-full w-full object-cover ${conImagen ? "" : "opacity-0"}`}
+      />
+      {!reproduciendo && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-text-accent bg-black/55 text-text-accent">
+            <IconPlayerPlayFilled size={24} aria-hidden="true" />
+          </span>
+          {duracion !== null && (
+            <span className="absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white">
+              {textoDuracion(duracion)}
+            </span>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

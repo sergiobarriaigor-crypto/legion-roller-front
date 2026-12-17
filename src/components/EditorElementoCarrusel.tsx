@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { IconTag, IconX } from "@tabler/icons-react";
 import { ApiError, apiUpload } from "@/lib/api";
 import { MAX_ETIQUETAS_CARRUSEL } from "@/lib/carrusel";
-import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
+import { MiniaturaVideo } from "@/components/MiniaturaVideo";
 import { FILTROS_FOTO } from "@/components/Historias/FiltrosFoto";
 import { SelectorMencion } from "@/components/Historias/SelectorMencion";
 
@@ -271,13 +271,7 @@ export function EditorElementoCarrusel({
           style={{ width: ANCHO_LIENZO, height: altoLienzo }}
         >
           {esVideo ? (
-            <video
-              src={urlConPrimerCuadro(urlActual)}
-              muted
-              playsInline
-              preload="metadata"
-              className="pointer-events-none h-full w-full object-cover"
-            />
+            <MiniaturaVideo src={urlActual} className="pointer-events-none h-full w-full object-cover" />
           ) : listo ? (
             <canvas
               ref={canvasRef}
