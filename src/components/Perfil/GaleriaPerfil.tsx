@@ -6,6 +6,11 @@ import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
 import { apiUpload, ApiError } from "@/lib/api";
 import {
+  CALIDAD_FOTO_GUARDADA,
+  LADO_MAX_FOTO_GUARDADA,
+  prepararFotoParaSubir,
+} from "@/lib/comprimirImagen";
+import {
   listarGaleria,
   subirFotoGaleria,
   eliminarFotoGaleria,
@@ -112,7 +117,8 @@ export function GaleriaPerfil({
     setSubiendo(true);
     try {
       for (const archivo of archivos) {
-        const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, archivo.name);
+        const lista = await prepararFotoParaSubir(archivo);
+        const subida = await apiUpload<{ url: string }>("/uploads", lista.blob, token, lista.nombre);
         const foto = await subirFotoGaleria(subida.url, token);
         setFotos((prev) => [foto, ...prev]);
       }
@@ -154,16 +160,18 @@ export function GaleriaPerfil({
       img.src = previewUrl;
       await cargada;
 
+      // Se achica igual que el resto de las fotos guardadas (nunca se agranda).
+      const escala = Math.min(1, LADO_MAX_FOTO_GUARDADA / Math.max(img.naturalWidth, img.naturalHeight));
       const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
+      canvas.width = Math.round(img.naturalWidth * escala);
+      canvas.height = Math.round(img.naturalHeight * escala);
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("No se pudo procesar la imagen");
       ctx.filter = filtroElegido.css;
-      ctx.drawImage(img, 0, 0);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
       const blob: Blob | null = await new Promise((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.9),
+        canvas.toBlob(resolve, "image/jpeg", CALIDAD_FOTO_GUARDADA),
       );
       if (!blob) throw new Error("No se pudo procesar la imagen");
 

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
+import { prepararFotoParaSubir } from "@/lib/comprimirImagen";
 import {
   IconBuildingStore,
   IconChevronLeft,
@@ -306,7 +307,10 @@ export default function ImpulsaPage() {
     setSubiendoFotos(true);
     try {
       const subidas = await Promise.all(
-        archivos.map((archivo) => apiUpload<{ url: string }>("/uploads", archivo, token, archivo.name)),
+        archivos.map(async (archivo) => {
+          const lista = await prepararFotoParaSubir(archivo);
+          return apiUpload<{ url: string }>("/uploads", lista.blob, token, lista.nombre);
+        }),
       );
       setFotos((prev) => [...prev, ...subidas.map((s) => s.url)]);
     } catch (err) {
