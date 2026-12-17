@@ -2,6 +2,7 @@
 
 // Ficha de una ruta de la comunidad: datos, valoración, comentarios y acciones.
 import { useState } from "react";
+import { IconDots, IconInfoCircle, IconShare } from "@tabler/icons-react";
 import { Hoja } from "@/components/Mapa/reportes/HojasReporte";
 import { compartirConLink } from "@/lib/compartir";
 import { mensajeDe } from "@/lib/reportes";
@@ -27,7 +28,8 @@ const ELEGIDA = "!border-text-accent !bg-text-accent/25 font-bold shadow-[0_0_0_
 const ACCION = `min-h-11 flex-1 px-1 py-2 ${OPCION}`;
 const PRINCIPAL_FILA = "min-h-11 flex-[2] rounded-xl bg-text-accent px-2 py-2 text-sm font-extrabold text-black active:scale-95";
 const FILA = `flex min-h-11 w-full items-center justify-between px-3 py-2 text-left text-[13px] ${OPCION}`;
-const TITULO = "pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-wider text-text-secondary";
+const CHIP = "rounded-full border border-border-accent px-2.5 py-1 text-xs";
+const TITULO ="pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-wider text-text-secondary";
 
 type Denuncia = { tipo: "ruta" } | { tipo: "comentario"; id: number } | null;
 
@@ -52,6 +54,8 @@ export function FichaRuta({
   const [verFoto, setVerFoto] = useState(false);
   const [vista, setVista] = useState<"ficha" | "valorar">("ficha");
   const [verComentarios, setVerComentarios] = useState(false);
+  const [verInfo, setVerInfo] = useState(false);
+  const [verMenu, setVerMenu] = useState(false);
 
   async function hacer(accion: () => Promise<void>, exito?: string) {
     setOcupado(true);
@@ -188,34 +192,45 @@ export function FichaRuta({
         </span>
       </div>
 
-      <div className="mt-2 flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-text-accent text-xs font-extrabold text-black"
-        >
-          {(ruta.propia ? "T" : ruta.autor.trim().charAt(0) || "?").toUpperCase()}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-text-primary">
+        <span className={CHIP}>
+          <b>{km}</b> km
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-bold leading-tight text-text-primary">{ruta.propia ? "Tu ruta" : ruta.autor}</p>
-          <p className="text-[11px] leading-tight text-text-secondary">{ruta.propia ? "La publicaste tú" : "Publicó la ruta"}</p>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-primary">
-        <span>
-          <b>{km}</b> <span className="text-text-secondary">km</span>
-        </span>
-        <span>
+        <span className={CHIP}>{nombreSuperficie(ruta.superficie)}</span>
+        <span className={CHIP}>
           {ruta.satisfechos == null ? (
             <span className="text-text-secondary">Sin valoraciones</span>
           ) : (
             <>
-              😊 <b>{ruta.satisfechos}%</b> <span className="text-text-secondary">satisfechos ({ruta.cantidad})</span>
+              😊 <b>{ruta.satisfechos}%</b> · {ruta.cantidad}
             </>
           )}
         </span>
-        <span className="text-text-secondary">{nombreSuperficie(ruta.superficie)}</span>
+        <button
+          type="button"
+          aria-label="Más información de esta ruta"
+          aria-expanded={verInfo}
+          onClick={() => setVerInfo((v) => !v)}
+          className={`flex h-7 w-7 items-center justify-center rounded-full border text-text-secondary ${verInfo ? "border-text-accent text-text-accent" : "border-border-accent"}`}
+        >
+          <IconInfoCircle size={16} />
+        </button>
       </div>
+      {verInfo && (
+        <p className="mt-2 rounded-xl border border-border px-3 py-2 text-[11px] leading-snug text-text-secondary">
+          El inicio y el final de la ruta no se muestran, por privacidad de quien la publicó. Es orientativa: no garantiza que sea segura.
+        </p>
+      )}
+
+      <p className="mt-2 flex items-center gap-1.5 text-[11px] text-text-secondary">
+        <span
+          aria-hidden="true"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-text-accent text-[10px] font-extrabold text-black"
+        >
+          {(ruta.propia ? "T" : ruta.autor.trim().charAt(0) || "?").toUpperCase()}
+        </span>
+        <span className="truncate">{ruta.propia ? "Tu ruta" : `Por ${ruta.autor}`}</span>
+      </p>
 
       {ruta.fotoMini && ruta.foto && (
         <>
@@ -248,10 +263,40 @@ export function FichaRuta({
         >
           {ruta.favorita ? "★" : "☆"}
         </button>
-        <button type="button" disabled={ocupado} onClick={() => void compartir()} className={`${ACCION} flex-none px-3`}>
-          Compartir
+        <button
+          type="button"
+          disabled={ocupado}
+          aria-label="Compartir"
+          onClick={() => void compartir()}
+          className={`${ACCION} flex w-12 flex-none items-center justify-center`}
+        >
+          <IconShare size={18} />
         </button>
+        {!ruta.propia && (
+          <button
+            type="button"
+            aria-label="Más opciones"
+            aria-expanded={verMenu}
+            onClick={() => setVerMenu((v) => !v)}
+            className={`${ACCION} flex w-12 flex-none items-center justify-center ${verMenu ? ELEGIDA : ""}`}
+          >
+            <IconDots size={18} />
+          </button>
+        )}
       </div>
+      {verMenu && !ruta.propia && (
+        <button
+          type="button"
+          className={`${FILA} mt-2`}
+          onClick={() => {
+            setVerMenu(false);
+            setDenuncia({ tipo: "ruta" });
+          }}
+        >
+          <span>Reportar un problema con esta ruta</span>
+          <span aria-hidden="true" className="text-text-secondary">›</span>
+        </button>
+      )}
 
       <button
         type="button"
@@ -285,27 +330,29 @@ export function FichaRuta({
         </div>
       )}
 
-      {ruta.propia ? (
-        <p className="pt-3 text-xs text-text-secondary">No puedes valorar tu propia ruta.</p>
-      ) : (
-        <button type="button" onClick={() => setVista("valorar")} className={`${FILA} mt-2 !border-text-accent`}>
-          <span>{ruta.miValoracion ? `${SATISFACCION[ruta.miValoracion.satisfaccion - 1]?.emoji ?? "😊"} Tu valoración` : "😊 Valorar esta ruta"}</span>
-          <span aria-hidden="true" className="text-text-secondary">›</span>
-        </button>
+      {!ruta.propia && (
+        <>
+          <h3 className={TITULO}>{ruta.miValoracion ? "Tu valoración" : "¿Cómo te fue?"}</h3>
+          <div className="flex gap-1">
+            {SATISFACCION.map((s, i) => (
+              <button
+                key={s.nombre}
+                type="button"
+                aria-label={s.nombre}
+                aria-pressed={ruta.miValoracion?.satisfaccion === i + 1}
+                onClick={() => {
+                  setSatisfaccion(i + 1);
+                  setVista("valorar");
+                }}
+                className={`flex-1 py-2 text-xl leading-none ${OPCION} ${ruta.miValoracion?.satisfaccion === i + 1 ? ELEGIDA : ""}`}
+              >
+                {s.emoji}
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
-
-      <p className="pt-3 text-[11px] text-text-secondary">
-        El inicio y el final de la ruta no se muestran, por privacidad de quien la publicó. Es orientativa: no garantiza que sea segura.
-      </p>
-      {!ruta.propia && (
-        <button type="button" className={`${SECUNDARIO} mt-1 text-left`} onClick={() => setDenuncia({ tipo: "ruta" })}>
-          Reportar un problema con esta ruta
-        </button>
-      )}
-      <button type="button" className={SECUNDARIO} onClick={onCerrar}>
-        Cerrar
-      </button>
       <div aria-hidden="true" className="h-14" />
     </Hoja>
   );
