@@ -33,6 +33,7 @@ import { SelectorCompartirEmprendedor } from "@/components/Impulsa/SelectorCompa
 import { generarTarjetaCompartirEmprendedor } from "@/lib/tarjetaEmprendedor";
 import { BarraFormatoTexto } from "@/components/BarraFormatoTexto";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { useRecordado } from "@/lib/memoriaPantalla";
 import { compartirConLink } from "@/lib/compartir";
 
 // "directorio" = cuadrícula "Todos" (de ahí se abre cada negocio a pantalla
@@ -89,8 +90,8 @@ export default function ImpulsaPage() {
   const ultimoDeepLinkRef = useRef<string | null>(null);
 
   const [subTab, setSubTab] = useState<SubTab>("directorio");
-  const [directorio, setDirectorio] = useState<Emprendedor[]>([]);
-  const [misReacciones, setMisReacciones] = useState<number[]>([]);
+  const [directorio, setDirectorio] = useRecordado<Emprendedor[]>("impulsa", token, []);
+  const [misReacciones, setMisReacciones] = useRecordado<number[]>("impulsa-reacciones", token, []);
   const [miFicha, setMiFicha] = useState<Emprendedor | null>(null);
   const [form, setForm] = useState(FICHA_VACIA);
   const noAutofillNombreNegocio = useNoAutofill();
@@ -140,12 +141,13 @@ export default function ImpulsaPage() {
 
   async function cargarDirectorio() {
     try {
+      // Los dos pedidos salen juntos, para no sumar la espera de cada uno.
+      const pedidoMias = token ? listarMisReaccionesEmprendedores(token) : null;
+      // Si falla, el error se muestra al esperarlo más abajo.
+      pedidoMias?.catch(() => {});
       const lista = await apiGet<Emprendedor[]>("/emprendedores", null);
       setDirectorio(lista);
-      if (token) {
-        const mias = await listarMisReaccionesEmprendedores(token);
-        setMisReacciones(mias);
-      }
+      if (pedidoMias) setMisReacciones(await pedidoMias);
       return lista;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo cargar el directorio.");

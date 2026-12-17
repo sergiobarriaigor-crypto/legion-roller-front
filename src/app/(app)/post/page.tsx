@@ -24,6 +24,7 @@ import { generarTarjetaCompartirPost } from "@/lib/tarjetaPost";
 import { forzarHttps } from "@/lib/imagenDataUrl";
 import { compartirConLink } from "@/lib/compartir";
 import { Toast } from "@/components/Toast";
+import { useRecordado } from "@/lib/memoriaPantalla";
 
 const MAX_FOTOS_POR_POST = 3;
 const DURACION_MAXIMA_VIDEO_SEG = 50;
@@ -108,11 +109,11 @@ export default function PostPage() {
   // (`/post?ir=<id>`); se limpia en cuanto se encuentra su tarjeta.
   const irAlPostRef = useRef<number | null>(null);
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [misReacciones, setMisReacciones] = useState<number[]>([]);
+  const [posts, setPosts, yaVisto] = useRecordado<Post[]>("post", token, []);
+  const [misReacciones, setMisReacciones] = useRecordado<number[]>("post-reacciones", token, []);
   const [error, setError] = useState("");
   const [toastCompartir, setToastCompartir] = useState<string | null>(null);
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(!yaVisto);
 
   const [mostrarCompose, setMostrarCompose] = useState(false);
   // El título/reseña viven en un contexto por encima de las 5 pestañas (ver
@@ -166,12 +167,13 @@ export default function PostPage() {
 
   async function cargar() {
     try {
+      // Los dos pedidos salen juntos, para no sumar la espera de cada uno.
+      const pedidoMias = token ? apiGet<number[]>("/posts/mis-reacciones", token) : null;
+      // Si falla, el error se muestra al esperarlo más abajo.
+      pedidoMias?.catch(() => {});
       const lista = await apiGet<Post[]>("/posts", null);
       setPosts(lista);
-      if (token) {
-        const mias = await apiGet<number[]>("/posts/mis-reacciones", token);
-        setMisReacciones(mias);
-      }
+      if (pedidoMias) setMisReacciones(await pedidoMias);
       return lista;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo cargar el feed.");
