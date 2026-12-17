@@ -8,7 +8,7 @@ export interface Post {
   titulo: string;
   resena: string;
   ubicacion: string | null;
-  tipo: "foto" | "video";
+  tipo: "foto" | "video" | "carrusel";
   fotos: string[];
   videoUrl: string | null;
   createdAt: string;

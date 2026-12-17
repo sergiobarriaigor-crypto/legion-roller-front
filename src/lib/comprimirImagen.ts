@@ -12,7 +12,10 @@ import { aplicarTransformCanvas, dimensionesTransformadas, leerOrientacionExif }
 const LADO_MAX_FOTO_CHAT = 1600;
 const CALIDAD_FOTO_CHAT = 0.82;
 
-export async function comprimirFotoChat(archivo: File): Promise<Blob> {
+export async function comprimirFotoChat(
+  archivo: File,
+  { ladoMax = LADO_MAX_FOTO_CHAT, calidad = CALIDAD_FOTO_CHAT }: { ladoMax?: number; calidad?: number } = {},
+): Promise<Blob> {
   let orientacion = 1;
   try {
     orientacion = leerOrientacionExif(await archivo.arrayBuffer());
@@ -32,7 +35,7 @@ export async function comprimirFotoChat(archivo: File): Promise<Blob> {
         img.naturalWidth,
         img.naturalHeight,
       );
-      const escala = Math.min(1, LADO_MAX_FOTO_CHAT / anchoOriginal, LADO_MAX_FOTO_CHAT / altoOriginal);
+      const escala = Math.min(1, ladoMax / anchoOriginal, ladoMax / altoOriginal);
       const ancho = Math.round(anchoOriginal * escala);
       const alto = Math.round(altoOriginal * escala);
       const canvas = document.createElement("canvas");
@@ -49,7 +52,7 @@ export async function comprimirFotoChat(archivo: File): Promise<Blob> {
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("No se pudo comprimir la imagen"))),
         "image/jpeg",
-        CALIDAD_FOTO_CHAT,
+        calidad,
       );
     };
     img.onerror = () => {
