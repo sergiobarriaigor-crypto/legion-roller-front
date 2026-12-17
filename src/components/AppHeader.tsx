@@ -104,11 +104,14 @@ export function AppHeader() {
     return () => clearInterval(intervalo);
   }, [token, sesion?.rol]);
 
+  const esAdmin = sesion?.rol === "admin";
   const activarNotificaciones = useCallback(async () => {
     if (!token || activandoPush) return;
     setActivandoPush(true);
     try {
-      const ok = Capacitor.isNativePlatform() ? await suscribirPushNativo(token) : await suscribirPush(token);
+      const ok = Capacitor.isNativePlatform()
+        ? await suscribirPushNativo(token, esAdmin)
+        : await suscribirPush(token);
       if (ok) setPushActivo(true);
     } catch (e) {
       // el usuario puede reintentar tocando el botón de nuevo
@@ -116,7 +119,7 @@ export function AppHeader() {
     } finally {
       setActivandoPush(false);
     }
-  }, [token, activandoPush]);
+  }, [token, activandoPush, esAdmin]);
 
   // Recuerda para qué token nativo ya se intentó el registro automático en
   // esta apertura de la app (vive solo en memoria: se resetea solo con

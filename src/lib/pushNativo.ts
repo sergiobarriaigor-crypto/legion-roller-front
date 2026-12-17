@@ -20,30 +20,48 @@ const CLAVE_ULTIMO_TOKEN = "legion-roller-token-push-nativo";
 // de bloqueo, no solo en la barra de notificaciones.
 const CANAL_ALERTAS = "legion_alertas";
 
-async function crearCanalAlertas(): Promise<void> {
-  await PushNotifications.createChannel({
-    id: CANAL_ALERTAS,
-    name: "Alertas de Legión",
-    description: "Mensajes, rodadas y novedades importantes",
-    importance: 5,
-    visibility: 1,
-    vibration: true,
-    lights: true,
-  });
+// Un canal por categoría: son los que ve la persona en Ajustes de Android →
+// Apps → Legión Roller → Notificaciones, y desde ahí puede silenciar uno sin
+// perder los demás. Los ids deben coincidir con CATEGORIAS_PUSH del servidor
+// (backend/src/notificaciones-push/categorias-push.ts). El canal general
+// (CANAL_ALERTAS) se mantiene para los avisos sin categoría.
+const CANALES_PUSH = [
+  { id: CANAL_ALERTAS, name: "Alertas de Legión", description: "Avisos generales", importance: 5 },
+  { id: "legion_chat", name: "Chat", description: "Mensajes directos y grupales", importance: 5 },
+  { id: "legion_comunidad", name: "Comunidad", description: "Comentarios, menciones y etiquetas", importance: 4 },
+  { id: "legion_agenda", name: "Agenda", description: "Rodadas y actividades", importance: 4 },
+  { id: "legion_rutas", name: "Rutas y video", description: "Revisión de rutas y video 3D", importance: 4 },
+  { id: "legion_impulsa", name: "Impulsa", description: "Reseñas de emprendimientos", importance: 4 },
+  { id: "legion_seguridad", name: "Seguridad", description: "SOS y avisos de emergencia", importance: 5 },
+  { id: "legion_admin", name: "Administración", description: "Solo para administradores", importance: 4 },
+] as const;
+
+// El canal de Administración solo se crea para administradores: al resto no
+// les llega nada por ahí y no tiene sentido que lo vean en sus ajustes.
+async function crearCanalAlertas(esAdmin: boolean): Promise<void> {
+  for (const canal of CANALES_PUSH) {
+    if (canal.id === "legion_admin" && !esAdmin) continue;
+    await PushNotifications.createChannel({
+      ...canal,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+    });
+  }
 }
 
 export function estaSuscritoNativo(): boolean {
   return Capacitor.isNativePlatform() && localStorage.getItem(CLAVE_ULTIMO_TOKEN) !== null;
 }
 
-export async function suscribirPushNativo(token: string | null): Promise<boolean> {
+export async function suscribirPushNativo(token: string | null, esAdmin = false): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false;
 
   const permiso = await PushNotifications.requestPermissions();
   console.log("[push-nativo] permiso:", permiso.receive);
   if (permiso.receive !== "granted") return false;
 
-  await crearCanalAlertas();
+  await crearCanalAlertas(esAdmin);
 
   // Si esta función ya se llamó antes en esta misma sesión de la app (p.
   // ej. el usuario tocó la campanita más de una vez), hay que sacar los
