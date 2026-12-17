@@ -11,22 +11,37 @@ import {
   IconAlertTriangle,
   IconArrowLeft,
   IconArrowRight,
+  IconMusic,
+  IconPencil,
   IconPhotoPlus,
   IconPlayerPlayFilled,
+  IconTag,
   IconX,
 } from "@tabler/icons-react";
 import { ApiError, apiPatch, apiPost, apiUpload } from "@/lib/api";
 import { elegirMediosDeGaleriaNativa, elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
 import {
   MAX_ELEMENTOS_CARRUSEL,
+  MAX_ETIQUETAS_CARRUSEL,
   MAX_SEG_VIDEO_CARRUSEL,
   MAX_VIDEOS_CARRUSEL,
   MIN_ELEMENTOS_CARRUSEL,
+  SEG_MUSICA_CARRUSEL,
   esVideoArchivo,
   esVideoUrl,
+  medirProporcion,
   prepararFotoCarrusel,
   prepararVideoCarrusel,
+  textoMomento,
 } from "@/lib/carrusel";
+import { CANCIONES_HISTORIA } from "@/lib/musicaHistorias";
+import { SelectorMusicaHistoria } from "@/components/Historias/SelectorMusicaHistoria";
+import {
+  AJUSTE_NEUTRO,
+  EditorElementoCarrusel,
+  type AjusteFoto,
+  type EtiquetaEditor,
+} from "@/components/EditorElementoCarrusel";
 import type { Post } from "@/lib/posts";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 import { useNoAutofill } from "@/lib/useNoAutofill";
@@ -42,6 +57,10 @@ interface Elemento {
   estado: Estado;
   progreso: number;
   mensaje?: string;
+  // La foto sin retoques (si se le puso filtro o se encuadró) y lo que se eligió.
+  original?: string;
+  ajuste: AjusteFoto;
+  etiquetas: EtiquetaEditor[];
 }
 
 const MS_PARA_ARRASTRAR = 350;
@@ -50,8 +69,17 @@ const TITULO_PREDETERMINADO = "Comparto mi experiencia 🛼";
 let contador = 0;
 const nuevoId = () => `el-${Date.now()}-${contador++}`;
 
-function desdeUrl(url: string): Elemento {
-  return { id: nuevoId(), esVideo: esVideoUrl(url), vista: url, url, estado: "listo", progreso: 100 };
+function desdeUrl(url: string, etiquetas: EtiquetaEditor[] = []): Elemento {
+  return {
+    id: nuevoId(),
+    esVideo: esVideoUrl(url),
+    vista: url,
+    url,
+    estado: "listo",
+    progreso: 100,
+    ajuste: AJUSTE_NEUTRO,
+    etiquetas,
+  };
 }
 
 function mover<T>(lista: T[], desde: number, hasta: number): T[] {
@@ -75,7 +103,40 @@ export function EditorCarrusel({
   onGuardado: () => void;
 }) {
   const editando = !!post;
-  const [elementos, setElementos] = useState<Elemento[]>(() => (post ? post.fotos.map(desdeUrl) : []));
+  const [elementos, setElementos] = useState<Elemento[]>(() =>
+    post
+      ? post.fotos.map((url, i) =>
+          desdeUrl(
+            url,
+            (post.etiquetas ?? [])
+              .filter((e) => e.indice === i)
+              .map((e) => ({
+                miembroId: e.miembroId,
+                nombre: e.nombre,
+                x: e.x,
+                y: e.y,
+              }))
+          )
+        )
+      : []
+  );
+  const [musica, setMusica] = useState<{
+    id: string;
+    nombre: string;
+    inicioSeg: number;
+  } | null>(() =>
+    post?.musicaId
+      ? {
+          id: post.musicaId,
+          nombre: CANCIONES_HISTORIA.find((c) => c.id === post.musicaId)?.nombre ?? "Canción",
+          inicioSeg: post.musicaInicioSeg ?? 0,
+        }
+      : null
+  );
+  const [selectorMusica, setSelectorMusica] = useState(false);
+  const [elementoEditado, setElementoEditado] = useState<string | null>(null);
+  // Forma del marco del carrusel: la define el primer elemento.
+  const [ratioMarco, setRatioMarco] = useState(4 / 5);
   const [titulo, setTitulo] = useState(post?.titulo ?? "");
   const [resena, setResena] = useState(post?.resena ?? "");
   const [aviso, setAviso] = useState("");
@@ -105,8 +166,27 @@ export function EditorCarrusel({
     elementosRef.current = elementos;
   }, [elementos]);
   const abortar = useRef(new AbortController());
+  const primero = elementos[0];
+  const primeroVista = primero?.vista;
+  const primeroEsVideo = primero?.esVideo ?? false;
+  useEffect(() => {
+    if (!primeroVista) return;
+    let vigente = true;
+    medirProporcion(primeroVista, primeroEsVideo).then((r) => {
+      if (vigente && r) setRatioMarco(r);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [primeroVista, primeroEsVideo]);
   const cola = useRef<Promise<void>>(Promise.resolve());
-  const arrastreRef = useRef<{ id: string; temporizador: ReturnType<typeof setTimeout> | null; activo: boolean; x: number; y: number } | null>(null);
+  const arrastreRef = useRef<{
+    id: string;
+    temporizador: ReturnType<typeof setTimeout> | null;
+    activo: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
 
   // Al cerrar el editor se corta lo que siga en marcha. El control se crea en el
   // efecto (y no al declararlo) para que sobreviva al doble montaje del modo de prueba.
@@ -141,10 +221,12 @@ export function EditorCarrusel({
       if (antes && (Math.abs(antes.left - pos.left) > 1 || Math.abs(antes.top - pos.top) > 1)) {
         nodo.animate(
           [
-            { transform: `translate(${antes.left - pos.left}px, ${antes.top - pos.top}px)` },
+            {
+              transform: `translate(${antes.left - pos.left}px, ${antes.top - pos.top}px)`,
+            },
             { transform: "translate(0, 0)" },
           ],
-          { duration: 220, easing: "ease-out" },
+          { duration: 220, easing: "ease-out" }
         );
       }
     });
@@ -164,7 +246,9 @@ export function EditorCarrusel({
         blob = preparado.blob;
         nombre = `video-${id}.${preparado.blob.type === "video/webm" ? "webm" : "mp4"}`;
         if (preparado.recortado) {
-          setAviso(`Un video duraba más de ${MAX_SEG_VIDEO_CARRUSEL} segundos: se usaron los primeros ${MAX_SEG_VIDEO_CARRUSEL}.`);
+          setAviso(
+            `Un video duraba más de ${MAX_SEG_VIDEO_CARRUSEL} segundos: se usaron los primeros ${MAX_SEG_VIDEO_CARRUSEL}.`
+          );
         }
       } else {
         blob = await prepararFotoCarrusel(archivo);
@@ -211,7 +295,7 @@ export function EditorCarrusel({
       setError(
         sobraron > 0
           ? `El carrusel admite hasta ${MAX_ELEMENTOS_CARRUSEL} fotos y videos: se agregaron los primeros.`
-          : `El carrusel admite hasta ${MAX_VIDEOS_CARRUSEL} videos: los videos de más no se agregaron.`,
+          : `El carrusel admite hasta ${MAX_VIDEOS_CARRUSEL} videos: los videos de más no se agregaron.`
       );
     }
     const nuevos = aceptados.map(({ archivo, esVideo }) => ({
@@ -223,6 +307,8 @@ export function EditorCarrusel({
         url: null,
         estado: "preparando" as Estado,
         progreso: 0,
+        ajuste: AJUSTE_NEUTRO,
+        etiquetas: [] as EtiquetaEditor[],
       },
     }));
     setElementos((prev) => [...prev, ...nuevos.map((n) => n.elemento)]);
@@ -280,10 +366,10 @@ export function EditorCarrusel({
       if (!soltar) return;
       if (a.activo) {
         // Al soltar, el elemento cae en su lugar con un pequeño rebote.
-        tilesRef.current.get(id)?.animate(
-          [{ transform: "scale(1.12)" }, { transform: "scale(1)" }],
-          { duration: 220, easing: "cubic-bezier(0.3, 1.6, 0.5, 1)" },
-        );
+        tilesRef.current.get(id)?.animate([{ transform: "scale(1.12)" }, { transform: "scale(1)" }], {
+          duration: 220,
+          easing: "cubic-bezier(0.3, 1.6, 0.5, 1)",
+        });
       } else {
         // Un toque corto (sin arrastre) selecciona, para mostrar las flechas.
         setSeleccionado((s) => (s === id ? null : id));
@@ -321,7 +407,15 @@ export function EditorCarrusel({
       a.activo = true;
       a.temporizador = null;
       setSeleccionado(null);
-      setFantasma({ id, dx: a.x - caja.left, dy: a.y - caja.top, w: caja.width, h: caja.height, x: a.x, y: a.y });
+      setFantasma({
+        id,
+        dx: a.x - caja.left,
+        dy: a.y - caja.top,
+        w: caja.width,
+        h: caja.height,
+        x: a.x,
+        y: a.y,
+      });
       navigator.vibrate?.(15);
     }, MS_PARA_ARRASTRAR);
   }
@@ -350,6 +444,17 @@ export function EditorCarrusel({
       resena: resena.trim(),
       tipo: "carrusel" as const,
       fotos: listos.map((el) => el.url as string),
+      // null quita la canción al editar.
+      musicaId: musica?.id ?? null,
+      musicaInicioSeg: musica ? musica.inicioSeg : null,
+      etiquetas: listos.flatMap((el, i) =>
+        el.etiquetas.map((e) => ({
+          indice: i,
+          miembroId: e.miembroId,
+          x: e.x,
+          y: e.y,
+        }))
+      ),
     };
     try {
       if (post) await apiPatch(`/posts/${post.id}`, cuerpo, token);
@@ -405,7 +510,7 @@ export function EditorCarrusel({
           <span className="text-sm font-semibold text-text-primary">
             {elementos.length}/{MAX_ELEMENTOS_CARRUSEL} elementos · {videos}/{MAX_VIDEOS_CARRUSEL} videos
           </span>
-          <span>Mantén presionado un elemento para cambiar el orden</span>
+          <span>Toca un elemento para editarlo · Mantén presionado para cambiar el orden</span>
         </div>
 
         <div ref={rejillaRef} className="grid grid-cols-3 gap-1.5">
@@ -436,14 +541,28 @@ export function EditorCarrusel({
                 />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={el.vista} alt="" draggable={false} className="pointer-events-none h-full w-full object-cover" />
+                <img
+                  src={el.vista}
+                  alt=""
+                  draggable={false}
+                  className="pointer-events-none h-full w-full object-cover"
+                />
               )}
               {el.esVideo && el.estado === "listo" && (
-                <IconPlayerPlayFilled size={18} className="pointer-events-none absolute inset-0 m-auto text-white drop-shadow" />
+                <IconPlayerPlayFilled
+                  size={18}
+                  className="pointer-events-none absolute inset-0 m-auto text-white drop-shadow"
+                />
               )}
               <span className="pointer-events-none absolute left-1 top-1 rounded-full bg-page-bg/75 px-1.5 text-[10px] font-bold text-text-primary">
                 {i === 0 ? "Portada" : i + 1}
               </span>
+              {el.etiquetas.length > 0 && seleccionado !== el.id && (
+                <span className="pointer-events-none absolute bottom-1 right-1 flex items-center gap-0.5 rounded-full bg-page-bg/75 px-1.5 text-[10px] font-bold text-text-primary">
+                  <IconTag size={10} />
+                  {el.etiquetas.length}
+                </span>
+              )}
               {(el.estado === "preparando" || el.estado === "subiendo") && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-page-bg/65 text-[11px] font-semibold text-text-primary">
                   <span>{el.estado === "preparando" ? (el.esVideo ? "Reduciendo" : "Preparando") : "Subiendo"}</span>
@@ -466,7 +585,10 @@ export function EditorCarrusel({
                 <IconX size={13} />
               </button>
               {seleccionado === el.id && (
-                <div className="absolute bottom-1 left-1/2 flex -translate-x-1/2 gap-1" onPointerDown={(e) => e.stopPropagation()}>
+                <div
+                  className="absolute bottom-1 left-1/2 flex -translate-x-1/2 gap-1"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
                   <button
                     type="button"
                     disabled={i === 0}
@@ -476,6 +598,16 @@ export function EditorCarrusel({
                   >
                     <IconArrowLeft size={13} />
                   </button>
+                  {el.estado === "listo" && el.url && (
+                    <button
+                      type="button"
+                      onClick={() => setElementoEditado(el.id)}
+                      aria-label="Editar"
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-fill-primary text-on-primary"
+                    >
+                      <IconPencil size={13} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={i === elementos.length - 1}
@@ -499,6 +631,43 @@ export function EditorCarrusel({
               <span className="text-xs font-semibold text-text-primary">Agregar</span>
               <span>Caben {caben} más</span>
               <span>{soloFotos ? "solo fotos" : `hasta ${Math.min(videosCaben, caben)} videos`}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 rounded-app border border-border px-3 py-2">
+          <IconMusic size={18} className="shrink-0 text-text-accent" />
+          {musica ? (
+            <>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-text-primary">{musica.nombre}</p>
+                <p className="text-xs text-text-secondary">
+                  Desde {textoMomento(musica.inicioSeg)} · suena {SEG_MUSICA_CARRUSEL} s
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectorMusica(true)}
+                className="text-xs font-semibold text-text-accent"
+              >
+                Cambiar
+              </button>
+              <button
+                type="button"
+                onClick={() => setMusica(null)}
+                aria-label="Quitar música"
+                className="text-text-secondary"
+              >
+                <IconX size={16} />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSelectorMusica(true)}
+              className="flex-1 text-left text-sm text-text-secondary"
+            >
+              Agregar música <span className="text-text-muted">(opcional)</span>
             </button>
           )}
         </div>
@@ -540,6 +709,51 @@ export function EditorCarrusel({
           </p>
         )}
       </div>
+
+      {selectorMusica && (
+        <SelectorMusicaHistoria
+          duracionHistoriaSeg={SEG_MUSICA_CARRUSEL}
+          destino="el carrusel"
+          onSeleccionar={(c, inicioSeg) => {
+            setMusica({ id: c.id, nombre: c.nombre, inicioSeg });
+            setSelectorMusica(false);
+          }}
+          onCerrar={() => setSelectorMusica(false)}
+        />
+      )}
+
+      {elementoEditado &&
+        (() => {
+          const el = elementos.find((x) => x.id === elementoEditado);
+          if (!el || !el.url) return null;
+          const urlActual: string = el.url;
+          const enOtros = elementos.reduce((n, x) => (x.id === el.id ? n : n + x.etiquetas.length), 0);
+          return (
+            <EditorElementoCarrusel
+              key={el.id}
+              token={token}
+              esVideo={el.esVideo}
+              urlOriginal={el.original ?? urlActual}
+              urlActual={urlActual}
+              ajusteInicial={el.ajuste}
+              etiquetasIniciales={el.etiquetas}
+              ratio={ratioMarco}
+              etiquetasLibres={MAX_ETIQUETAS_CARRUSEL - enOtros}
+              onCerrar={() => setElementoEditado(null)}
+              onListo={(r) => {
+                if (r.url !== urlActual && el.vista.startsWith("blob:")) URL.revokeObjectURL(el.vista);
+                actualizar(el.id, {
+                  url: r.url,
+                  vista: r.url,
+                  original: el.original ?? (r.url !== urlActual ? urlActual : undefined),
+                  ajuste: r.ajuste,
+                  etiquetas: r.etiquetas,
+                });
+                setElementoEditado(null);
+              }}
+            />
+          );
+        })()}
 
       {fantasma &&
         (() => {

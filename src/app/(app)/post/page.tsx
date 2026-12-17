@@ -808,6 +808,9 @@ export default function PostPage() {
               <CarruselMedios
                 medios={p.fotos}
                 alt={p.titulo}
+                etiquetas={p.etiquetas}
+                musicaId={p.musicaId}
+                musicaInicioSeg={p.musicaInicioSeg}
                 // Doble toque = me gusta (nunca lo quita: para eso está el corazón de abajo).
                 onDobleToque={
                   puedeInteractuar

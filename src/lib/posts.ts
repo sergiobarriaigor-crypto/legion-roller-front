@@ -1,5 +1,15 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 
+// Persona etiquetada en una foto o video de un carrusel. x e y van de 0 a 1,
+// medidos desde la esquina de arriba a la izquierda del elemento.
+export interface EtiquetaPost {
+  indice: number;
+  miembroId: number;
+  nombre: string;
+  x: number;
+  y: number;
+}
+
 export interface Post {
   id: number;
   autorId: number;
@@ -11,6 +21,10 @@ export interface Post {
   tipo: "foto" | "video" | "carrusel";
   fotos: string[];
   videoUrl: string | null;
+  // Solo carrusel: canción del catálogo de la app y personas etiquetadas.
+  musicaId?: string | null;
+  musicaInicioSeg?: number | null;
+  etiquetas?: EtiquetaPost[];
   createdAt: string;
   diasRestantes: number;
   reaccionesCount: number;

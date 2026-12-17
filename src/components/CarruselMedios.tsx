@@ -5,10 +5,21 @@
 // marco para todos. Los videos parten solos y sin sonido cuando se ven; un botón
 // activa el sonido. Contador arriba y puntitos abajo. Gestos: pellizcar con dos
 // dedos agranda la foto o el video y al soltar vuelve a su tamaño; doble toque
-// da "me gusta" (con un corazón animado).
+// da "me gusta" (con un corazón animado). Puede llevar personas etiquetadas (al
+// tocar el nombre se abre su perfil) y una canción de fondo (con un botón para
+// escucharla: el teléfono no deja que suene sola).
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
-import { IconHeartFilled, IconVolume, IconVolumeOff } from "@tabler/icons-react";
-import { esVideoUrl } from "@/lib/carrusel";
+import Link from "next/link";
+import {
+  IconHeartFilled,
+  IconPlayerPauseFilled,
+  IconPlayerPlayFilled,
+  IconVolume,
+  IconVolumeOff,
+} from "@tabler/icons-react";
+import { SEG_MUSICA_CARRUSEL, esVideoUrl } from "@/lib/carrusel";
+import { CANCIONES_HISTORIA } from "@/lib/musicaHistorias";
+import type { EtiquetaPost } from "@/lib/posts";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 // Formatos que acepta Instagram: de vertical 3:4 a horizontal 1,91:1.
@@ -18,6 +29,9 @@ const RATIO_MAX = 1.91;
 const ZOOM_MAXIMO = 4;
 const MS_DOBLE_TOQUE = 320;
 const PX_DOBLE_TOQUE = 40;
+
+// La canción que suena ahora: al empezar otra, esta se detiene.
+let musicaActiva: HTMLAudioElement | null = null;
 
 function MedioVideo({
   url,
@@ -70,7 +84,7 @@ function MedioVideo({
       playsInline
       preload={cerca ? "metadata" : "none"}
       onLoadedMetadata={alCargarMetadatos}
-      className="h-full w-full shrink-0 snap-center object-cover"
+      className="h-full w-full object-cover"
     />
   );
 }
@@ -104,11 +118,17 @@ export function CarruselMedios({
   medios,
   alt,
   onDobleToque,
+  etiquetas,
+  musicaId,
+  musicaInicioSeg,
 }: {
   medios: string[];
   alt: string;
   // Con un doble toque. Sin esta función, el doble toque no hace nada.
   onDobleToque?: () => void;
+  etiquetas?: EtiquetaPost[];
+  musicaId?: string | null;
+  musicaInicioSeg?: number | null;
 }) {
   const marcoRef = useRef<HTMLDivElement>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
@@ -119,6 +139,54 @@ export function CarruselMedios({
   const corazonRef = useRef<HTMLDivElement>(null);
   const dobleToqueRef = useRef(onDobleToque);
   const ultimoDisparoRef = useRef(0);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [sonandoMusica, setSonandoMusica] = useState(false);
+  const cancion = musicaId ? CANCIONES_HISTORIA.find((c) => c.id === musicaId) : undefined;
+  const inicioMusica = musicaInicioSeg ?? 0;
+
+  // La canción se detiene si el carrusel sale de la pantalla o se cierra.
+  useEffect(() => {
+    if (!visible) audioRef.current?.pause();
+  }, [visible]);
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      audio?.pause();
+      if (musicaActiva === audio) musicaActiva = null;
+    };
+  }, []);
+
+  function alternarMusica() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    if (musicaActiva && musicaActiva !== audio) musicaActiva.pause();
+    if (audio.currentTime < inicioMusica || audio.currentTime >= inicioMusica + SEG_MUSICA_CARRUSEL) {
+      audio.currentTime = inicioMusica;
+    }
+    setConSonido(false);
+    audio.play().then(
+      () => {
+        musicaActiva = audio;
+      },
+      () => setSonandoMusica(false)
+    );
+  }
+
+  // Suena un fragmento de la canción y vuelve a empezar desde el segundo elegido.
+  function alAvanzarMusica() {
+    const audio = audioRef.current;
+    if (audio && audio.currentTime >= inicioMusica + SEG_MUSICA_CARRUSEL) audio.currentTime = inicioMusica;
+  }
+  function alTerminarMusica() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = inicioMusica;
+    audio.play().catch(() => {});
+  }
 
   useEffect(() => {
     dobleToqueRef.current = onDobleToque;
@@ -138,7 +206,7 @@ export function CarruselMedios({
         { opacity: 1, transform: "scale(1)", offset: 0.6 },
         { opacity: 0, transform: "scale(1)" },
       ],
-      { duration: 800, easing: "ease-out" },
+      { duration: 800, easing: "ease-out" }
     );
   }
 
@@ -147,13 +215,21 @@ export function CarruselMedios({
   useEffect(() => {
     const el = contenedorRef.current;
     if (!el) return;
-    type Pellizco = { dist0: number; mx: number; my: number; objetivo: HTMLElement };
+    type Pellizco = {
+      dist0: number;
+      mx: number;
+      my: number;
+      objetivo: HTMLElement;
+    };
     let pellizco: Pellizco | null = null;
     let inicio: { x: number; y: number; t: number } | null = null;
     let ultimo: { x: number; y: number; t: number } | null = null;
 
     const distancia = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const medio = (t: TouchList) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    const medio = (t: TouchList) => ({
+      x: (t[0].clientX + t[1].clientX) / 2,
+      y: (t[0].clientY + t[1].clientY) / 2,
+    });
 
     const alEmpezar = (e: TouchEvent) => {
       if (e.touches.length === 2) {
@@ -171,7 +247,11 @@ export function CarruselMedios({
         ultimo = null;
         if (e.cancelable) e.preventDefault();
       } else if (e.touches.length === 1 && !pellizco) {
-        inicio = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+        inicio = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          t: Date.now(),
+        };
       }
     };
 
@@ -179,7 +259,9 @@ export function CarruselMedios({
       if (pellizco && e.touches.length >= 2) {
         const escala = Math.min(ZOOM_MAXIMO, Math.max(1, distancia(e.touches) / pellizco.dist0));
         const m = medio(e.touches);
-        pellizco.objetivo.style.transform = `translate(${m.x - pellizco.mx}px, ${m.y - pellizco.my}px) scale(${escala})`;
+        pellizco.objetivo.style.transform = `translate(${m.x - pellizco.mx}px, ${
+          m.y - pellizco.my
+        }px) scale(${escala})`;
         if (e.cancelable) e.preventDefault();
         return;
       }
@@ -220,7 +302,11 @@ export function CarruselMedios({
       }
       const toque = { x: t.clientX, y: t.clientY, t: ahora };
       inicio = null;
-      if (ultimo && ahora - ultimo.t < MS_DOBLE_TOQUE && Math.hypot(toque.x - ultimo.x, toque.y - ultimo.y) < PX_DOBLE_TOQUE) {
+      if (
+        ultimo &&
+        ahora - ultimo.t < MS_DOBLE_TOQUE &&
+        Math.hypot(toque.x - ultimo.x, toque.y - ultimo.y) < PX_DOBLE_TOQUE
+      ) {
         ultimo = null;
         dispararDobleToque();
       } else {
@@ -291,31 +377,47 @@ export function CarruselMedios({
           data-no-swipe
           className="flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
         >
-          {medios.map((url, i) =>
-            esVideoUrl(url) ? (
-              <MedioVideo
-                key={url}
-                url={url}
-                activo={i === indice}
-                cerca={Math.abs(i - indice) <= 1}
-                visible={visible}
-                conSonido={conSonido}
-                onSonidoBloqueado={() => setConSonido(false)}
-                onProporcion={i === 0 ? definirRatio : undefined}
-              />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={url}
-                src={url}
-                alt={`${alt} (${i + 1}/${medios.length})`}
-                loading={i <= 1 ? "eager" : "lazy"}
-                decoding="async"
-                onLoad={i === 0 ? alCargarFoto : undefined}
-                className="h-full w-full shrink-0 snap-center object-cover"
-              />
-            ),
-          )}
+          {medios.map((url, i) => (
+            <div key={url} className="relative h-full w-full shrink-0 snap-center">
+              {esVideoUrl(url) ? (
+                <MedioVideo
+                  url={url}
+                  activo={i === indice}
+                  cerca={Math.abs(i - indice) <= 1}
+                  visible={visible}
+                  conSonido={conSonido}
+                  onSonidoBloqueado={() => setConSonido(false)}
+                  onProporcion={i === 0 ? definirRatio : undefined}
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={url}
+                  alt={`${alt} (${i + 1}/${medios.length})`}
+                  loading={i <= 1 ? "eager" : "lazy"}
+                  decoding="async"
+                  onLoad={i === 0 ? alCargarFoto : undefined}
+                  className="h-full w-full object-cover"
+                />
+              )}
+              {(etiquetas ?? [])
+                .filter((e) => e.indice === i)
+                .map((e) => (
+                  <Link
+                    key={e.miembroId}
+                    href={`/perfil/${e.miembroId}`}
+                    className="absolute max-w-[60%] truncate rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white"
+                    style={{
+                      left: `${Math.min(88, Math.max(12, e.x * 100))}%`,
+                      top: `${e.y * 100}%`,
+                      transform: "translate(-50%, -50%)",
+                    }}
+                  >
+                    @{e.nombre}
+                  </Link>
+                ))}
+            </div>
+          ))}
         </div>
 
         {onDobleToque && (
@@ -334,10 +436,37 @@ export function CarruselMedios({
           </span>
         )}
 
+        {cancion && (
+          <>
+            <audio
+              ref={audioRef}
+              src={cancion.archivo}
+              preload="none"
+              onPlay={() => setSonandoMusica(true)}
+              onPause={() => setSonandoMusica(false)}
+              onTimeUpdate={alAvanzarMusica}
+              onEnded={alTerminarMusica}
+            />
+            <button
+              type="button"
+              data-no-swipe
+              onClick={alternarMusica}
+              aria-label={sonandoMusica ? `Pausar ${cancion.nombre}` : `Escuchar ${cancion.nombre}`}
+              className="absolute bottom-2.5 left-2.5 flex h-8 max-w-[65%] items-center gap-1.5 rounded-full bg-page-bg/75 pl-2 pr-3 text-xs font-semibold text-text-primary"
+            >
+              {sonandoMusica ? <IconPlayerPauseFilled size={14} /> : <IconPlayerPlayFilled size={14} />}
+              <span className="truncate">{cancion.nombre}</span>
+            </button>
+          </>
+        )}
+
         {actualEsVideo && (
           <button
             type="button"
-            onClick={() => setConSonido((v) => !v)}
+            onClick={() => {
+              if (!conSonido) audioRef.current?.pause();
+              setConSonido((v) => !v);
+            }}
             aria-label={conSonido ? "Silenciar video" : "Activar sonido"}
             className="absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
           >
