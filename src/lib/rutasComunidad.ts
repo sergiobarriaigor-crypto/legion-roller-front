@@ -78,14 +78,73 @@ export interface ComentarioRuta {
   fecha: string;
 }
 
+// Evaluación ampliada (opcional). Cada aspecto va de 1 (peor) a 3 (mejor); `color`
+// es el punto que se muestra junto a la respuesta. Debe coincidir con el servidor.
+export type Aspecto = "pavimento" | "trafico" | "bajadas";
+export const ASPECTOS: { clave: Aspecto; nombre: string; opciones: { valor: 1 | 2 | 3; nombre: string; color: string }[] }[] = [
+  {
+    clave: "pavimento",
+    nombre: "Pavimento",
+    opciones: [
+      { valor: 1, nombre: "Malo", color: "#ff8a3d" },
+      { valor: 2, nombre: "Regular", color: "#e6c777" },
+      { valor: 3, nombre: "Bueno", color: "#6fd08c" },
+    ],
+  },
+  {
+    clave: "trafico",
+    nombre: "Tráfico",
+    opciones: [
+      { valor: 1, nombre: "Mucho", color: "#ff8a3d" },
+      { valor: 2, nombre: "Poco", color: "#e6c777" },
+      { valor: 3, nombre: "Nada", color: "#6fd08c" },
+    ],
+  },
+  {
+    clave: "bajadas",
+    nombre: "Bajadas",
+    opciones: [
+      { valor: 1, nombre: "Fuertes", color: "#ff8a3d" },
+      { valor: 2, nombre: "Suaves", color: "#e6c777" },
+      { valor: 3, nombre: "Sin", color: "#6fd08c" },
+    ],
+  },
+];
+export const ETIQUETAS_RUTA: { clave: string; nombre: string }[] = [
+  { clave: "bajadas_largas", nombre: "Bajadas largas" },
+  { clave: "poca_luz", nombre: "Poca luz" },
+  { clave: "pavimento_roto", nombre: "Pavimento roto" },
+  { clave: "mucha_gente", nombre: "Mucha gente" },
+  { clave: "buena_para_empezar", nombre: "Buena para empezar" },
+  { clave: "con_sombra", nombre: "Con sombra" },
+];
+export const nombreEtiqueta = (clave: string) => ETIQUETAS_RUTA.find((e) => e.clave === clave)?.nombre ?? clave;
+
+export interface AspectosRuta {
+  pavimento: { valor: number; cantidad: number } | null;
+  trafico: { valor: number; cantidad: number } | null;
+  bajadas: { valor: number; cantidad: number } | null;
+}
+
 export interface RutaDetalle extends Omit<RutaResumen, "resumen"> {
   descripcion: string;
   recomendaciones: string;
   puntos: PuntoRuta[];
   fotoMini: string | null;
   foto: string | null;
-  miValoracion: { estrellas: number; satisfaccion: number; comentario: string | null } | null;
+  miValoracion: {
+    estrellas: number;
+    satisfaccion: number;
+    comentario: string | null;
+    pavimento?: number | null;
+    trafico?: number | null;
+    bajadas?: number | null;
+    etiquetas?: string[];
+  } | null;
   comentarios: ComentarioRuta[];
+  // Resumen de la comunidad. Pueden faltar si el servidor aún no los entrega.
+  aspectos?: AspectosRuta;
+  etiquetas?: { clave: string; cantidad: number }[];
 }
 
 export interface PublicacionMia {
@@ -169,7 +228,15 @@ export const corregirRuta = (id: number, datos: DatosEditables, token: string) =
 export const retirarRuta = (id: number, token: string) => apiPost(`/rutas-comunidad/${id}/retirar`, {}, token);
 export const valorarRuta = (
   id: number,
-  datos: { estrellas: number; satisfaccion: number; comentario?: string },
+  datos: {
+    estrellas: number;
+    satisfaccion: number;
+    comentario?: string;
+    pavimento?: number;
+    trafico?: number;
+    bajadas?: number;
+    etiquetas?: string[];
+  },
   token: string,
 ) => apiPut(`/rutas-comunidad/${id}/valoracion`, datos, token);
 export const quitarValoracion = (id: number, token: string) => apiDelete(`/rutas-comunidad/${id}/valoracion`, token);

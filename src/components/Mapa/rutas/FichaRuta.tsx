@@ -7,6 +7,10 @@ import { Hoja } from "@/components/Mapa/reportes/HojasReporte";
 import { compartirConLink } from "@/lib/compartir";
 import { mensajeDe } from "@/lib/reportes";
 import {
+  ASPECTOS,
+  ETIQUETAS_RUTA,
+  nombreEtiqueta,
+  type Aspecto,
   colorDificultad,
   denunciarComentario,
   denunciarRuta,
@@ -54,6 +58,13 @@ export function FichaRuta({
   const [verFoto, setVerFoto] = useState(false);
   const [vista, setVista] = useState<"ficha" | "valorar">("ficha");
   const [verComentarios, setVerComentarios] = useState(false);
+  const [aspectos, setAspectos] = useState<Partial<Record<Aspecto, number>>>({
+    pavimento: ruta.miValoracion?.pavimento ?? undefined,
+    trafico: ruta.miValoracion?.trafico ?? undefined,
+    bajadas: ruta.miValoracion?.bajadas ?? undefined,
+  });
+  const [etiquetas, setEtiquetas] = useState<string[]>(ruta.miValoracion?.etiquetas ?? []);
+  const [verCampoComentario, setVerCampoComentario] = useState(Boolean(ruta.miValoracion?.comentario));
   const [verInfo, setVerInfo] = useState(false);
   const [verMenu, setVerMenu] = useState(false);
 
@@ -85,7 +96,15 @@ export function FichaRuta({
       // El servidor aún exige estrellas (1 a 5): se derivan de la carita elegida.
       await valorarRuta(
         ruta.id,
-        { estrellas: satisfaccion, satisfaccion, comentario: comentario.trim() || undefined },
+        {
+          estrellas: satisfaccion,
+          satisfaccion,
+          comentario: comentario.trim() || undefined,
+          pavimento: aspectos.pavimento,
+          trafico: aspectos.trafico,
+          bajadas: aspectos.bajadas,
+          etiquetas: etiquetas.length > 0 ? etiquetas : undefined,
+        },
         token,
       );
       await onCambio();
@@ -97,6 +116,9 @@ export function FichaRuta({
       await quitarValoracion(ruta.id, token);
       setSatisfaccion(0);
       setComentario("");
+      setAspectos({});
+      setEtiquetas([]);
+      setVerCampoComentario(false);
       await onCambio();
       setVista("ficha");
     }, "Se eliminó tu valoración.");
@@ -153,14 +175,59 @@ export function FichaRuta({
             </button>
           ))}
         </div>
-        <textarea
-          rows={3}
-          maxLength={500}
-          value={comentario}
-          onChange={(e) => setComentario(e.target.value)}
-          placeholder="Comenta el recorrido, el pavimento, la seguridad… (opcional)"
-          className="mt-3 w-full resize-none rounded-xl border border-border-accent bg-surface-2 px-3 py-2 text-[13px] text-text-primary"
-        />
+        <h3 className={TITULO}>Cuéntanos más · opcional</h3>
+        <div className="flex flex-col gap-1.5">
+          {ASPECTOS.map((a) => (
+            <div key={a.clave} role="group" aria-label={a.nombre} className="flex items-center gap-2">
+              <span className="w-[4.5rem] shrink-0 text-xs text-text-primary">{a.nombre}</span>
+              <div className="flex flex-1 gap-1">
+                {a.opciones.map((o) => (
+                  <button
+                    key={o.valor}
+                    type="button"
+                    aria-pressed={aspectos[a.clave] === o.valor}
+                    // Tocar la respuesta elegida la quita: contestar es opcional.
+                    onClick={() => setAspectos((p) => ({ ...p, [a.clave]: p[a.clave] === o.valor ? undefined : o.valor }))}
+                    className={`min-h-9 flex-1 rounded-full px-1 py-1.5 ${OPCION} ${aspectos[a.clave] === o.valor ? ELEGIDA : ""}`}
+                  >
+                    {o.nombre}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <h3 className={TITULO}>Lo que encontré</h3>
+        <div className="flex flex-wrap gap-1.5">
+          {ETIQUETAS_RUTA.map((e) => {
+            const puesta = etiquetas.includes(e.clave);
+            return (
+              <button
+                key={e.clave}
+                type="button"
+                aria-pressed={puesta}
+                onClick={() => setEtiquetas((p) => (p.includes(e.clave) ? p.filter((x) => x !== e.clave) : [...p, e.clave]))}
+                className={`min-h-9 rounded-full px-3 py-1.5 ${OPCION} ${puesta ? ELEGIDA : ""}`}
+              >
+                {e.nombre}
+              </button>
+            );
+          })}
+        </div>
+        {verCampoComentario ? (
+          <textarea
+            rows={3}
+            maxLength={500}
+            value={comentario}
+            onChange={(e) => setComentario(e.target.value)}
+            placeholder="Comenta el recorrido, el pavimento, la seguridad… (opcional)"
+            className="mt-3 w-full resize-none rounded-xl border border-border-accent bg-surface-2 px-3 py-2 text-[13px] text-text-primary"
+          />
+        ) : (
+          <button type="button" className={`${FILA} mt-3 text-text-secondary`} onClick={() => setVerCampoComentario(true)}>
+            <span>＋ Agregar un comentario</span>
+          </button>
+        )}
         {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
         <button type="button" className={PRINCIPAL} disabled={ocupado || satisfaccion === 0} onClick={() => void guardar()}>
           {ruta.miValoracion ? "Guardar cambios" : "Enviar valoración"}
@@ -170,9 +237,6 @@ export function FichaRuta({
             Eliminar mi valoración
           </button>
         )}
-        <button type="button" className={SECUNDARIO} onClick={() => setVista("ficha")}>
-          Cancelar
-        </button>
       <div aria-hidden="true" className="h-14" />
       </Hoja>
     );
@@ -248,6 +312,42 @@ export function FichaRuta({
       )}
 
       <p className="mt-3 whitespace-pre-line text-sm text-text-primary">{ruta.descripcion}</p>
+
+      {ruta.aspectos && ASPECTOS.some((a) => ruta.aspectos?.[a.clave]) && (
+        <div className="mt-3 flex gap-1.5" aria-label="Lo que dice la comunidad">
+          {ASPECTOS.map((a) => {
+            const r = ruta.aspectos?.[a.clave];
+            const op = r ? a.opciones.find((o) => o.valor === r.valor) : undefined;
+            return (
+              <div key={a.clave} className="min-w-0 flex-1 rounded-xl border border-border px-1 py-1.5 text-center">
+                <b className="block truncate text-[13px] text-text-primary">
+                  {op ? (
+                    <>
+                      <i className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: op.color }} />
+                      {op.nombre}
+                    </>
+                  ) : (
+                    <span className="font-normal text-text-secondary">—</span>
+                  )}
+                </b>
+                <span className="block text-[11px] leading-tight text-text-secondary">
+                  {a.nombre}
+                  {r ? ` (${r.cantidad})` : ""}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {ruta.etiquetas && ruta.etiquetas.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {ruta.etiquetas.map((e) => (
+            <span key={e.clave} className="rounded-full border border-border px-2.5 py-1 text-[11px] text-text-primary">
+              {nombreEtiqueta(e.clave)} <span className="text-text-secondary">· {e.cantidad}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="mt-4 flex gap-1.5">
         <button type="button" onClick={onVerTrazado} className={PRINCIPAL_FILA}>
