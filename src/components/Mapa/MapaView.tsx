@@ -154,6 +154,11 @@ const ZOOM_CENTRADO_AUTOMATICO = 16;
 // proyecto, ver criterio ya usado con HORAS_VIGENCIA_PATINANDO).
 const RADIO_ASISTENCIA_KM = 2;
 
+// Tope de rutas mapeadas en «Mis rutas». Debe coincidir con
+// MAX_RECORRIDOS_GUARDADOS en backend/src/mapa/mapa.service.ts (mismo criterio
+// de arriba: no hay forma de compartir la constante entre front y back).
+const MAX_RUTAS_MAPEADAS = 10;
+
 // Mismo patrón de tap-vs-hold que el botón central del bottom-nav.
 const HOLD_MS_CENTRAR = 1500;
 
@@ -453,6 +458,10 @@ export function MapaView() {
   const [guardandoEstado, setGuardandoEstado] = useState(false);
 
   const [mostrarPreguntaMapeo, setMostrarPreguntaMapeo] = useState(false);
+  // Cuántas rutas mapeadas hay en «Mis rutas» (tope: MAX_RUTAS_MAPEADAS). Se
+  // consulta solo mientras está abierta la pregunta «¿Quieres mapear tu ruta?»
+  // para avisar ahí, antes de patinar, si el cupo está lleno o casi lleno.
+  const [rutasMapeadas, setRutasMapeadas] = useState<number | null>(null);
   const [mostrarMisRutas, setMostrarMisRutas] = useState(false);
   // Los avisos de fin de recorrido viven fuera de esta pantalla (ver lib/finRecorrido).
   const { guardando } = useFinRecorrido();
@@ -978,6 +987,22 @@ export function MapaView() {
 
     return () => clearInterval(intervalo);
   }, [modo, token]);
+
+  // Solo lectura: no toca la grabación. Si la consulta falla, simplemente no se
+  // muestra el aviso (la pregunta funciona igual que siempre).
+  useEffect(() => {
+    if (!mostrarPreguntaMapeo || !token) return;
+    let vigente = true;
+    apiGet<unknown[]>("/mapa/recorridos", token)
+      .then((lista) => {
+        if (vigente) setRutasMapeadas(lista.length);
+      })
+      .catch(() => {});
+    return () => {
+      vigente = false;
+      setRutasMapeadas(null);
+    };
+  }, [mostrarPreguntaMapeo, token]);
 
   function activarModo(nuevoModo: "patinando" | "ruta") {
     // FASE 4.2B -- bloqueo funcional mínimo (§12, sin UI/diálogos todavía):
@@ -2256,6 +2281,14 @@ export function MapaView() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
           <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
             <h2 className="text-sm font-semibold text-text-accent">¿Quieres mapear tu ruta?</h2>
+            {rutasMapeadas !== null && rutasMapeadas >= MAX_RUTAS_MAPEADAS && (
+              <p className="text-xs text-amber-text">
+                Mis rutas está llena: si mapeas, el trazado de esta ruta no se guardará.
+              </p>
+            )}
+            {rutasMapeadas === MAX_RUTAS_MAPEADAS - 1 && (
+              <p className="text-xs text-text-secondary">Te queda 1 espacio en Mis rutas.</p>
+            )}
             <div className="flex flex-col gap-2">
               <BotonRecorrido variante="principal" onClick={() => responderMapeo(confirmarMapeoSi)}>
                 <IconMap2 size={18} aria-hidden="true" />
