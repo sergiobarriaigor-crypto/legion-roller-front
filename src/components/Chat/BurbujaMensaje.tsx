@@ -19,6 +19,7 @@ import {
 import { useRouter } from "next/navigation";
 import type { EstadoEnvio } from "@/hooks/useConversacion";
 import type { MensajeChat, OpcionEncuesta } from "@/lib/chat";
+import { VideoPortada } from "@/components/VideoPortada";
 import { TarjetaRuta } from "@/components/Chat/TarjetaRuta";
 import { ReproductorAudioMensaje } from "@/components/Chat/ReproductorAudioMensaje";
 
@@ -235,7 +236,11 @@ export function BurbujaMensaje({
 
   return (
     <div id={`mensaje-${mensaje.id}`} className={`flex flex-col ${esMio ? "items-end" : "items-start"}`}>
-      <div className="relative w-full max-w-[75%]" style={{ [esMio ? "marginLeft" : "marginRight"]: "auto" }}>
+      {/* Con video la burbuja se ajusta a su forma, sin franjas vacías al lado. */}
+      <div
+        className={`relative max-w-[75%] ${mensaje.adjuntoTipo === "video" ? "w-fit" : "w-full"}`}
+        style={{ [esMio ? "marginLeft" : "marginRight"]: "auto" }}
+      >
         {!compacto && arrastreX > 0 && (
           <IconArrowBackUp
             size={16}
@@ -388,12 +393,7 @@ export function BurbujaMensaje({
             )}
 
           {mensaje.adjuntoTipo === "video" && mensaje.adjuntoUrl && (
-            <video
-              src={mensaje.adjuntoUrl}
-              controls
-              onLoadedMetadata={onCargarAdjunto}
-              className="mb-1 max-h-80 w-full rounded-app"
-            />
+            <VideoPortada src={mensaje.adjuntoUrl} altoMaximo={320} onCargar={onCargarAdjunto} className="mb-1" />
           )}
 
           {mensaje.adjuntoTipo === "audio" && mensaje.adjuntoUrl && (

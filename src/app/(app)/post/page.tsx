@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
 import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX } from "@tabler/icons-react";
+import { VideoPortada } from "@/components/VideoPortada";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { useSession } from "@/context/SessionContext";
 import { useBorradorPost } from "@/context/BorradorPostContext";
@@ -23,7 +24,6 @@ import { generarTarjetaCompartirPost } from "@/lib/tarjetaPost";
 import { forzarHttps } from "@/lib/imagenDataUrl";
 import { compartirConLink } from "@/lib/compartir";
 import { Toast } from "@/components/Toast";
-import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 const MAX_FOTOS_POR_POST = 3;
 const DURACION_MAXIMA_VIDEO_SEG = 50;
@@ -521,13 +521,7 @@ export default function PostPage() {
                 {tipoMedia === "video" ? (
                   <>
                     {videoUrl && (
-                      <video
-                        src={urlConPrimerCuadro(videoUrl)}
-                        controls
-                        preload="metadata"
-                        playsInline
-                        className="h-full w-full object-cover"
-                      />
+                      <VideoPortada key={videoUrl} src={videoUrl} llenar />
                     )}
                     <span className="absolute left-2 top-2 z-10 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-[11px] font-bold text-text-accent">
                       Video
@@ -773,13 +767,7 @@ export default function PostPage() {
             {p.resena && <p className="text-sm text-text-secondary">{p.resena}</p>}
 
             {p.tipo === "video" && p.videoUrl ? (
-              <video
-                src={urlConPrimerCuadro(p.videoUrl)}
-                controls
-                preload="metadata"
-                playsInline
-                className="w-full rounded-app"
-              />
+              <VideoPortada src={p.videoUrl} />
             ) : (
               <CarruselFotos fotos={p.fotos} alt={p.titulo} />
             )}

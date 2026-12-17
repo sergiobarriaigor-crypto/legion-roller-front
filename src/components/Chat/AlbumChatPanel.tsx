@@ -11,6 +11,7 @@ import {
   IconFileTypeXls,
   IconDownload,
 } from "@tabler/icons-react";
+import { VideoPortada } from "@/components/VideoPortada";
 import { adjuntosDeSala, type AdjuntoAlbum } from "@/lib/chat";
 
 type Pestana = "foto" | "video" | "archivo";
@@ -128,7 +129,7 @@ export function AlbumChatPanel({
             {adjuntos.map(
               (a) =>
                 a.url && (
-                  <video key={a.id} src={a.url} controls className="w-full rounded-app" />
+                  <VideoPortada key={a.id} src={a.url} altoMaximo={320} className="self-center" />
                 ),
             )}
           </div>
