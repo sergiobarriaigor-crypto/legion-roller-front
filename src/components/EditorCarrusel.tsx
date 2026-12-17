@@ -11,9 +11,12 @@ import {
   IconAlertTriangle,
   IconArrowLeft,
   IconArrowRight,
+  IconChevronRight,
+  IconDisc,
   IconMusic,
   IconPencil,
   IconPhotoPlus,
+  IconPlayerPauseFilled,
   IconPlayerPlayFilled,
   IconTag,
   IconX,
@@ -134,6 +137,19 @@ export function EditorCarrusel({
       : null
   );
   const [selectorMusica, setSelectorMusica] = useState(false);
+  // Vista previa de la canción elegida (desde el segundo elegido, un fragmento).
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [sonando, setSonando] = useState(false);
+  const cancion = musica ? CANCIONES_HISTORIA.find((c) => c.id === musica.id) : undefined;
+  const musicaId = musica?.id;
+  const musicaInicio = musica?.inicioSeg;
+  useEffect(() => {
+    audioRef.current?.pause();
+  }, [musicaId, musicaInicio, selectorMusica]);
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => audio?.pause();
+  }, []);
   const [elementoEditado, setElementoEditado] = useState<string | null>(null);
   // Forma del marco del carrusel: la define el primer elemento.
   const [ratioMarco, setRatioMarco] = useState(4 / 5);
@@ -506,12 +522,9 @@ export function EditorCarrusel({
           }}
         />
 
-        <div className="flex flex-col gap-0.5 text-xs text-text-secondary">
-          <span className="text-sm font-semibold text-text-primary">
-            {elementos.length}/{MAX_ELEMENTOS_CARRUSEL} elementos · {videos}/{MAX_VIDEOS_CARRUSEL} videos
-          </span>
-          <span>Toca un elemento para editarlo · Mantén presionado para cambiar el orden</span>
-        </div>
+        <span className="text-sm font-semibold text-text-primary">
+          {elementos.length}/{MAX_ELEMENTOS_CARRUSEL} elementos · {videos}/{MAX_VIDEOS_CARRUSEL} videos
+        </span>
 
         <div ref={rejillaRef} className="grid grid-cols-3 gap-1.5">
           {elementos.map((el, i) => (
@@ -635,48 +648,86 @@ export function EditorCarrusel({
           )}
         </div>
 
-        <div className="flex items-center gap-2 rounded-app border border-border px-3 py-2">
-          <IconMusic size={18} className="shrink-0 text-text-accent" />
+        <div
+          className={`flex items-center gap-2.5 rounded-2xl border bg-surface-1 px-3 py-2.5 ${
+            musica ? "border-border-accent/40" : "border-border"
+          }`}
+        >
+          {musica && (
+            <audio
+              ref={audioRef}
+              src={cancion?.archivo}
+              preload="none"
+              onPlay={() => setSonando(true)}
+              onPause={() => setSonando(false)}
+              onTimeUpdate={() => {
+                const a = audioRef.current;
+                if (a && a.currentTime >= musica.inicioSeg + SEG_MUSICA_CARRUSEL) a.currentTime = musica.inicioSeg;
+              }}
+              onEnded={() => {
+                const a = audioRef.current;
+                if (!a) return;
+                a.currentTime = musica.inicioSeg;
+                a.play().catch(() => {});
+              }}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => setSelectorMusica(true)}
+            aria-label={musica ? "Cambiar la música" : "Agregar música"}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                musica ? "bg-fill-primary text-on-primary" : "bg-bg-accent text-text-accent"
+              }`}
+            >
+              {musica ? <IconDisc size={18} /> : <IconMusic size={18} />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-text-primary">
+                {musica ? musica.nombre : "Agregar música"}
+              </span>
+              <span className="block text-xs text-text-secondary">
+                {musica
+                  ? `Desde ${textoMomento(musica.inicioSeg)} · suena ${SEG_MUSICA_CARRUSEL} s`
+                  : "Elige una canción de la app"}
+              </span>
+            </span>
+          </button>
           {musica ? (
             <>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-text-primary">{musica.nombre}</p>
-                <p className="text-xs text-text-secondary">
-                  Desde {textoMomento(musica.inicioSeg)} · suena {SEG_MUSICA_CARRUSEL} s
-                </p>
-              </div>
               <button
                 type="button"
-                onClick={() => setSelectorMusica(true)}
-                className="text-xs font-semibold text-text-accent"
+                onClick={() => {
+                  const a = audioRef.current;
+                  if (!a) return;
+                  if (!a.paused) {
+                    a.pause();
+                    return;
+                  }
+                  a.currentTime = musica.inicioSeg;
+                  a.play().catch(() => {});
+                }}
+                aria-label={sonando ? "Pausar vista previa" : "Escuchar vista previa"}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fill-primary text-on-primary"
               >
-                Cambiar
+                {sonando ? <IconPlayerPauseFilled size={14} /> : <IconPlayerPlayFilled size={14} />}
               </button>
               <button
                 type="button"
                 onClick={() => setMusica(null)}
                 aria-label="Quitar música"
-                className="text-text-secondary"
+                className="shrink-0 text-text-secondary"
               >
-                <IconX size={16} />
+                <IconX size={18} />
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => setSelectorMusica(true)}
-              className="flex-1 text-left text-sm text-text-secondary"
-            >
-              Agregar música <span className="text-text-muted">(opcional)</span>
-            </button>
+            <IconChevronRight size={18} className="shrink-0 text-text-secondary" />
           )}
         </div>
-
-        {elementos.length < MIN_ELEMENTOS_CARRUSEL && (
-          <p className="text-xs text-text-secondary">
-            Elige al menos {MIN_ELEMENTOS_CARRUSEL} fotos o videos. La primera define la forma de todo el carrusel.
-          </p>
-        )}
         {aviso && <p className="text-xs text-text-accent">{aviso}</p>}
         {error && <p className="text-xs text-fill-warning">{error}</p>}
         {conError.length > 0 && (
@@ -689,7 +740,7 @@ export function EditorCarrusel({
           type="text"
           autoComplete="off"
           {...noAutofillTitulo}
-          placeholder="Ponle un título (opcional)"
+          placeholder="Ponle un título"
           value={titulo}
           onChange={(e) => setTitulo(e.target.value)}
           className="w-full border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
@@ -697,7 +748,7 @@ export function EditorCarrusel({
         <textarea
           autoComplete="off"
           {...noAutofillResena}
-          placeholder="Cuéntanos tu experiencia... (opcional)"
+          placeholder="Cuéntanos tu experiencia..."
           value={resena}
           onChange={(e) => setResena(e.target.value)}
           rows={3}
