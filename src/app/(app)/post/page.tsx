@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
 import { prepararFotoParaSubir } from "@/lib/comprimirImagen";
+import { prepararVideoCarrusel } from "@/lib/carrusel";
 import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX, IconLayoutGrid, IconPencil } from "@tabler/icons-react";
 import { VideoPortada } from "@/components/VideoPortada";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
@@ -155,6 +156,8 @@ export default function PostPage() {
   const [encuadrando, setEncuadrando] = useState<{ index: number; url: string } | null>(null);
   const [videoUrl, setVideoUrl] = useState("");
   const [subiendoVideo, setSubiendoVideo] = useState(false);
+  // Avance (0-100) de la reducción del video antes de subirlo; null si no se está reduciendo.
+  const [progresoVideo, setProgresoVideo] = useState<number | null>(null);
   const [subiendoFotos, setSubiendoFotos] = useState(false);
   const [videoParaRecortar, setVideoParaRecortar] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -328,7 +331,25 @@ export default function PostPage() {
     if (!token) return;
     setSubiendoVideo(true);
     try {
-      const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
+      // Se reduce en el teléfono antes de subir (720p, 2 Mbps), igual que en el
+      // carrusel: un video de celular de 50 s puede pesar más de 40 MB y el
+      // servidor lo rechaza. Si el teléfono no sabe reducirlo, se sube el
+      // original solo cuando el servidor lo admite; si no, se avisa.
+      const origen = archivo instanceof File ? archivo : new File([archivo], nombreArchivo, { type: archivo.type });
+      let paraSubir: Blob = origen;
+      let nombre = nombreArchivo;
+      setProgresoVideo(0);
+      try {
+        const preparado = await prepararVideoCarrusel(origen, setProgresoVideo);
+        paraSubir = preparado.blob;
+        if (preparado.blob !== origen) nombre = nombreArchivo.replace(/\.\w+$/, "") + ".mp4";
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "No se pudo preparar el video.");
+        return;
+      } finally {
+        setProgresoVideo(null);
+      }
+      const subida = await apiUpload<{ url: string }>("/uploads", paraSubir, token, nombre);
       setVideoUrl(subida.url);
       setTipoMedia("video");
     } catch (err) {
@@ -560,7 +581,11 @@ export default function PostPage() {
                     >
                       {subiendoFotos || subiendoVideo ? (
                         <p className="text-sm font-semibold text-text-primary">
-                          {subiendoVideo ? "Subiendo video..." : "Subiendo..."}
+                          {subiendoVideo
+                            ? progresoVideo !== null
+                              ? `Preparando video... ${progresoVideo}%`
+                              : "Subiendo video..."
+                            : "Subiendo..."}
                         </p>
                       ) : (
                         <>
