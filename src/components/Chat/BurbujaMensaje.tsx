@@ -241,11 +241,18 @@ export function BurbujaMensaje({
         className={`relative max-w-[75%] ${mensaje.adjuntoTipo === "video" ? "w-fit" : "w-full"}`}
         style={{ [esMio ? "marginLeft" : "marginRight"]: "auto" }}
       >
+        {/* La flecha va en el hueco que deja la burbuja al moverse (entre el
+            borde y la burbuja), no afuera: con `left: -24px` quedaba fuera de la
+            caja del chat y el overflow la recortaba en los mensajes del otro
+            usuario, que van pegados al borde izquierdo. */}
         {!compacto && arrastreX > 0 && (
           <IconArrowBackUp
             size={16}
-            className="absolute left-[-24px] top-1/2 -translate-y-1/2 text-text-accent"
-            style={{ opacity: Math.min(arrastreX / PX_UMBRAL_SWIPE, 1) }}
+            className="absolute top-1/2 -translate-y-1/2 text-text-accent"
+            style={{
+              left: Math.max(arrastreX / 2 - 8, 0),
+              opacity: Math.min(arrastreX / PX_UMBRAL_SWIPE, 1),
+            }}
           />
         )}
         <div
