@@ -4,7 +4,7 @@
 // hojas se dibujan fuera de Leaflet para no chocar con sus gestos.
 // Solo LEE la ubicación (una lectura al tocar «Reportar»): no interviene en la
 // grabación GPS.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMap } from "react-leaflet";
 import L from "leaflet";
@@ -31,9 +31,26 @@ import {
   type FiltroReportes,
   type Reporte,
   type ReporteNuevo,
+  type TipoReporte,
 } from "@/lib/reportes";
+import { AvisoSigueAhi } from "./AvisoSigueAhi";
+import { BandejaReportar, GRAVEDAD_RAPIDA } from "./BandejaReportar";
 import { Denuncia, Detalle, Hoja, Normas, NuevoReporte, type Formulario } from "./HojasReporte";
 import "./reportes.css";
+
+// El aviso «¿Sigue ahí?» sale a esta distancia de un reporte, y la lista de
+// reportes cercanos se vuelve a pedir cuando te mueves más de ~80 m.
+const DISTANCIA_AVISO_M = 120;
+const DISTANCIA_REFRESCO_M = 80;
+const SEGUNDOS_DESHACER = 8;
+
+function distanciaM(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(x));
+}
 
 // Sobre esta velocidad (~4 km/h) se considera que va en movimiento.
 const VELOCIDAD_DETENIDO_MS = 1.2;
@@ -55,13 +72,22 @@ export function CapaReportes({
   miembroId,
   filtro,
   ampliado,
+  posicion: posicionVivo,
 }: {
   token: string;
   miembroId: number;
   filtro: FiltroReportes;
   ampliado: boolean;
+  // Solo lectura: tu posición mientras compartes ubicación (null si no la compartes).
+  posicion: Punto | null;
 }) {
   const map = useMap();
+  const [bandeja, setBandeja] = useState(false);
+  const [tipoRapido, setTipoRapido] = useState<TipoReporte | null>(null);
+  const [recien, setRecien] = useState<{ reporte: Reporte; tipo: TipoReporte } | null>(null);
+  const [cercanos, setCercanos] = useState<Reporte[]>([]);
+  const [descartados, setDescartados] = useState<number[]>([]);
+  const ultimaConsultaRef = useRef<Punto | null>(null);
   const [hoja, setHoja] = useState<Hojas>(null);
   const [formulario, setFormulario] = useState<Formulario>(FORMULARIO_INICIAL);
   const [posicion, setPosicion] = useState<Punto | null>(null);
@@ -81,6 +107,54 @@ export function CapaReportes({
     const t = setTimeout(() => setMensaje(null), 4000);
     return () => clearTimeout(t);
   }, [mensaje]);
+
+  // El «Deshacer» del reporte de un toque dura unos segundos.
+  useEffect(() => {
+    if (!recien) return;
+    const t = setTimeout(() => setRecien(null), SEGUNDOS_DESHACER * 1000);
+    return () => clearTimeout(t);
+  }, [recien]);
+
+  // Reportes cerca de ti, solo mientras compartes ubicación. Se piden por un
+  // cuadrito pequeño y solo cuando te mueves bastante.
+  useEffect(() => {
+    if (!posicionVivo) {
+      ultimaConsultaRef.current = null;
+      return;
+    }
+    const previa = ultimaConsultaRef.current;
+    if (previa && distanciaM(previa, posicionVivo) < DISTANCIA_REFRESCO_M) return;
+    ultimaConsultaRef.current = posicionVivo;
+    const grado = 0.0035; // ~390 m
+    listarReportes(
+      {
+        s: posicionVivo.lat - grado,
+        o: posicionVivo.lon - grado * 1.3,
+        n: posicionVivo.lat + grado,
+        e: posicionVivo.lon + grado * 1.3,
+      },
+      "todos",
+      "todo",
+      token,
+    ).then(
+      (datos) => setCercanos(datos.reportes),
+      () => {
+        // sin señal: se vuelve a intentar cuando te muevas
+        ultimaConsultaRef.current = null;
+      },
+    );
+  }, [posicionVivo, token]);
+
+  const reporteCercano = useMemo(() => {
+    if (!posicionVivo) return null;
+    let mejor: { reporte: Reporte; metros: number } | null = null;
+    for (const r of cercanos) {
+      if (r.propio || r.confirmeYo || r.marqueYaNo || descartados.includes(r.id)) continue;
+      const metros = distanciaM(posicionVivo, r);
+      if (metros <= DISTANCIA_AVISO_M && (!mejor || metros < mejor.metros)) mejor = { reporte: r, metros };
+    }
+    return mejor ? { reporte: mejor.reporte, metros: Math.max(10, Math.round(mejor.metros / 10) * 10) } : null;
+  }, [cercanos, posicionVivo, descartados]);
 
   const dibujar = useCallback(async () => {
     const grupo = marcadoresRef.current;
@@ -242,6 +316,7 @@ export function CapaReportes({
     setHoja(null);
     setAviso(null);
     setEligiendo(false);
+    setTipoRapido(null);
   }
 
   async function abrirFormulario(aqui: Punto) {
@@ -260,9 +335,13 @@ export function CapaReportes({
     }
   }
 
-  async function reportar() {
+  // Reporte de un toque desde la bandeja: misma regla de siempre (solo detenido,
+  // con las normas aceptadas) y la gravedad habitual del tipo.
+  async function reportar(tipo: TipoReporte) {
+    setBandeja(false);
     setOcupado(true);
     setMensaje(null);
+    setRecien(null);
     try {
       const p = await obtenerPosicionActual({ enableHighAccuracy: true, timeout: 10000 });
       const aqui = { lat: p.lat, lon: p.lon };
@@ -271,9 +350,10 @@ export function CapaReportes({
       } else if (p.speed == null) {
         // El teléfono no informa la velocidad: se pregunta.
         setPosicion(aqui);
+        setTipoRapido(tipo);
         setHoja({ tipo: "detenido" });
       } else {
-        await abrirFormulario(aqui);
+        await enviarRapido(tipo, aqui);
       }
     } catch {
       setMensaje("No se pudo obtener tu ubicación.");
@@ -282,9 +362,97 @@ export function CapaReportes({
     }
   }
 
+  async function enviarRapido(tipo: TipoReporte, aqui: Punto) {
+    try {
+      const { aceptadas } = await normasAceptadas(token);
+      if (!aceptadas) {
+        setPosicion(aqui);
+        setPunto(aqui);
+        setTipoRapido(tipo);
+        setHoja({ tipo: "normas" });
+        return;
+      }
+    } catch (error) {
+      // Sin señal se sigue: el reporte queda guardado para después.
+      if (error instanceof ApiError) {
+        setMensaje(error.message);
+        return;
+      }
+    }
+    const datos: ReporteNuevo = {
+      tipo,
+      gravedad: GRAVEDAD_RAPIDA[tipo],
+      lat: aqui.lat,
+      lon: aqui.lon,
+      posLat: aqui.lat,
+      posLon: aqui.lon,
+    };
+    try {
+      const { creado, reporte } = await crearReporte(datos, token);
+      if (creado) setRecien({ reporte, tipo });
+      else setHoja({ tipo: "detalle", reporte, repetido: true });
+      await dibujar();
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setMensaje(error.message);
+      } else {
+        guardarPendientes([...pendientes, datos]);
+        setMensaje("Sin señal: quedó guardado en el teléfono para enviarlo después.");
+      }
+    }
+  }
+
+  async function deshacerRapido(conDetalle: boolean) {
+    if (!recien) return;
+    const { reporte, tipo } = recien;
+    setRecien(null);
+    setOcupado(true);
+    try {
+      await retirarReporte(reporte.id, token);
+      if (conDetalle) {
+        const aqui = { lat: reporte.lat, lon: reporte.lon };
+        setPosicion(aqui);
+        setPunto(aqui);
+        setFormulario({ tipo, gravedad: GRAVEDAD_RAPIDA[tipo] ?? "cuidado", comentario: "" });
+        descartarFoto();
+        setAviso(null);
+        setHoja({ tipo: "nuevo" });
+      } else {
+        setMensaje("Reporte retirado.");
+      }
+    } catch (error) {
+      setMensaje(mensajeDe(error));
+    } finally {
+      setOcupado(false);
+      await dibujar();
+    }
+  }
+
+  async function responderCercano(r: Reporte, voto: "confirmar" | "ya-no-esta") {
+    setDescartados((d) => [...d, r.id]);
+    try {
+      const res = await votarReporte(r.id, voto, token);
+      setMensaje(res.archivado ? "Gracias. El reporte quedó archivado." : "Gracias.");
+      await dibujar();
+    } catch (error) {
+      setMensaje(mensajeDe(error));
+    }
+  }
+
   async function aceptar() {
     try {
       await aceptarNormas(token);
+      if (tipoRapido && posicion) {
+        const tipo = tipoRapido;
+        cerrar();
+        setOcupado(true);
+        try {
+          await enviarRapido(tipo, posicion);
+        } finally {
+          setOcupado(false);
+        }
+        return;
+      }
       setHoja({ tipo: "nuevo" });
     } catch (error) {
       setMensaje(mensajeDe(error));
@@ -386,18 +554,29 @@ export function CapaReportes({
     <>
       {createPortal(
         <div data-no-swipe>
-          {!eligiendo && (
+          {!eligiendo && bandeja && (
             <button
               type="button"
-              disabled={ocupado}
-              onClick={() => void reportar()}
-              className={`absolute right-14 z-[998] rounded-full bg-text-accent px-4 py-2 text-[13px] font-extrabold text-black shadow-[0_6px_20px_rgba(0,0,0,0.45)] disabled:opacity-70 ${ampliado ? "bottom-14" : "bottom-11"}`}
-            >
-              {ocupado && !hoja ? "Ubicando…" : "＋ Reportar"}
-            </button>
+              aria-label="Cerrar los reportes"
+              onClick={() => setBandeja(false)}
+              className="absolute inset-0 z-[997] bg-black/25"
+            />
+          )}
+          {!eligiendo && (
+            <BandejaReportar
+              abierta={bandeja}
+              ampliado={ampliado}
+              ocupado={ocupado}
+              cargando={ocupado && !hoja}
+              onAlternar={() => {
+                setRecien(null);
+                setBandeja((a) => !a);
+              }}
+              onElegir={(tipo) => void reportar(tipo)}
+            />
           )}
 
-          {(mensaje || pendientes.length > 0 || eligiendo) && (
+          {(mensaje || recien || reporteCercano || pendientes.length > 0 || eligiendo) && (
             <div className={`pointer-events-none absolute inset-x-2 z-[999] flex flex-col items-center gap-1.5 [&>*]:pointer-events-auto ${ampliado ? "top-[calc(5.75rem+env(safe-area-inset-top))]" : "top-12"}`}>
               {pendientes.length > 0 && !eligiendo && (
                 <button type="button" disabled={ocupado} onClick={() => void enviarPendientes()} className={`${pastilla} px-3 py-2 font-bold text-text-accent`}>
@@ -419,6 +598,27 @@ export function CapaReportes({
                   </button>
                 </div>
               )}
+              {recien && !eligiendo && (
+                <div role="status" className={`${pastilla} flex items-center gap-2 py-1 pl-3 pr-1 text-text-primary ${ampliado ? "text-sm" : ""}`}>
+                  <span>{CATEGORIAS[recien.tipo].nombre} reportado</span>
+                  <button type="button" onClick={() => void deshacerRapido(false)} className="rounded-full border border-border-accent px-3 py-1.5 font-bold">
+                    Deshacer
+                  </button>
+                  <button type="button" onClick={() => void deshacerRapido(true)} className="rounded-full bg-text-accent px-3 py-1.5 font-extrabold text-black">
+                    Con detalle
+                  </button>
+                </div>
+              )}
+              {reporteCercano && !hoja && !eligiendo && !bandeja && !recien && (
+                <AvisoSigueAhi
+                  key={reporteCercano.reporte.id}
+                  reporte={reporteCercano.reporte}
+                  metros={reporteCercano.metros}
+                  grande={ampliado}
+                  onResponder={(voto) => void responderCercano(reporteCercano.reporte, voto)}
+                  onVence={() => setDescartados((d) => [...d, reporteCercano.reporte.id])}
+                />
+              )}
               {mensaje && <p role="status" className="rounded-xl border border-text-accent bg-surface-2 px-3 py-2 text-xs text-text-primary">{mensaje}</p>}
             </div>
           )}
@@ -433,7 +633,15 @@ export function CapaReportes({
               <>
                 <h2 className="text-base font-bold text-text-primary">¿Estás detenido y en un lugar seguro?</h2>
                 <p className="text-xs text-text-secondary">Solo se puede reportar sin estar en movimiento.</p>
-                <button type="button" className="mt-3 w-full rounded-xl bg-text-accent py-3 text-sm font-extrabold text-black" onClick={() => posicion && void abrirFormulario(posicion)}>
+                <button type="button" className="mt-3 w-full rounded-xl bg-text-accent py-3 text-sm font-extrabold text-black" onClick={() => {
+                  if (!posicion) return;
+                  if (tipoRapido) {
+                    const tipo = tipoRapido;
+                    cerrar();
+                    setOcupado(true);
+                    void enviarRapido(tipo, posicion).finally(() => setOcupado(false));
+                  } else void abrirFormulario(posicion);
+                }}>
                   Sí, estoy detenido
                 </button>
                 <button type="button" className="w-full py-2.5 text-xs text-text-secondary" onClick={cerrar}>
