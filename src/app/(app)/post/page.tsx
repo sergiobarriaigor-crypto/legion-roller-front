@@ -805,7 +805,18 @@ export default function PostPage() {
             {p.tipo === "video" && p.videoUrl ? (
               <VideoPortada src={p.videoUrl} />
             ) : p.tipo === "carrusel" ? (
-              <CarruselMedios medios={p.fotos} alt={p.titulo} />
+              <CarruselMedios
+                medios={p.fotos}
+                alt={p.titulo}
+                // Doble toque = me gusta (nunca lo quita: para eso está el corazón de abajo).
+                onDobleToque={
+                  puedeInteractuar
+                    ? () => {
+                        if (!yaReaccione) reaccionar(p.id);
+                      }
+                    : undefined
+                }
+              />
             ) : (
               <CarruselFotos fotos={p.fotos} alt={p.titulo} />
             )}
