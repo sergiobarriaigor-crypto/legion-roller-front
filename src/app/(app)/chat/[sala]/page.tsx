@@ -13,6 +13,7 @@ import {
   IconCloud,
   IconCopy,
   IconDots,
+  IconInfoCircle,
   IconMicrophone,
   IconMoodSmile,
   IconPaperclip,
@@ -55,6 +56,10 @@ import { SelectorRutaMensaje } from "@/components/Chat/SelectorRutaMensaje";
 import { VisorClima } from "@/components/Chat/VisorClima";
 import { AlbumChatPanel } from "@/components/Chat/AlbumChatPanel";
 import { CrearEncuestaModal } from "@/components/Chat/CrearEncuestaModal";
+import { NormasChatGrupal } from "@/components/Chat/NormasChatGrupal";
+import { DenunciarMensajeSheet } from "@/components/Chat/DenunciarMensajeSheet";
+import { ModerarMensajeSheet } from "@/components/Chat/ModerarMensajeSheet";
+import { aceptarNormasChat, estadoConvivencia, mensajeDeError } from "@/lib/convivencia";
 import { useGrabadorAudio, soportaGrabarAudio } from "@/components/Chat/GrabadorNotaVoz";
 import { PanelGrabacion } from "@/components/Chat/PanelGrabacion";
 import { CamaraHistoria, soportaCamaraEnVivo } from "@/components/Historias/CamaraHistoria";
@@ -149,6 +154,14 @@ export default function ConversacionPage() {
   const [fijados, setFijados] = useState<MensajeFijado[]>([]);
   const [subida, setSubida] = useState<{ etiqueta: string; pct: number } | null>(null);
   const [errorAdjunto, setErrorAdjunto] = useState("");
+  // Normas de convivencia del grupal: null mientras se consulta. Sin aceptarlas
+  // no se puede escribir (el servidor también lo exige).
+  const [normasAceptadas, setNormasAceptadas] = useState<boolean | null>(null);
+  const [mostrarNormas, setMostrarNormas] = useState(false);
+  const [aceptandoNormas, setAceptandoNormas] = useState(false);
+  const [errorNormas, setErrorNormas] = useState("");
+  const [mensajeADenunciar, setMensajeADenunciar] = useState<MensajeChat | null>(null);
+  const [mensajeAModerar, setMensajeAModerar] = useState<MensajeChat | null>(null);
   const raizRef = useRef<HTMLDivElement>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -255,6 +268,45 @@ export default function ConversacionPage() {
       socket.off("chat:presencia", onPresencia);
     };
   }, [token, otro]);
+
+  // Normas de convivencia: solo el chat grupal las pide. La primera vez se
+  // abren solas; después quedan disponibles desde el botón «i».
+  useEffect(() => {
+    if (sala !== "grupal" || !token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNormasAceptadas(null);
+      return;
+    }
+    let cancelado = false;
+    estadoConvivencia(token).then(
+      (e) => {
+        if (cancelado) return;
+        setNormasAceptadas(e.normasAceptadas);
+        if (!e.normasAceptadas) setMostrarNormas(true);
+      },
+      () => {
+        // sin conexión: no se bloquea nada en la pantalla; el servidor decide al enviar
+      },
+    );
+    return () => {
+      cancelado = true;
+    };
+  }, [token, sala]);
+
+  async function aceptarNormas() {
+    if (!token) return;
+    setAceptandoNormas(true);
+    setErrorNormas("");
+    try {
+      await aceptarNormasChat(token);
+      setNormasAceptadas(true);
+      setMostrarNormas(false);
+    } catch (e) {
+      setErrorNormas(mensajeDeError(e));
+    } finally {
+      setAceptandoNormas(false);
+    }
+  }
 
   async function cargarFijados() {
     if (!token) return;
@@ -397,7 +449,8 @@ export default function ConversacionPage() {
     const raiz = raizRef.current.getBoundingClientRect();
     const ANCHO_BARRA = 224;
     const ALTO_BARRA = 44;
-    const ALTO_SUB = 96;
+    // Al Admin, en un mensaje ajeno del grupal, el submenú le suma «Moderar mensaje».
+    const ALTO_SUB = 96 + (esAdmin && sala === "grupal" && mensajeMenu.autorId !== propioId ? 36 : 0);
     const GAP = 8;
     let left = menuRect.left + menuRect.width / 2 - raiz.left - ANCHO_BARRA / 2;
     left = Math.max(8, Math.min(left, raiz.width - ANCHO_BARRA - 8));
@@ -406,7 +459,7 @@ export default function ConversacionPage() {
     const barTop = arriba ? espacioArriba - ALTO_BARRA - GAP : menuRect.bottom - raiz.top + GAP;
     const subTop = arriba ? barTop - ALTO_SUB - GAP : barTop + ALTO_BARRA + GAP;
     setPosicionMenu({ left, barTop, subTop });
-  }, [mensajeMenu, menuRect]);
+  }, [mensajeMenu, menuRect, esAdmin, sala, propioId]);
 
   function onCambioTexto(valor: string) {
     setTexto(valor);
@@ -655,6 +708,16 @@ export default function ConversacionPage() {
             {silenciado ? <IconBellOff size={22} /> : <IconBell size={22} />}
           </button>
         )}
+        {sala === "grupal" && (
+          <button
+            type="button"
+            onClick={() => setMostrarNormas(true)}
+            aria-label="Normas del chat grupal"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-text-secondary"
+          >
+            <IconInfoCircle size={22} />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setMostrarClima(true)}
@@ -787,6 +850,15 @@ export default function ConversacionPage() {
 
       {errorAdjunto && <p className="text-xs text-fill-warning">{errorAdjunto}</p>}
 
+      {sala === "grupal" && normasAceptadas === false ? (
+        <button
+          type="button"
+          onClick={() => setMostrarNormas(true)}
+          className="card mb-4 rounded-app px-4 py-3 text-sm text-text-accent"
+        >
+          Acepta las normas del chat grupal para escribir
+        </button>
+      ) : (
       <form ref={formRef} onSubmit={onEnviar} className="mb-4 flex items-end gap-2">
         <input ref={inputFotoRef} type="file" accept="image/*" onChange={onElegirFoto} className="hidden" />
         <input ref={inputVideoRef} type="file" accept="video/*" onChange={onElegirVideo} className="hidden" />
@@ -881,6 +953,7 @@ export default function ConversacionPage() {
           </>
         )}
       </form>
+      )}
 
       {mensajeMenu && posicionMenu && (
         // Barra flotante pegada al mensaje presionado, sin fondo oscuro de por
@@ -958,6 +1031,19 @@ export default function ConversacionPage() {
                   {mensajeMenu.fijado ? "Desfijar" : "Fijar"}
                 </button>
               )}
+              {sala === "grupal" && mensajeMenu.autorId !== propioId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (esAdmin) setMensajeAModerar(mensajeMenu);
+                    else setMensajeADenunciar(mensajeMenu);
+                    cerrarMenuMensaje();
+                  }}
+                  className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-white/5"
+                >
+                  {esAdmin ? "Moderar mensaje" : "Denunciar mensaje"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => eliminarMensaje("mi")}
@@ -985,6 +1071,36 @@ export default function ConversacionPage() {
           token={token}
           onReenviar={(destinatarioIds) => reenviar(mensajeAReenviar.id, destinatarioIds)}
           onCerrar={() => setMensajeAReenviar(null)}
+        />
+      )}
+
+      {mostrarNormas && sala === "grupal" && (
+        <NormasChatGrupal
+          modo={normasAceptadas === false ? "aceptar" : "leer"}
+          aceptando={aceptandoNormas}
+          error={errorNormas}
+          onAceptar={aceptarNormas}
+          onCerrar={() => setMostrarNormas(false)}
+        />
+      )}
+
+      {mensajeADenunciar && token && (
+        <DenunciarMensajeSheet
+          mensajeId={mensajeADenunciar.id}
+          autorNombre={mensajeADenunciar.autorNombre}
+          token={token}
+          onCerrar={() => setMensajeADenunciar(null)}
+        />
+      )}
+
+      {mensajeAModerar && token && (
+        <ModerarMensajeSheet
+          token={token}
+          mensajeId={mensajeAModerar.id}
+          autorId={mensajeAModerar.autorId}
+          autorNombre={mensajeAModerar.autorNombre}
+          texto={mensajeAModerar.texto}
+          onCerrar={() => setMensajeAModerar(null)}
         />
       )}
 

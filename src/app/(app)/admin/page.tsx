@@ -25,6 +25,7 @@ import { IconCrop } from "@tabler/icons-react";
 import { Avatar } from "@/components/Avatar";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { BarraFormatoTexto } from "@/components/BarraFormatoTexto";
+import { DenunciasChat } from "@/components/Admin/DenunciasChat";
 import { ModeracionReportes } from "@/components/Admin/ModeracionReportes";
 import { ModeracionRutas } from "@/components/Admin/ModeracionRutas";
 import { renderizarTextoFormateado } from "@/lib/textoFormateado";
@@ -116,7 +117,7 @@ const FORM_VACIO = {
   audiencia: "todos" as string,
 };
 
-type SubTab = "publicaciones" | "integrantes" | "reportes" | "rutas";
+type SubTab = "publicaciones" | "integrantes" | "reportes" | "rutas" | "chat";
 
 export default function AdminPage() {
   const { sesion } = useSession();
@@ -132,7 +133,9 @@ export default function AdminPage() {
   useEffect(() => {
     if (!ver) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSubTab(ver === "rutas" ? "rutas" : ver === "reportes" ? "reportes" : "integrantes");
+    setSubTab(
+      ver === "rutas" ? "rutas" : ver === "reportes" ? "reportes" : ver === "chat" ? "chat" : "integrantes",
+    );
     if (ver !== "registro" && ver !== "impulsa") return;
     // La sección aparece recién al cambiar de pestaña.
     const espera = setTimeout(() => {
@@ -620,11 +623,11 @@ export default function AdminPage() {
     <div className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold text-text-accent">Panel de Administración</h1>
 
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         <button
           type="button"
           onClick={() => setSubTab("publicaciones")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-auto rounded-app px-1.5 py-2 text-[12px] ${
             subTab === "publicaciones" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
@@ -633,7 +636,7 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setSubTab("integrantes")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-auto rounded-app px-1.5 py-2 text-[12px] ${
             subTab === "integrantes" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
@@ -642,7 +645,7 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setSubTab("reportes")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-auto rounded-app px-1.5 py-2 text-[12px] ${
             subTab === "reportes" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
@@ -651,15 +654,26 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setSubTab("rutas")}
-          className={`flex-auto rounded-app px-2 py-2 text-[13px] ${
+          className={`flex-auto rounded-app px-1.5 py-2 text-[12px] ${
             subTab === "rutas" ? "btn-hero" : "card text-text-secondary"
           }`}
         >
           Rutas
         </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("chat")}
+          className={`flex-auto rounded-app px-1.5 py-2 text-[12px] ${
+            subTab === "chat" ? "btn-hero" : "card text-text-secondary"
+          }`}
+        >
+          Chat
+        </button>
       </div>
 
       {error && <p className="text-xs text-fill-warning">{error}</p>}
+
+      {subTab === "chat" && token && <DenunciasChat token={token} />}
 
       {subTab === "reportes" && token && <ModeracionReportes token={token} />}
 
