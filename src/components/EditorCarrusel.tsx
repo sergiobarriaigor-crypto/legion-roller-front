@@ -5,7 +5,7 @@
 // Para cambiar el orden: mantener presionado un elemento y arrastrarlo (o tocarlo
 // y usar las flechas). Editar no reinicia los días de vigencia: el servidor no
 // toca la fecha de creación.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import {
   IconAlertTriangle,
@@ -16,7 +16,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { ApiError, apiPatch, apiPost, apiUpload } from "@/lib/api";
-import { elegirMediosDeGaleriaNativa } from "@/lib/camaraNativa";
+import { elegirMediosDeGaleriaNativa, elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
 import {
   MAX_ELEMENTOS_CARRUSEL,
   MAX_SEG_VIDEO_CARRUSEL,
@@ -82,11 +82,24 @@ export function EditorCarrusel({
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
-  const [arrastrando, setArrastrando] = useState<string | null>(null);
+  // Elemento que se está arrastrando: sigue al dedo mientras los demás se acomodan.
+  const [fantasma, setFantasma] = useState<{
+    id: string;
+    dx: number;
+    dy: number;
+    w: number;
+    h: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const arrastrando = fantasma?.id ?? null;
   const noAutofillTitulo = useNoAutofill();
   const noAutofillResena = useNoAutofill();
   const inputRef = useRef<HTMLInputElement>(null);
   const rejillaRef = useRef<HTMLDivElement>(null);
+  const cuerpoRef = useRef<HTMLDivElement>(null);
+  const tilesRef = useRef(new Map<string, HTMLDivElement>());
+  const posiciones = useRef(new Map<string, { left: number; top: number }>());
   const elementosRef = useRef(elementos);
   useEffect(() => {
     elementosRef.current = elementos;
@@ -113,6 +126,30 @@ export function EditorCarrusel({
     rejilla.addEventListener("touchmove", alMover, { passive: false });
     return () => rejilla.removeEventListener("touchmove", alMover);
   }, []);
+
+  // Cuando cambia el orden, cada elemento se desliza desde donde estaba hasta su
+  // nuevo lugar (posiciones medidas respecto a la rejilla, así el scroll no cuenta).
+  useLayoutEffect(() => {
+    const origen = rejillaRef.current?.getBoundingClientRect();
+    if (!origen) return;
+    const nuevas = new Map<string, { left: number; top: number }>();
+    tilesRef.current.forEach((nodo, id) => {
+      const caja = nodo.getBoundingClientRect();
+      const pos = { left: caja.left - origen.left, top: caja.top - origen.top };
+      nuevas.set(id, pos);
+      const antes = posiciones.current.get(id);
+      if (antes && (Math.abs(antes.left - pos.left) > 1 || Math.abs(antes.top - pos.top) > 1)) {
+        nodo.animate(
+          [
+            { transform: `translate(${antes.left - pos.left}px, ${antes.top - pos.top}px)` },
+            { transform: "translate(0, 0)" },
+          ],
+          { duration: 220, easing: "ease-out" },
+        );
+      }
+    });
+    posiciones.current = nuevas;
+  }, [elementos]);
 
   const actualizar = (id: string, cambios: Partial<Elemento>) =>
     setElementos((prev) => prev.map((el) => (el.id === id ? { ...el, ...cambios } : el)));
@@ -197,7 +234,10 @@ export function EditorCarrusel({
 
   async function abrirSelector() {
     if (Capacitor.isNativePlatform()) {
-      agregar(await elegirMediosDeGaleriaNativa(MAX_ELEMENTOS_CARRUSEL - elementosRef.current.length));
+      const caben = MAX_ELEMENTOS_CARRUSEL - elementosRef.current.length;
+      // Con los 10 videos completos, el selector del teléfono muestra solo fotos.
+      const soloFotos = elementosRef.current.filter((el) => el.esVideo).length >= MAX_VIDEOS_CARRUSEL;
+      agregar(await (soloFotos ? elegirVariasDeGaleriaNativa(caben) : elegirMediosDeGaleriaNativa(caben)));
     } else {
       inputRef.current?.click();
     }
@@ -212,66 +252,79 @@ export function EditorCarrusel({
     setSeleccionado((s) => (s === id ? null : s));
   }
 
-  // Mantener presionado y arrastrar.
+  // Mantener presionado y arrastrar: el elemento se levanta y sigue al dedo, y
+  // los demás se deslizan a su nuevo lugar. Los avisos de movimiento se escuchan
+  // en la ventana, así el arrastre no se corta si el dedo sale del elemento.
   function alPresionar(e: React.PointerEvent, id: string) {
-    if (guardando) return;
-    const previo = arrastreRef.current;
-    if (previo?.temporizador) clearTimeout(previo.temporizador);
-    arrastreRef.current = {
+    if (guardando || arrastreRef.current) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const nodo = tilesRef.current.get(id);
+    if (!nodo) return;
+    const caja = nodo.getBoundingClientRect();
+    const a = {
       id,
       activo: false,
       x: e.clientX,
       y: e.clientY,
-      temporizador: setTimeout(() => {
-        if (!arrastreRef.current) return;
-        arrastreRef.current.activo = true;
-        arrastreRef.current.temporizador = null;
-        setArrastrando(id);
-        setSeleccionado(null);
-        navigator.vibrate?.(15);
-      }, MS_PARA_ARRASTRAR),
+      temporizador: null as ReturnType<typeof setTimeout> | null,
     };
-  }
+    arrastreRef.current = a;
 
-  function alMoverPuntero(e: React.PointerEvent) {
-    const a = arrastreRef.current;
-    if (!a) return;
-    if (!a.activo) {
-      // Si el dedo se movió antes de tiempo, es un desplazamiento, no un arrastre.
-      if (Math.hypot(e.clientX - a.x, e.clientY - a.y) > 10 && a.temporizador) {
-        clearTimeout(a.temporizador);
-        arrastreRef.current = null;
+    const terminar = (soltar: boolean) => {
+      window.removeEventListener("pointermove", alMover);
+      window.removeEventListener("pointerup", alSoltar);
+      window.removeEventListener("pointercancel", alCancelar);
+      if (a.temporizador) clearTimeout(a.temporizador);
+      arrastreRef.current = null;
+      setFantasma(null);
+      if (!soltar) return;
+      if (a.activo) {
+        // Al soltar, el elemento cae en su lugar con un pequeño rebote.
+        tilesRef.current.get(id)?.animate(
+          [{ transform: "scale(1.12)" }, { transform: "scale(1)" }],
+          { duration: 220, easing: "cubic-bezier(0.3, 1.6, 0.5, 1)" },
+        );
+      } else {
+        // Un toque corto (sin arrastre) selecciona, para mostrar las flechas.
+        setSeleccionado((s) => (s === id ? null : id));
       }
-      return;
-    }
-    const bajo = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-medio-id]");
-    const destino = bajo?.dataset.medioId;
-    if (!destino || destino === a.id) return;
-    setElementos((prev) => {
-      const desde = prev.findIndex((x) => x.id === a.id);
-      const hasta = prev.findIndex((x) => x.id === destino);
-      return desde < 0 || hasta < 0 ? prev : mover(prev, desde, hasta);
-    });
-  }
+    };
+    const alSoltar = () => terminar(true);
+    const alCancelar = () => terminar(false);
+    const alMover = (ev: PointerEvent) => {
+      if (!a.activo) {
+        // Si el dedo se movió antes de tiempo, es un desplazamiento, no un arrastre.
+        if (Math.hypot(ev.clientX - a.x, ev.clientY - a.y) > 10) terminar(false);
+        return;
+      }
+      setFantasma((f) => (f ? { ...f, x: ev.clientX, y: ev.clientY } : f));
+      // Cerca del borde de arriba o de abajo, la pantalla se desplaza sola.
+      const cuerpo = cuerpoRef.current?.getBoundingClientRect();
+      if (cuerpo) {
+        if (ev.clientY < cuerpo.top + 70) cuerpoRef.current?.scrollBy(0, -12);
+        else if (ev.clientY > cuerpo.bottom - 70) cuerpoRef.current?.scrollBy(0, 12);
+      }
+      const bajo = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-medio-id]");
+      const destino = bajo?.dataset.medioId;
+      if (!destino || destino === id) return;
+      setElementos((prev) => {
+        const desde = prev.findIndex((x) => x.id === id);
+        const hasta = prev.findIndex((x) => x.id === destino);
+        return desde < 0 || hasta < 0 ? prev : mover(prev, desde, hasta);
+      });
+    };
+    window.addEventListener("pointermove", alMover);
+    window.addEventListener("pointerup", alSoltar);
+    window.addEventListener("pointercancel", alCancelar);
 
-  function alSoltar() {
-    const a = arrastreRef.current;
-    if (a?.temporizador) clearTimeout(a.temporizador);
-    const fueArrastre = !!a?.activo;
-    const id = a?.id;
-    arrastreRef.current = null;
-    setArrastrando(null);
-    // Un toque corto (sin arrastre) selecciona, para mostrar las flechas.
-    if (!fueArrastre && id) setSeleccionado((s) => (s === id ? null : id));
+    a.temporizador = setTimeout(() => {
+      a.activo = true;
+      a.temporizador = null;
+      setSeleccionado(null);
+      setFantasma({ id, dx: a.x - caja.left, dy: a.y - caja.top, w: caja.width, h: caja.height, x: a.x, y: a.y });
+      navigator.vibrate?.(15);
+    }, MS_PARA_ARRASTRAR);
   }
-
-  function alCancelarPuntero() {
-    const a = arrastreRef.current;
-    if (a?.temporizador) clearTimeout(a.temporizador);
-    arrastreRef.current = null;
-    setArrastrando(null);
-  }
-
   function moverSeleccionado(delta: -1 | 1) {
     setElementos((prev) => {
       const desde = prev.findIndex((x) => x.id === seleccionado);
@@ -283,6 +336,9 @@ export function EditorCarrusel({
   const conError = elementos.filter((el) => el.estado === "error");
   const listos = elementos.filter((el) => el.estado === "listo" && el.url);
   const videos = elementos.filter((el) => el.esVideo).length;
+  const caben = MAX_ELEMENTOS_CARRUSEL - elementos.length;
+  const videosCaben = MAX_VIDEOS_CARRUSEL - videos;
+  const soloFotos = videosCaben <= 0;
   const puedeGuardar = !guardando && !ocupado && conError.length === 0 && listos.length >= MIN_ELEMENTOS_CARRUSEL;
 
   async function guardar() {
@@ -326,11 +382,11 @@ export function EditorCarrusel({
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
+      <div ref={cuerpoRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
         <input
           ref={inputRef}
           type="file"
-          accept="image/*,video/*"
+          accept={soloFotos ? "image/*" : "image/*,video/*"}
           multiple
           className="hidden"
           onChange={(e) => {
@@ -339,9 +395,9 @@ export function EditorCarrusel({
           }}
         />
 
-        <div className="flex items-center justify-between text-xs text-text-secondary">
-          <span>
-            {elementos.length}/{MAX_ELEMENTOS_CARRUSEL} · {videos}/{MAX_VIDEOS_CARRUSEL} videos
+        <div className="flex flex-col gap-0.5 text-xs text-text-secondary">
+          <span className="text-sm font-semibold text-text-primary">
+            {elementos.length}/{MAX_ELEMENTOS_CARRUSEL} elementos · {videos}/{MAX_VIDEOS_CARRUSEL} videos
           </span>
           <span>Mantén presionado un elemento para cambiar el orden</span>
         </div>
@@ -351,14 +407,17 @@ export function EditorCarrusel({
             <div
               key={el.id}
               data-medio-id={el.id}
+              ref={(nodo) => {
+                if (nodo) tilesRef.current.set(el.id, nodo);
+                else tilesRef.current.delete(el.id);
+              }}
               onPointerDown={(e) => alPresionar(e, el.id)}
-              onPointerMove={alMoverPuntero}
-              onPointerUp={alSoltar}
-              onPointerCancel={alCancelarPuntero}
               onContextMenu={(e) => e.preventDefault()}
               style={{ touchAction: arrastrando ? "none" : "pan-y" }}
-              className={`relative aspect-square select-none overflow-hidden rounded-app bg-surface-2 transition ${
-                arrastrando === el.id ? "scale-95 opacity-70 ring-2 ring-border-accent" : ""
+              className={`relative aspect-square select-none overflow-hidden rounded-app bg-surface-2 ${
+                arrastrando === el.id
+                  ? "border-2 border-dashed border-border-accent bg-surface-2/40 [&>*]:opacity-0"
+                  : ""
               } ${seleccionado === el.id ? "ring-2 ring-fill-primary" : ""}`}
             >
               {el.esVideo ? (
@@ -428,10 +487,12 @@ export function EditorCarrusel({
             <button
               type="button"
               onClick={abrirSelector}
-              className="flex aspect-square flex-col items-center justify-center gap-1 rounded-app border-[1.5px] border-dashed border-border-accent/55 text-xs text-text-secondary"
+              className="flex aspect-square flex-col items-center justify-center gap-0.5 rounded-app border-[1.5px] border-dashed border-border-accent/55 px-1 text-center text-[11px] leading-tight text-text-secondary"
             >
               <IconPhotoPlus size={22} className="text-text-accent" />
-              Agregar
+              <span className="text-xs font-semibold text-text-primary">Agregar</span>
+              <span>Caben {caben} más</span>
+              <span>{soloFotos ? "solo fotos" : `hasta ${Math.min(videosCaben, caben)} videos`}</span>
             </button>
           )}
         </div>
@@ -473,6 +534,38 @@ export function EditorCarrusel({
           </p>
         )}
       </div>
+
+      {fantasma &&
+        (() => {
+          const el = elementos.find((x) => x.id === fantasma.id);
+          if (!el) return null;
+          return (
+            <div
+              className="pointer-events-none fixed z-[60] overflow-hidden rounded-app border-2 border-border-accent bg-surface-2"
+              style={{
+                left: fantasma.x - fantasma.dx,
+                top: fantasma.y - fantasma.dy,
+                width: fantasma.w,
+                height: fantasma.h,
+                transform: "scale(1.12) rotate(3deg)",
+                boxShadow: "0 18px 40px rgba(0,0,0,0.55)",
+              }}
+            >
+              {el.esVideo ? (
+                <video
+                  src={el.vista.startsWith("blob:") ? el.vista : urlConPrimerCuadro(el.vista)}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={el.vista} alt="" className="h-full w-full object-cover" />
+              )}
+            </div>
+          );
+        })()}
     </div>
   );
 }
