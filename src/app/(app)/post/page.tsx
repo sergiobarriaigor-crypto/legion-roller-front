@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
+import { prepararFotoParaSubir } from "@/lib/comprimirImagen";
 import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX, IconLayoutGrid, IconPencil } from "@tabler/icons-react";
 import { VideoPortada } from "@/components/VideoPortada";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
@@ -359,7 +360,10 @@ export default function PostPage() {
     setSubiendoFotos(true);
     try {
       const subidas = await Promise.all(
-        archivos.map((archivo) => apiUpload<{ url: string }>("/uploads", archivo, token, archivo.name)),
+        archivos.map(async (archivo) => {
+          const lista = await prepararFotoParaSubir(archivo);
+          return apiUpload<{ url: string }>("/uploads", lista.blob, token, lista.nombre);
+        }),
       );
       setFotos((prev) => [...prev, ...subidas.map((s) => s.url)]);
       setTipoMedia("foto");

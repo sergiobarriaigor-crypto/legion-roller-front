@@ -62,6 +62,32 @@ export async function comprimirFotoChat(
     img.src = url;
   });
 }
+
+// Fotos que quedan guardadas en el servidor y no caducan (galería del perfil,
+// afiches de Impulsa, publicaciones): se achican antes de subir, para que una
+// foto de cámara de varios MB no llene el almacenamiento. Mismo tamaño y
+// calidad que las fotos del carrusel (ver prepararFotoCarrusel).
+export const LADO_MAX_FOTO_GUARDADA = 1440;
+export const CALIDAD_FOTO_GUARDADA = 0.82;
+
+// Devuelve lo que hay que subir y con qué nombre. Se sube el original, sin
+// tocarlo, si la foto no se puede leer en el navegador (ej. HEIC), si es un GIF
+// (reencodarlo perdería la animación) o si la versión reducida no pesa menos.
+export async function prepararFotoParaSubir(archivo: File): Promise<{ blob: Blob; nombre: string }> {
+  const original = { blob: archivo as Blob, nombre: archivo.name };
+  if (archivo.type === "image/gif") return original;
+  try {
+    const reducida = await comprimirFotoChat(archivo, {
+      ladoMax: LADO_MAX_FOTO_GUARDADA,
+      calidad: CALIDAD_FOTO_GUARDADA,
+    });
+    if (reducida.size >= archivo.size) return original;
+    return { blob: reducida, nombre: archivo.name.replace(/\.\w+$/, "") + ".jpg" };
+  } catch {
+    return original;
+  }
+}
+
 // Foto de respaldo de un reporte del mapa (Modo Roller): deliberadamente liviana
 // para que abra rápido y no sature la red ni el servidor. Salen dos tamaños de la
 // misma foto: una miniatura (la que se ve al abrir el reporte) y una ampliada
