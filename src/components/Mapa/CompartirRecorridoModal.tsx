@@ -1502,6 +1502,11 @@ export function CompartirRecorridoModal({
                       Se genera en el servidor. Te avisaremos con una notificación cuando esté listo: puedes seguir navegando por la app y usar otras apps del celular.
                     </p>
                   )}
+                  {/* Solo se guarda un video 3D por persona: el nuevo reemplaza al anterior
+                      cuando termina bien, y cada video dura 7 días. */}
+                  <p className="text-center text-[11px] font-semibold text-text-accent">
+                    Al generar un video 3D nuevo se reemplaza el anterior. Cada video se conserva 7 días.
+                  </p>
                 </div>
               </>
             )}
