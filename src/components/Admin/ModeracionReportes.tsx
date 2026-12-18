@@ -144,6 +144,7 @@ function Ficha({ r, token, onCambio }: { r: ReporteModeracion; token: string; on
 export function ModeracionReportes({ token }: { token: string }) {
   const [cola, setCola] = useState<{ denunciados: ReporteModeracion[]; archivados: ReporteModeracion[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [verHistorial, setVerHistorial] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -168,11 +169,26 @@ export function ModeracionReportes({ token }: { token: string }) {
       {cola.denunciados.map((r) => (
         <Ficha key={r.id} r={r} token={token} onCambio={cargar} />
       ))}
-      <h2 className="text-sm font-semibold text-text-primary">Archivados y ocultos ({cola.archivados.length})</h2>
-      <p className="text-xs text-text-secondary">No se borran: se pueden restaurar.</p>
-      {cola.archivados.map((r) => (
-        <Ficha key={`${r.id}-${r.estado}`} r={r} token={token} onCambio={cargar} />
-      ))}
+      {/* El historial va plegado: lo urgente son los denunciados de arriba. */}
+      <button
+        type="button"
+        aria-expanded={verHistorial}
+        onClick={() => setVerHistorial((v) => !v)}
+        className="flex items-center justify-between rounded-app border border-dashed border-border px-3 py-2.5 text-sm text-text-secondary"
+      >
+        <span>Historial ({cola.archivados.length})</span>
+        <span aria-hidden>{verHistorial ? "▾" : "▸"}</span>
+      </button>
+      {verHistorial && (
+        <>
+          <p className="text-xs text-text-secondary">
+            Retirados por su autor, vencidos y ocultos. Se pueden restaurar.
+          </p>
+          {cola.archivados.map((r) => (
+            <Ficha key={`${r.id}-${r.estado}`} r={r} token={token} onCambio={cargar} />
+          ))}
+        </>
+      )}
     </div>
   );
 }
