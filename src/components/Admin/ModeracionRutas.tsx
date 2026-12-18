@@ -121,6 +121,17 @@ function FichaRuta({ r, token, onCambio }: { r: RutaRevision; token: string; onC
   );
 }
 
+// «Se cierra sola en 2 días», a partir de la fecha en que se cierra.
+function diasRestantes(cierraEn?: string | null): string {
+  if (!cierraEn) return "";
+  const ms = new Date(cierraEn).getTime() - Date.now();
+  if (ms <= 0) return "Se cierra sola en unos minutos.";
+  const horas = Math.ceil(ms / 3_600_000);
+  if (horas < 24) return `Se cierra sola en ${horas} ${horas === 1 ? "hora" : "horas"}.`;
+  const dias = Math.ceil(horas / 24);
+  return `Se cierra sola en ${dias} ${dias === 1 ? "día" : "días"}.`;
+}
+
 function FichaDenuncia({ d, token, onCambio }: { d: DenunciaRuta; token: string; onCambio: () => Promise<void> }) {
   const [motivo, setMotivo] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -156,15 +167,23 @@ function FichaDenuncia({ d, token, onCambio }: { d: DenunciaRuta; token: string;
         {d.ruta ? ` · ${d.ruta}` : ""}
       </p>
       <p className="text-xs text-fill-warning">Motivo: {d.motivo}</p>
+      {d.retiradaPorAutor && (
+        <p className="text-xs text-text-secondary">
+          {d.autorDenunciado} retiró esta ruta. {diasRestantes(d.cierraEn)}
+        </p>
+      )}
       {d.texto && <p className="text-xs text-text-secondary">“{d.texto}” — {d.autorDenunciado}</p>}
       {motivo !== null && <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Motivo" className={CAMPO} />}
       <div className="flex gap-2">
         <button type="button" disabled={ocupado} className={BOTON} onClick={() => void hacer(() => resolverDenunciaRuta(d.id, token))}>
-          Mantener
+          {d.retiradaPorAutor ? "Cerrar" : "Mantener"}
         </button>
-        <button type="button" disabled={ocupado} className={BOTON} onClick={ocultar}>
-          {motivo === null ? (d.tipo === "ruta" ? "Retirar ruta" : "Ocultar") : "Confirmar"}
-        </button>
+        {/* Una ruta que ya retiró su autor no se puede retirar de nuevo. */}
+        {!d.retiradaPorAutor && (
+          <button type="button" disabled={ocupado} className={BOTON} onClick={ocultar}>
+            {motivo === null ? (d.tipo === "ruta" ? "Retirar ruta" : "Ocultar") : "Confirmar"}
+          </button>
+        )}
       </div>
       {aviso && <p className="text-xs text-fill-warning">{aviso}</p>}
     </article>
