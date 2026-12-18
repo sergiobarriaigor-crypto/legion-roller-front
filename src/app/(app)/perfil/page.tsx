@@ -21,6 +21,7 @@ import {
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
 import { apiGet, apiPatch, apiPut, apiDelete, ApiError } from "@/lib/api";
+import { personasBloqueadas } from "@/lib/bloqueos";
 import {
   CATALOGO_TECNICAS,
   HITOS_DISTANCIA_KM,
@@ -77,6 +78,17 @@ export default function PerfilPage() {
     "tecnicas" | "metas" | "reconocimientos" | "historial" | "legal" | null
   >(null);
   const [pestana, setPestana] = useState<"fotos" | "publicaciones">("fotos");
+  // Cuántas personas tengo bloqueadas (se pide al abrir «Información y privacidad»).
+  const [numBloqueados, setNumBloqueados] = useState<number | null>(null);
+  function abrirLegal() {
+    setHoja("legal");
+    if (token) {
+      personasBloqueadas(token).then(
+        (lista) => setNumBloqueados(lista.length),
+        () => setNumBloqueados(null),
+      );
+    }
+  }
   const [editandoEstado, setEditandoEstado] = useState(false);
   // Foto de perfil: el «+» sobre la foto abre una hoja con tomar foto, elegir
   // de la galería y quitar; el recorte y la subida son los de siempre.
@@ -575,7 +587,7 @@ export default function PerfilPage() {
         <button
           type="button"
           aria-label="Información legal"
-          onClick={() => setHoja("legal")}
+          onClick={abrirLegal}
           className="card flex w-12 flex-none items-center justify-center text-text-secondary"
         >
           <IconInfoCircle size={20} />
@@ -583,19 +595,23 @@ export default function PerfilPage() {
       </div>
 
       {hoja === "legal" && (
-        <HojaInferior titulo="Información legal" onCerrar={() => setHoja(null)}>
+        <HojaInferior titulo="Información y privacidad" onCerrar={() => setHoja(null)}>
           {[
-            { texto: "Términos y normas de convivencia", ruta: "/terminos" },
-            { texto: "Política de privacidad", ruta: "/privacidad" },
-            { texto: "Eliminar mi cuenta", ruta: "/eliminar-cuenta" },
+            { texto: "Personas bloqueadas", ruta: "/bloqueados", cuenta: numBloqueados },
+            { texto: "Términos y normas de convivencia", ruta: "/terminos", cuenta: null },
+            { texto: "Política de privacidad", ruta: "/privacidad", cuenta: null },
+            { texto: "Eliminar mi cuenta", ruta: "/eliminar-cuenta", cuenta: null },
           ].map((e) => (
             <button
               key={e.ruta}
               type="button"
               onClick={() => router.push(e.ruta)}
-              className="flex items-center justify-between border-t border-border py-3 text-left text-sm text-text-primary"
+              className="flex items-center justify-between gap-2 border-t border-border py-3 text-left text-sm text-text-primary"
             >
-              {e.texto}
+              <span className="min-w-0 flex-1">{e.texto}</span>
+              {e.cuenta !== null && e.cuenta > 0 && (
+                <span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-text-secondary">{e.cuenta}</span>
+              )}
               <span aria-hidden className="text-text-muted">
                 ›
               </span>

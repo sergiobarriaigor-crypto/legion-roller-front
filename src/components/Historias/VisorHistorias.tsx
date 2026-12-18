@@ -31,6 +31,7 @@ import { estiloVisualMencion } from "@/components/Historias/MencionSobreImagen";
 import { ContenidoFotoSticker, estiloVisualFotoSticker } from "@/components/Historias/FotoStickerSobreImagen";
 import { PanelSocialHistoria } from "@/components/Historias/PanelSocialHistoria";
 import { PanelEcosHistoria } from "@/components/Historias/PanelEcosHistoria";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { compartirConLink } from "@/lib/compartir";
 import { POSTER_TRANSPARENTE } from "@/lib/videoMiniatura";
@@ -177,6 +178,8 @@ export function VisorHistorias({
   // abra la historia, no solo para quien la vio en vivo.
   const [ecos, setEcos] = useState<EcoEnHistoria[]>([]);
   const [panelEcosAbierto, setPanelEcosAbierto] = useState(false);
+  // Menú «⋯» (denunciar / bloquear) abierto: la historia espera, como con los comentarios.
+  const [menuContenidoAbierto, setMenuContenidoAbierto] = useState(false);
   const [modoEnvio, setModoEnvio] = useState<"comentario" | "eco">("comentario");
   const startYRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -346,7 +349,7 @@ export function VisorHistorias({
   // Al salir de la app la historia queda detenida (video, música y barra); al volver sigue.
   const enSegundoPlano = useEnSegundoPlano();
   const pausadoEfectivo =
-    pausado || escribiendoMensaje || panelSocial !== null || panelEcosAbierto || enSegundoPlano;
+    pausado || escribiendoMensaje || panelSocial !== null || panelEcosAbierto || enSegundoPlano || menuContenidoAbierto;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -547,9 +550,21 @@ export function VisorHistorias({
               )}
             </div>
           </button>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="text-white">
-            <IconX size={24} />
-          </button>
+          <div className="flex items-center gap-3">
+            <MenuContenido
+              tipo="historia"
+              contenidoId={historia.id}
+              autorId={historia.autorId}
+              autorNombre={historia.autorNombre}
+              tamano={30}
+              className="border-white/40 text-white"
+              alCambiarAbierto={setMenuContenidoAbierto}
+              onBloqueado={onClose}
+            />
+            <button type="button" onClick={onClose} aria-label="Cerrar" className="text-white">
+              <IconX size={24} />
+            </button>
+          </div>
         </div>
       </div>
 

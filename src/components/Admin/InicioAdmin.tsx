@@ -6,7 +6,7 @@ import type { EmergenciaActiva } from "@/lib/emergencias";
 
 export interface DestinoAdmin {
   pestana: "gente" | "moderacion";
-  filtro?: "rutas" | "reportes" | "chat";
+  filtro?: "rutas" | "reportes" | "chat" | "contenido";
 }
 
 function Fila({ texto, cuenta, onClick }: { texto: string; cuenta: number; onClick: () => void }) {
@@ -54,6 +54,7 @@ export function InicioAdmin({
     pendientes.rutasPorRevisar +
     pendientes.denunciasRutas +
     pendientes.denunciasChat +
+    pendientes.denunciasContenido +
     pendientes.reportesDenunciados;
 
   return (
@@ -99,6 +100,11 @@ export function InicioAdmin({
           texto="Denuncias del chat"
           cuenta={pendientes.denunciasChat}
           onClick={() => onIr({ pestana: "moderacion", filtro: "chat" })}
+        />
+        <Fila
+          texto="Denuncias de contenido"
+          cuenta={pendientes.denunciasContenido}
+          onClick={() => onIr({ pestana: "moderacion", filtro: "contenido" })}
         />
         {total === 0 && emergencias.length === 0 && (
           <p className="pt-2 text-center text-xs text-fill-success">Todo al día ✓</p>

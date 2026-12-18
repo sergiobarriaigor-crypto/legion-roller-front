@@ -29,6 +29,7 @@ import {
 } from "@/lib/perfil";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
 import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 
 // Vista de solo lectura del perfil de OTRO miembro — se abre desde el chat, el
 // mapa, las publicaciones y las historias. Usa el mismo diseño que "Mi perfil"
@@ -145,11 +146,23 @@ export default function PerfilPublicoPage() {
           </div>
         </div>
 
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
-          <p className="text-sm text-text-secondary">
-            {perfil.ciudad ?? "Sin ciudad"} · {perfil.rol}
-          </p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
+            <p className="text-sm text-text-secondary">
+              {perfil.ciudad ?? "Sin ciudad"} · {perfil.rol}
+            </p>
+          </div>
+          {/* A un administrador no se le denuncia ni bloquea desde aquí (para eso están los moderadores). */}
+          {perfil.rol !== "admin" && (
+            <MenuContenido
+              tipo="perfil"
+              contenidoId={miembroId}
+              autorId={miembroId}
+              autorNombre={perfil.nombre}
+              onBloqueado={volver}
+            />
+          )}
         </div>
 
         {sesion?.id && (

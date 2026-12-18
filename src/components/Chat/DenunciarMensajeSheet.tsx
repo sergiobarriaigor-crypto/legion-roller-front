@@ -12,12 +12,19 @@ export function DenunciarMensajeSheet({
   autorNombre,
   token,
   onCerrar,
+  que,
+  enviarDenuncia,
 }: {
   mensajeId: number;
   autorNombre: string;
   token: string;
   onCerrar: () => void;
+  // Para reutilizarla con publicaciones, comentarios, historias y perfiles:
+  // `que` es lo denunciado («Publicación», «Perfil»…) y `enviarDenuncia` la ruta a usar.
+  que?: string;
+  enviarDenuncia?: (motivo: MotivoId, detalle: string | undefined) => Promise<unknown>;
 }) {
+  const nombreDeLoDenunciado = que ?? "Mensaje";
   const [motivo, setMotivo] = useState<MotivoId | null>(null);
   const [detalle, setDetalle] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -31,7 +38,8 @@ export function DenunciarMensajeSheet({
     setEnviando(true);
     setError("");
     try {
-      await denunciarMensaje(mensajeId, motivo, detalle.trim() || undefined, token);
+      if (enviarDenuncia) await enviarDenuncia(motivo, detalle.trim() || undefined);
+      else await denunciarMensaje(mensajeId, motivo, detalle.trim() || undefined, token);
       setListo(true);
     } catch (e) {
       setError(mensajeDeError(e));
@@ -50,7 +58,7 @@ export function DenunciarMensajeSheet({
               <IconCheck size={36} className="text-text-accent" />
               <h2 className="text-base font-bold text-text-primary">Gracias por avisar</h2>
               <p className="text-sm text-text-secondary">
-                Una persona del equipo revisará el mensaje. {autorNombre} no verá quién lo denunció.
+                Una persona del equipo lo revisará. {autorNombre} no verá quién lo denunció.
               </p>
             </div>
             <button type="button" onClick={onCerrar} className="btn-hero rounded-app px-4 py-3 text-sm">
@@ -62,7 +70,9 @@ export function DenunciarMensajeSheet({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-text-primary">¿Qué pasó?</h2>
-                <p className="text-xs text-text-secondary">Mensaje de {autorNombre}</p>
+                <p className="text-xs text-text-secondary">
+                  {nombreDeLoDenunciado} de {autorNombre}
+                </p>
               </div>
               <button type="button" onClick={onCerrar} aria-label="Cerrar" className="shrink-0 text-text-secondary">
                 <IconX size={20} />

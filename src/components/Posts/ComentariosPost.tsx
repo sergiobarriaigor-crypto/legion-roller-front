@@ -16,6 +16,7 @@ import { primerNombre, separarMencion } from "@/lib/texto";
 import { useSession } from "@/context/SessionContext";
 import { Avatar } from "@/components/Avatar";
 import { EnlacePerfil } from "@/components/Perfil/EnlacePerfil";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
 type Vista = "reacciones" | "comentarios";
@@ -186,6 +187,15 @@ export function ComentariosPost({
                 Eliminar
               </button>
             )}
+            <MenuContenido
+              tipo="comentario_post"
+              contenidoId={c.id}
+              autorId={c.miembroId}
+              autorNombre={c.nombre}
+              tamano={22}
+              className="border-0"
+              onBloqueado={(id) => setComentarios((prev) => prev?.filter((x) => x.miembroId !== id) ?? prev)}
+            />
           </div>
         </div>
       </div>

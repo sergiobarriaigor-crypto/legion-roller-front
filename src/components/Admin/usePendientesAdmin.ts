@@ -3,7 +3,7 @@
 // Cuántas cosas esperan al administrador en cada cola. Solo lee: los números alimentan
 // las insignias rojas de las pestañas y la pantalla de Inicio.
 import { useCallback, useEffect, useState } from "react";
-import { colaConvivencia } from "@/lib/convivencia";
+import { colaContenido, colaConvivencia } from "@/lib/convivencia";
 import { colaModeracion } from "@/lib/reportes";
 import { colaRutas } from "@/lib/rutasComunidad";
 
@@ -12,6 +12,8 @@ export interface PendientesAdmin {
   denunciasRutas: number;
   reportesDenunciados: number;
   denunciasChat: number;
+  // Publicaciones, comentarios, historias y perfiles denunciados.
+  denunciasContenido: number;
 }
 
 export const SIN_PENDIENTES: PendientesAdmin = {
@@ -19,6 +21,7 @@ export const SIN_PENDIENTES: PendientesAdmin = {
   denunciasRutas: 0,
   reportesDenunciados: 0,
   denunciasChat: 0,
+  denunciasContenido: 0,
 };
 
 const CADA_MS = 30_000;
@@ -28,10 +31,11 @@ export function usePendientesAdmin(token: string | null, recargarAlCambiar: unkn
 
   const refrescar = useCallback(async () => {
     if (!token) return;
-    const [rutas, reportes, chat] = await Promise.allSettled([
+    const [rutas, reportes, chat, contenido] = await Promise.allSettled([
       colaRutas(token),
       colaModeracion(token),
       colaConvivencia(token),
+      colaContenido(token),
     ]);
     // Si una cola no responde, se conserva su número anterior en vez de mostrar 0.
     setPendientes((antes) => ({
@@ -40,6 +44,8 @@ export function usePendientesAdmin(token: string | null, recargarAlCambiar: unkn
       reportesDenunciados:
         reportes.status === "fulfilled" ? reportes.value.denunciados.length : antes.reportesDenunciados,
       denunciasChat: chat.status === "fulfilled" ? chat.value.pendientes.length : antes.denunciasChat,
+      denunciasContenido:
+        contenido.status === "fulfilled" ? contenido.value.pendientes.length : antes.denunciasContenido,
     }));
   }, [token]);
 

@@ -3,11 +3,12 @@
 // Moderación: Rutas, Reportes del mapa y Chat en una sola pestaña, con un filtro arriba.
 // Cada cola es la misma de antes; aquí solo se elige cuál mirar.
 import { DenunciasChat } from "@/components/Admin/DenunciasChat";
+import { DenunciasContenido } from "@/components/Admin/DenunciasContenido";
 import { ModeracionReportes } from "@/components/Admin/ModeracionReportes";
 import { ModeracionRutas } from "@/components/Admin/ModeracionRutas";
 import type { PendientesAdmin } from "@/components/Admin/usePendientesAdmin";
 
-export type FiltroModeracion = "rutas" | "reportes" | "chat";
+export type FiltroModeracion = "rutas" | "reportes" | "chat" | "contenido";
 
 export function ModeracionAdmin({
   token,
@@ -24,6 +25,7 @@ export function ModeracionAdmin({
     { id: "rutas", texto: "Rutas", cuenta: pendientes.rutasPorRevisar + pendientes.denunciasRutas },
     { id: "reportes", texto: "Reportes", cuenta: pendientes.reportesDenunciados },
     { id: "chat", texto: "Chat", cuenta: pendientes.denunciasChat },
+    { id: "contenido", texto: "Contenido", cuenta: pendientes.denunciasContenido },
   ];
   return (
     <div className="flex flex-col gap-3">
@@ -55,6 +57,7 @@ export function ModeracionAdmin({
       {filtro === "rutas" && <ModeracionRutas token={token} />}
       {filtro === "reportes" && <ModeracionReportes token={token} />}
       {filtro === "chat" && <DenunciasChat token={token} />}
+      {filtro === "contenido" && <DenunciasContenido token={token} />}
     </div>
   );
 }

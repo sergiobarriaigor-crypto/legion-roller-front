@@ -11,6 +11,7 @@ import {
   moderarMensaje,
   MOTIVOS,
   type AccionModeracion,
+  type DatosModeracion,
   type HistorialConvivencia,
   type MotivoId,
 } from "@/lib/convivencia";
@@ -25,6 +26,8 @@ export function PanelModeracionMensaje({
   motivoInicial,
   conDescartar,
   onListo,
+  ejecutar,
+  contenido,
 }: {
   token: string;
   mensajeId: number;
@@ -34,7 +37,13 @@ export function PanelModeracionMensaje({
   // En la cola de denuncias se puede descartar; en el chat no hay denuncia que descartar.
   conDescartar: boolean;
   onListo: (resumen: string) => void;
+  // Denuncias de publicaciones, comentarios, historias y perfiles: resuelven por otra ruta
+  // y, en un perfil, no hay nada que ocultar (`puedeOcultar: false`).
+  ejecutar?: (datos: DatosModeracion) => Promise<unknown>;
+  contenido?: { puedeOcultar: boolean };
 }) {
+  const puedeOcultar = contenido?.puedeOcultar ?? true;
+  const esContenido = !!ejecutar;
   const [motivo, setMotivo] = useState<MotivoId>(motivoInicial ?? "insultos");
   const [detalle, setDetalle] = useState("");
   const [dias, setDias] = useState<number>(7);
@@ -57,16 +66,14 @@ export function PanelModeracionMensaje({
     setError("");
     try {
       const sanciona = accion === "advertir" || accion === "suspender" || accion === "eliminar";
-      await moderarMensaje(
-        mensajeId,
-        {
-          accion,
-          ...(sanciona ? { motivo, ...(detalle.trim() ? { detalle: detalle.trim() } : {}) } : {}),
-          ...(accion === "suspender" ? { dias } : {}),
-          ...(sanciona && borrar ? { borrarMensaje: true } : {}),
-        },
-        token,
-      );
+      const datos: DatosModeracion = {
+        accion,
+        ...(sanciona ? { motivo, ...(detalle.trim() ? { detalle: detalle.trim() } : {}) } : {}),
+        ...(accion === "suspender" ? { dias } : {}),
+        ...(sanciona && borrar && puedeOcultar ? { borrarMensaje: true } : {}),
+      };
+      if (ejecutar) await ejecutar(datos);
+      else await moderarMensaje(mensajeId, datos, token);
       onListo(resumen);
     } catch (e) {
       setError(mensajeDeError(e));
@@ -111,10 +118,12 @@ export function PanelModeracionMensaje({
         />
       )}
 
-      <label className="flex items-center gap-2 text-xs text-text-secondary">
-        <input type="checkbox" checked={borrar} onChange={(e) => setBorrar(e.target.checked)} />
-        También borrar el mensaje para todos
-      </label>
+      {puedeOcultar && (
+        <label className="flex items-center gap-2 text-xs text-text-secondary">
+          <input type="checkbox" checked={borrar} onChange={(e) => setBorrar(e.target.checked)} />
+          {esContenido ? "También ocultar el contenido (se borra)" : "También borrar el mensaje para todos"}
+        </label>
+      )}
 
       {confirmando === null ? (
         <div className="flex flex-col gap-2">
@@ -128,14 +137,16 @@ export function PanelModeracionMensaje({
               Descartar denuncia
             </button>
           )}
-          <button
-            type="button"
-            className={BOTON}
-            disabled={trabajando}
-            onClick={() => void aplicar("solo_borrar", "Mensaje borrado.")}
-          >
-            Solo borrar el mensaje
-          </button>
+          {puedeOcultar && (
+            <button
+              type="button"
+              className={BOTON}
+              disabled={trabajando}
+              onClick={() => void aplicar("solo_borrar", esContenido ? "Contenido ocultado." : "Mensaje borrado.")}
+            >
+              {esContenido ? "Ocultar el contenido" : "Solo borrar el mensaje"}
+            </button>
+          )}
           <button
             type="button"
             className="btn-hero rounded-app px-3 py-2.5 text-sm disabled:opacity-50"
