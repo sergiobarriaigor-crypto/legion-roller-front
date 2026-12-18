@@ -2,9 +2,10 @@
 
 // Video de la app (Post, chat y álbum del chat): portada con el primer cuadro,
 // botón de reproducir y duración. Los controles aparecen recién al tocarlo.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconPlayerPlayFilled } from "@tabler/icons-react";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
+import { reclamarSonido, soltarSonido } from "@/lib/sonidoUnico";
 
 function textoDuracion(segundos: number): string {
   const total = Math.max(1, Math.round(segundos));
@@ -28,6 +29,7 @@ export function VideoPortada({
   onCargar?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const cajaRef = useRef<HTMLDivElement>(null);
   const [iniciado, setIniciado] = useState(false);
   const [conImagen, setConImagen] = useState(false);
   const [duracion, setDuracion] = useState<number | null>(null);
@@ -42,6 +44,33 @@ export function VideoPortada({
     void video.play().catch(() => {});
   }
 
+  // El video se detiene cuando sale de la pantalla (menos de la mitad a la vista) o
+  // al cerrarse la pantalla, para que no siga sonando mientras se baja por el feed.
+  // En pantalla completa no se toca: ahí el video está a la vista aunque el
+  // navegador mida otra cosa.
+  useEffect(() => {
+    const caja = cajaRef.current;
+    const video = videoRef.current;
+    if (!caja || !video) return;
+    let observador: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== "undefined") {
+      observador = new IntersectionObserver(
+        ([entrada]) => {
+          if (entrada.intersectionRatio >= 0.5 || video.paused) return;
+          if (document.fullscreenElement) return;
+          video.pause();
+        },
+        { threshold: [0, 0.5, 1] },
+      );
+      observador.observe(caja);
+    }
+    return () => {
+      observador?.disconnect();
+      video.pause();
+      soltarSonido(video);
+    };
+  }, []);
+
   const forma = proporcion ?? 3 / 4;
   const estilo = llenar
     ? undefined
@@ -51,6 +80,7 @@ export function VideoPortada({
 
   return (
     <div
+      ref={cajaRef}
       className={`relative overflow-hidden rounded-app bg-black ${llenar ? "h-full w-full" : ""} ${className}`}
       style={estilo}
     >
@@ -65,6 +95,12 @@ export function VideoPortada({
           if (videoWidth && videoHeight) setProporcion(videoWidth / videoHeight);
           if (Number.isFinite(duration)) setDuracion(duration);
           if (onCargar) requestAnimationFrame(onCargar);
+        }}
+        // Al empezar (con el botón o con los controles) cede el sonido a este video:
+        // lo que sonaba antes se detiene.
+        onPlay={(e) => {
+          const v = e.currentTarget;
+          reclamarSonido(v, () => v.pause());
         }}
         onLoadedData={() => setConImagen(true)}
         onSeeked={() => setConImagen(true)}
