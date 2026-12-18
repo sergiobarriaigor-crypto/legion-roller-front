@@ -37,11 +37,17 @@ export function ReproductorAudioMensaje({
       setProgreso(0);
       setTiempoActual(0);
     }
+    // Si el audio se detiene por fuera (la app pasó a segundo plano), el botón lo refleja.
+    function onPausado() {
+      setReproduciendo(false);
+    }
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("ended", onTerminado);
+    audio.addEventListener("pause", onPausado);
     return () => {
       audio.removeEventListener("timeupdate", onTime);
       audio.removeEventListener("ended", onTerminado);
+      audio.removeEventListener("pause", onPausado);
     };
   }, []);
 

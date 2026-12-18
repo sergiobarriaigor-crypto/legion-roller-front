@@ -35,6 +35,7 @@ import { useNoAutofill } from "@/lib/useNoAutofill";
 import { compartirConLink } from "@/lib/compartir";
 import { POSTER_TRANSPARENTE } from "@/lib/videoMiniatura";
 import { precargarHistoria } from "@/lib/precargaHistorias";
+import { useEnSegundoPlano } from "@/lib/segundoPlano";
 
 const DURACION_FOTO_MS = DURACION_FOTO_HISTORIA_SEG * 1000;
 const UMBRAL_SWIPE_CIERRE_PX = 80;
@@ -342,7 +343,10 @@ export function VisorHistorias({
   // — igual que escribir un mensaje o tener abierto el panel de reacciones/
   // comentarios (para poder revisarlos y responder con calma, sin que la
   // historia siga avanzando sola de fondo).
-  const pausadoEfectivo = pausado || escribiendoMensaje || panelSocial !== null || panelEcosAbierto;
+  // Al salir de la app la historia queda detenida (video, música y barra); al volver sigue.
+  const enSegundoPlano = useEnSegundoPlano();
+  const pausadoEfectivo =
+    pausado || escribiendoMensaje || panelSocial !== null || panelEcosAbierto || enSegundoPlano;
 
   useEffect(() => {
     const video = videoRef.current;

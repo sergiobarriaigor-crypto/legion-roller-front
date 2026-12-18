@@ -142,7 +142,7 @@ export function SelectorInicioMusica({
 
   return (
     <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/60" data-no-swipe>
-      <audio ref={audioRef} src={url} onTimeUpdate={alActualizarTiempo} />
+      <audio ref={audioRef} src={url} onTimeUpdate={alActualizarTiempo} onPause={() => setReproduciendo(false)} />
       <div className="flex flex-col gap-3 rounded-t-2xl bg-surface-1 p-4">
         <div className="flex items-center justify-between">
           <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">{nombre}</h3>
