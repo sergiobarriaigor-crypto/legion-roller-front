@@ -262,7 +262,6 @@ export function PublicarRuta({
       <button type="button" className={SECUNDARIO} onClick={onCerrar}>
         Cancelar
       </button>
-      <div aria-hidden="true" className="h-14" />
     </Hoja>
   );
 }

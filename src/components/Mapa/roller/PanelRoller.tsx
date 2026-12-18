@@ -121,8 +121,6 @@ export function PanelRoller({
           Mostrar todo
         </button>
       )}
-      {/* La barra de abajo de la app tapa el final de la hoja: deja ese espacio libre. */}
-      <div aria-hidden="true" className="h-14" />
     </Hoja>
   );
 }
