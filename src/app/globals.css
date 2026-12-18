@@ -90,6 +90,125 @@ body {
   font-weight: 600;
 }
 
+/* Botones del recorrido (Finalizar / Descanso / Continuar). */
+.btn-recorrido {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  font-size: 0.875rem;
+  transition: transform 0.08s;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn-recorrido-finalizar {
+  border: 1px solid rgba(201, 154, 61, 0.4);
+  color: var(--text-primary);
+}
+.btn-recorrido-descanso {
+  border: 1.5px solid var(--border-accent);
+  color: var(--text-accent);
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(201, 154, 61, 0.5), inset 0 0 12px rgba(201, 154, 61, 0.14);
+}
+.btn-recorrido-continuar {
+  border: 1.5px solid var(--text-accent);
+  background: var(--fill-primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: 0 0 14px rgba(201, 154, 61, 0.55);
+}
+.btn-recorrido-patinar {
+  gap: 6px;
+  min-height: 52px;
+  padding: 6px;
+  white-space: nowrap;
+  border: 1.5px solid var(--border-accent);
+  color: var(--text-accent);
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(201, 154, 61, 0.5), inset 0 0 12px rgba(201, 154, 61, 0.14);
+}
+/* Logos propios como máscara: toman el color del texto del botón. */
+.btn-logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  background-color: currentColor;
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}
+.btn-logo-patin {
+  --logo: url("/logo-boton-patinando.png");
+}
+.btn-logo-ruta {
+  --logo: url("/logo-boton-ruta.png");
+}
+/* En el mapa ampliado los botones van más chicos para tapar menos. */
+.panel-ampliado .btn-recorrido {
+  min-height: 40px;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 0.75rem;
+}
+.panel-ampliado .btn-recorrido svg {
+  width: 16px;
+  height: 16px;
+}
+.panel-ampliado .btn-logo {
+  width: 26px;
+  height: 26px;
+}
+.panel-ampliado .btn-recorrido-patinar {
+  min-height: 44px;
+  border-radius: 9999px;
+  background: rgba(11, 18, 28, 0.65);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+/* Vidrio: el mapa se alcanza a ver a través de los botones. */
+.panel-ampliado .btn-recorrido-finalizar,
+.panel-ampliado .btn-recorrido-descanso {
+  border-color: rgba(231, 193, 104, 0.6);
+  background: rgba(11, 18, 28, 0.35);
+  color: #fff;
+}
+
+/* Opciones de «¿Quieres mapear tu ruta?». */
+.btn-recorrido-principal {
+  border: 1.5px solid var(--text-accent);
+  background: linear-gradient(180deg, #e0b24e, #b9852c);
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: 0 0 12px rgba(201, 154, 61, 0.5);
+}
+.btn-recorrido-secundario {
+  border: 1px solid rgba(201, 154, 61, 0.45);
+  color: var(--text-primary);
+}
+/* Presionado: dorado, mientras se mantiene el dedo y un instante después. */
+.btn-recorrido:active,
+.btn-recorrido-pulsado,
+.panel-ampliado .btn-recorrido.btn-recorrido-pulsado {
+  border-color: var(--text-accent);
+  background: var(--fill-primary);
+  color: var(--on-primary);
+  box-shadow: 0 0 24px rgba(231, 193, 104, 0.9), inset 0 3px 8px rgba(90, 60, 10, 0.55);
+  transform: scale(0.95);
+}
+.btn-recorrido-pulsado {
+  animation: btn-recorrido-pulso 0.45s ease-out;
+}
+@keyframes btn-recorrido-pulso {
+  0%,
+  60% {
+    background: var(--fill-primary);
+    color: var(--on-primary);
+  }
+}
+
 /* Burbuja propia del chat: mismo dorado de .btn-hero pero más apagado — el
    gradiente completo se siente demasiado intenso en una superficie grande
    de texto (ocupada todo el rato en pantalla) comparado con un botón chico. */
@@ -325,4 +444,82 @@ body {
 
 .popup-patinador .leaflet-popup-tip-container {
   display: none;
+}
+
+/* Aviso de meta de distancia lograda (AvisoMeta.tsx): entrada con rebote,
+   confeti que cae, patín que cruza dejando estela y rueda que gira. */
+@keyframes metaEntrada {
+  0% { transform: translateY(-160%); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.meta-entrada {
+  animation: metaEntrada 450ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+@keyframes metaCaida {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(var(--dx), 110vh) rotate(var(--rot)); opacity: 0; }
+}
+.meta-confeti {
+  position: absolute;
+  top: -30px;
+  animation: metaCaida linear forwards;
+  will-change: transform;
+}
+@keyframes metaPasa {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(calc(100vw + 160px)); }
+}
+.meta-patin {
+  position: absolute;
+  left: -80px;
+  font-size: 34px;
+  animation: metaPasa 1.5s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+.meta-patin::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 90px;
+  height: 4px;
+  margin-right: 2px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent, #e7c168);
+  box-shadow: 0 8px 0 -1px rgba(231, 193, 104, 0.55), 0 -8px 0 -1px rgba(231, 193, 104, 0.35);
+}
+@keyframes metaGiro {
+  to { transform: rotate(360deg); }
+}
+.meta-rueda {
+  animation: metaGiro 1.6s linear infinite;
+}
+.meta-rueda-epica {
+  animation-duration: 0.9s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .meta-entrada,
+  .meta-rueda {
+    animation: none;
+  }
+  .meta-confeti,
+  .meta-patin {
+    display: none;
+  }
+}
+
+/* Barra de progreso sin porcentaje (video 3D): el servidor no informa el avance real. */
+@keyframes barraIndeterminada {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+.barra-indeterminada {
+  animation: barraIndeterminada 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra-indeterminada {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
 }

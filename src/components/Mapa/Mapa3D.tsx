@@ -36,6 +36,7 @@ interface Mapa3DProps {
   gruposOtros: OtroMiembro[][];
   onAbrirChat: (m: OtroMiembro) => void;
   onAbrirReconocimiento: (m: OtroMiembro) => void;
+  onAbrirPerfil: (m: OtroMiembro) => void;
   onAbrirCluster: (grupo: OtroMiembro[]) => void;
   puntosPartida: { id: number; tipo: string; titulo: string; lat: number; lon: number }[];
   puntosGrabados: PuntoGps[];
@@ -76,6 +77,7 @@ export const Mapa3D = forwardRef<Mapa3DHandle, Mapa3DProps>(function Mapa3D(
     gruposOtros,
     onAbrirChat,
     onAbrirReconocimiento,
+    onAbrirPerfil,
     onAbrirCluster,
     puntosPartida,
     puntosGrabados,
@@ -116,10 +118,11 @@ export const Mapa3D = forwardRef<Mapa3DHandle, Mapa3DProps>(function Mapa3D(
     onClickMiMarcador,
     onAbrirChat,
     onAbrirReconocimiento,
+    onAbrirPerfil,
     onAbrirCluster,
   });
   useEffect(() => {
-    callbacksRef.current = { onClickMiMarcador, onAbrirChat, onAbrirReconocimiento, onAbrirCluster };
+    callbacksRef.current = { onClickMiMarcador, onAbrirChat, onAbrirReconocimiento, onAbrirPerfil, onAbrirCluster };
   });
 
   useImperativeHandle(ref, () => ({
@@ -292,6 +295,10 @@ export const Mapa3D = forwardRef<Mapa3DHandle, Mapa3DProps>(function Mapa3D(
         onAbrirReconocimiento={(m) => {
           popup.remove();
           callbacksRef.current.onAbrirReconocimiento(m);
+        }}
+        onAbrirPerfil={(m) => {
+          popup.remove();
+          callbacksRef.current.onAbrirPerfil(m);
         }}
       />,
     );

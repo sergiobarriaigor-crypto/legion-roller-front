@@ -1,6 +1,7 @@
 "use client";
 
 import { IconRoute } from "@tabler/icons-react";
+import { formatearDuracionSeg } from "@/lib/duracion";
 
 const ANCHO_PREVIEW = 320;
 const ALTO_PREVIEW = 170;
@@ -70,7 +71,7 @@ export function TarjetaRuta({
         <div className="min-w-0">
           <p className="text-sm font-semibold">Recorrido compartido</p>
           <p className="text-xs opacity-85">
-            {distanciaKm.toFixed(2)} km — {Math.round(duracionSeg / 60)} min
+            {distanciaKm.toFixed(2)} km — {formatearDuracionSeg(duracionSeg)}
           </p>
         </div>
       </div>

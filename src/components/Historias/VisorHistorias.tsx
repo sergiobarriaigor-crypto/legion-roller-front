@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   IconX,
   IconShare,
@@ -30,8 +31,12 @@ import { estiloVisualMencion } from "@/components/Historias/MencionSobreImagen";
 import { ContenidoFotoSticker, estiloVisualFotoSticker } from "@/components/Historias/FotoStickerSobreImagen";
 import { PanelSocialHistoria } from "@/components/Historias/PanelSocialHistoria";
 import { PanelEcosHistoria } from "@/components/Historias/PanelEcosHistoria";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { compartirConLink } from "@/lib/compartir";
+import { POSTER_TRANSPARENTE } from "@/lib/videoMiniatura";
+import { precargarHistoria } from "@/lib/precargaHistorias";
+import { useEnSegundoPlano } from "@/lib/segundoPlano";
 
 const DURACION_FOTO_MS = DURACION_FOTO_HISTORIA_SEG * 1000;
 const UMBRAL_SWIPE_CIERRE_PX = 80;
@@ -136,6 +141,7 @@ export function VisorHistorias({
   onClose: () => void;
 }) {
   const { sesion } = useSession();
+  const router = useRouter();
   // Se guarda el autorId del grupo abierto, no su posición en `grupos` — la
   // lista se reordena sola (no vistos primero) apenas se marca una historia
   // como vista, así que un índice numérico quedaría apuntando a otro grupo
@@ -146,6 +152,8 @@ export function VisorHistorias({
   );
   const [indiceHistoria, setIndiceHistoria] = useState(indiceHistoriaInicial);
   const [duracionVideoMs, setDuracionVideoMs] = useState<number | null>(null);
+  // Historia cuya foto o video ya se puede ver: la barra no corre antes.
+  const [historiaListaId, setHistoriaListaId] = useState<number | null>(null);
   const [reaccionLocal, setReaccionLocal] = useState<{ count: number; mia: boolean } | null>(null);
   const [panelSocial, setPanelSocial] = useState<"reacciones" | "comentarios" | null>(
     comentarioDestacadoInicial ? "comentarios" : abrirReaccionesInicial ? "reacciones" : null,
@@ -170,6 +178,8 @@ export function VisorHistorias({
   // abra la historia, no solo para quien la vio en vivo.
   const [ecos, setEcos] = useState<EcoEnHistoria[]>([]);
   const [panelEcosAbierto, setPanelEcosAbierto] = useState(false);
+  // Menú «⋯» (denunciar / bloquear) abierto: la historia espera, como con los comentarios.
+  const [menuContenidoAbierto, setMenuContenidoAbierto] = useState(false);
   const [modoEnvio, setModoEnvio] = useState<"comentario" | "eco">("comentario");
   const startYRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -336,7 +346,10 @@ export function VisorHistorias({
   // — igual que escribir un mensaje o tener abierto el panel de reacciones/
   // comentarios (para poder revisarlos y responder con calma, sin que la
   // historia siga avanzando sola de fondo).
-  const pausadoEfectivo = pausado || escribiendoMensaje || panelSocial !== null || panelEcosAbierto;
+  // Al salir de la app la historia queda detenida (video, música y barra); al volver sigue.
+  const enSegundoPlano = useEnSegundoPlano();
+  const pausadoEfectivo =
+    pausado || escribiendoMensaje || panelSocial !== null || panelEcosAbierto || enSegundoPlano || menuContenidoAbierto;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -354,9 +367,24 @@ export function VisorHistorias({
     }
   }, [pausadoEfectivo]);
 
+  // Mientras se mira una historia se va descargando la que viene: la siguiente
+  // de la misma persona o, si era la última, la primera de la siguiente.
+  const siguienteHistoria =
+    grupo?.historias[indiceHistoria + 1] ?? grupos[indiceGrupo + 1]?.historias[0];
+  const historiaLista = !!historia && historiaListaId === historia.id;
+
+  useEffect(() => {
+    // Recién cuando la actual ya se ve, para no competirle la conexión.
+    if (historiaLista) precargarHistoria(siguienteHistoria);
+  }, [historiaLista, siguienteHistoria]);
+
   if (!grupo || !historia) return null;
 
-  const duracionMs = historia.tipo === "foto" ? DURACION_FOTO_MS : (duracionVideoMs ?? 0);
+  const duracionMs = !historiaLista
+    ? 0
+    : historia.tipo === "foto"
+      ? DURACION_FOTO_MS
+      : (duracionVideoMs ?? 0);
   // Ojo: el dueño del GRUPO puede no ser el autor real de esta historia en
   // particular (si el grupo es de alguien que aceptó una mención) — por eso
   // se compara contra `historia.autorId`, no `grupo.autorId`.
@@ -489,7 +517,22 @@ export function VisorHistorias({
         </div>
 
         <div className="mt-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          {/* Foto y nombre del autor abren su perfil, salvo en las propias
+              historias (ahí no hay nada que abrir). El visor se cierra antes
+              de navegar para que no quede abierto si el perfil es de la misma
+              pantalla. */}
+          <button
+            type="button"
+            disabled={esAutor}
+            aria-label={esAutor ? undefined : `Ver perfil de ${historia.compartida ? historia.autorNombre : grupo.autorNombre}`}
+            onClick={() => {
+              onClose();
+              router.push(
+                `/perfil/${historia.autorId}?volver=${encodeURIComponent(`/post?historia=${historia.id}`)}`,
+              );
+            }}
+            className="flex items-center gap-2 text-left disabled:cursor-default"
+          >
             {/* La autoría del creador original siempre se mantiene como
                 dato principal; "Compartido por X" es solo una aclaración
                 secundaria cuando llegó por una mención aceptada. */}
@@ -506,10 +549,22 @@ export function VisorHistorias({
                 <span className="text-[11px] text-white/70">Compartido por {grupo.autorNombre}</span>
               )}
             </div>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="text-white">
-            <IconX size={24} />
           </button>
+          <div className="flex items-center gap-3">
+            <MenuContenido
+              tipo="historia"
+              contenidoId={historia.id}
+              autorId={historia.autorId}
+              autorNombre={historia.autorNombre}
+              tamano={30}
+              className="border-white/40 text-white"
+              alCambiarAbierto={setMenuContenidoAbierto}
+              onBloqueado={onClose}
+            />
+            <button type="button" onClick={onClose} aria-label="Cerrar" className="text-white">
+              <IconX size={24} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -591,16 +646,27 @@ export function VisorHistorias({
                 ref={videoRef}
                 key={historia.id}
                 src={historia.mediaUrl}
+                poster={POSTER_TRANSPARENTE}
                 className="h-full w-full object-cover"
                 autoPlay
                 muted={!!historia.musicaUrl}
                 playsInline
                 onLoadedMetadata={(e) => setDuracionVideoMs(e.currentTarget.duration * 1000)}
+                onLoadedData={() => setHistoriaListaId(historia.id)}
                 onEnded={avanzar}
               />
             ) : (
+              // Con error también se da por lista, para que la historia avance
+              // igual en vez de quedarse detenida.
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={historia.mediaUrl} alt="" className="h-full w-full object-cover" />
+              <img
+                key={historia.id}
+                src={historia.mediaUrl}
+                alt=""
+                className="h-full w-full object-cover"
+                onLoad={() => setHistoriaListaId(historia.id)}
+                onError={() => setHistoriaListaId(historia.id)}
+              />
             )}
 
             {/* Música elegida por el autor (catálogo propio de la app) — si la

@@ -111,6 +111,7 @@ export function BottomNav() {
           <div className="flex flex-1 items-center justify-center py-2">
             <button
               type="button"
+              data-boton-mapa
               aria-label="Mapa: toca para ir, toca dos veces para ver tus rutas"
               onClick={onClickMapa}
               className={`relative -mt-[32px] flex h-[70px] w-[70px] select-none items-center justify-center rounded-full border-4 border-surface-1 bg-fill-primary shadow-lg animate-pulse-mapa ${

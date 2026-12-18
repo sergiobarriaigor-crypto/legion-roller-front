@@ -16,6 +16,7 @@ interface LoginResponse {
   id: number;
   nombre: string;
   rol: Rol;
+  debeCambiarClave?: boolean;
 }
 
 // Solo se acepta como destino una ruta interna propia (evita que un link
@@ -41,7 +42,12 @@ function BienvenidaContenido() {
   const [mostrarClave, setMostrarClave] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [errorLogin, setErrorLogin] = useState("");
-
+  // Entró con una clave temporal (creada por un admin): hasta elegir una propia
+  // no se guarda la sesión, así que si cierra la app vuelve a este paso.
+  const [cambioPendiente, setCambioPendiente] = useState<LoginResponse | null>(null);
+  const [claveNueva, setClaveNueva] = useState("");
+  const [claveNueva2, setClaveNueva2] = useState("");
+  const [errorCambio, setErrorCambio] = useState("");
   useEffect(() => {
     if (!cargando && sesion) {
       router.replace(next ?? rutaInicialParaRol(sesion.rol));
@@ -58,10 +64,39 @@ function BienvenidaContenido() {
     setEnviando(true);
     try {
       const res = await apiPost<LoginResponse>("/auth/login", { correo, clave });
+      if (res.debeCambiarClave) {
+        setCambioPendiente(res);
+        return;
+      }
       login({ id: res.id, nombre: res.nombre, rol: res.rol, token: res.accessToken });
       router.replace(next ?? rutaInicialParaRol(res.rol));
     } catch (err) {
       setErrorLogin(err instanceof ApiError ? err.message : "No se pudo conectar con el servidor.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function guardarClaveNueva(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cambioPendiente) return;
+    if (claveNueva.length < 8 || !/[A-Z]/.test(claveNueva)) {
+      setErrorCambio("La clave debe tener al menos 8 caracteres y una mayúscula.");
+      return;
+    }
+    if (claveNueva !== claveNueva2) {
+      setErrorCambio("Las dos claves no coinciden.");
+      return;
+    }
+    setErrorCambio("");
+    setEnviando(true);
+    try {
+      await apiPost("/auth/cambiar-clave", { claveNueva }, cambioPendiente.accessToken);
+      const res = cambioPendiente;
+      login({ id: res.id, nombre: res.nombre, rol: res.rol, token: res.accessToken });
+      router.replace(next ?? rutaInicialParaRol(res.rol));
+    } catch (err) {
+      setErrorCambio(err instanceof ApiError ? err.message : "No se pudo conectar con el servidor.");
     } finally {
       setEnviando(false);
     }
@@ -96,7 +131,37 @@ function BienvenidaContenido() {
         </div>
       </div>
 
-      {panel === "roles" && (
+      {cambioPendiente && (
+        <form onSubmit={guardarClaveNueva} className="card flex w-full max-w-xs flex-col gap-3 p-5">
+          <h2 className="text-sm font-semibold text-text-primary">Elige tu nueva clave</h2>
+          <p className="text-xs text-text-secondary">
+            Entraste con una clave temporal. Por seguridad, crea una propia para seguir.
+          </p>
+          <input
+            type="password"
+            placeholder="Nueva clave"
+            autoComplete="new-password"
+            value={claveNueva}
+            onChange={(e) => setClaveNueva(e.target.value)}
+            className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
+          />
+          <input
+            type="password"
+            placeholder="Repite la nueva clave"
+            autoComplete="new-password"
+            value={claveNueva2}
+            onChange={(e) => setClaveNueva2(e.target.value)}
+            className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
+          />
+          <p className="text-[11px] text-text-muted">Mínimo 8 caracteres y una mayúscula.</p>
+          {errorCambio && <p className="text-xs text-fill-warning">{errorCambio}</p>}
+          <button type="submit" disabled={enviando} className="btn-hero rounded-app px-4 py-2 disabled:opacity-60">
+            {enviando ? "Guardando..." : "Guardar y entrar"}
+          </button>
+        </form>
+      )}
+
+      {!cambioPendiente && panel === "roles" && (
         <div className="flex w-full max-w-xs flex-col gap-3">
           <button
             type="button"
@@ -148,7 +213,7 @@ function BienvenidaContenido() {
         </div>
       )}
 
-      {(panel === "login-usuario" || panel === "login-admin") && (
+      {!cambioPendiente && (panel === "login-usuario" || panel === "login-admin") && (
         <form
           onSubmit={entrarConClave}
           className="card flex w-full max-w-xs flex-col gap-3 p-5"
@@ -193,7 +258,7 @@ function BienvenidaContenido() {
         </form>
       )}
 
-      {panel === "registro" && (
+      {!cambioPendiente && panel === "registro" && (
         <FormularioRegistro onVolver={() => setPanel("roles")} />
       )}
     </div>

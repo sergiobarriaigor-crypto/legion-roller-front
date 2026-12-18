@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   IconArrowBackUp,
@@ -13,6 +13,7 @@ import {
   IconCloud,
   IconCopy,
   IconDots,
+  IconInfoCircle,
   IconMicrophone,
   IconMoodSmile,
   IconPaperclip,
@@ -20,7 +21,6 @@ import {
   IconPin,
   IconPinnedOff,
   IconSend,
-  IconTrash,
   IconX,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
@@ -44,6 +44,7 @@ import {
   type EventoPresencia,
   type MensajeChat,
   type MensajeFijado,
+  type MiembroSimple,
 } from "@/lib/chat";
 import { useConversacion } from "@/hooks/useConversacion";
 import { useSetChatHeader } from "@/context/ChatHeaderContext";
@@ -55,7 +56,12 @@ import { SelectorRutaMensaje } from "@/components/Chat/SelectorRutaMensaje";
 import { VisorClima } from "@/components/Chat/VisorClima";
 import { AlbumChatPanel } from "@/components/Chat/AlbumChatPanel";
 import { CrearEncuestaModal } from "@/components/Chat/CrearEncuestaModal";
+import { NormasChatGrupal } from "@/components/Chat/NormasChatGrupal";
+import { DenunciarMensajeSheet } from "@/components/Chat/DenunciarMensajeSheet";
+import { ModerarMensajeSheet } from "@/components/Chat/ModerarMensajeSheet";
+import { aceptarNormasChat, estadoConvivencia, mensajeDeError } from "@/lib/convivencia";
 import { useGrabadorAudio, soportaGrabarAudio } from "@/components/Chat/GrabadorNotaVoz";
+import { PanelGrabacion } from "@/components/Chat/PanelGrabacion";
 import { CamaraHistoria, soportaCamaraEnVivo } from "@/components/Historias/CamaraHistoria";
 import { Avatar } from "@/components/Avatar";
 import { useNoAutofill } from "@/lib/useNoAutofill";
@@ -114,6 +120,9 @@ function lineaEstado(estado: EstadoMiembro | null): string | null {
 export default function ConversacionPage() {
   const params = useParams<{ sala: string }>();
   const sala = params.sala;
+  // Desde el botón «Enviar mensaje» de un perfil, la flecha vuelve a ese perfil.
+  const desdePerfil = useSearchParams().get("desde") === "perfil";
+  const router = useRouter();
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
   const propioId = sesion?.id ?? null;
@@ -145,6 +154,14 @@ export default function ConversacionPage() {
   const [fijados, setFijados] = useState<MensajeFijado[]>([]);
   const [subida, setSubida] = useState<{ etiqueta: string; pct: number } | null>(null);
   const [errorAdjunto, setErrorAdjunto] = useState("");
+  // Normas de convivencia del grupal: null mientras se consulta. Sin aceptarlas
+  // no se puede escribir (el servidor también lo exige).
+  const [normasAceptadas, setNormasAceptadas] = useState<boolean | null>(null);
+  const [mostrarNormas, setMostrarNormas] = useState(false);
+  const [aceptandoNormas, setAceptandoNormas] = useState(false);
+  const [errorNormas, setErrorNormas] = useState("");
+  const [mensajeADenunciar, setMensajeADenunciar] = useState<MensajeChat | null>(null);
+  const [mensajeAModerar, setMensajeAModerar] = useState<MensajeChat | null>(null);
   const raizRef = useRef<HTMLDivElement>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -176,10 +193,15 @@ export default function ConversacionPage() {
   const setChatHeader = useSetChatHeader();
   const {
     grabando,
+    pausado: grabacionEnPausa,
     segundos: segundosGrabando,
     iniciar: iniciarGrabacion,
+    pausar: pausarGrabacion,
+    continuar: continuarGrabacion,
     cancelar: cancelarGrabacion,
     enviar: detenerYEnviarGrabacion,
+    leerNivel: leerNivelMicrofono,
+    puedePausar: puedePausarGrabacion,
   } = useGrabadorAudio({ onGrabada: onNotaVozGrabada, onError: setErrorAdjunto });
 
   async function cargarTitulo() {
@@ -199,6 +221,15 @@ export default function ConversacionPage() {
           nombre: encontrada.otroNombre,
           fotoUrl: encontrada.otroFotoUrl,
         });
+      } else {
+        // Conversación nueva (todavía sin mensajes): no sale en la lista, así
+        // que la persona se busca entre los integrantes.
+        const otroId = sala.split("-").slice(1).map(Number).find((id) => id !== propioId);
+        const persona = (await apiGet<MiembroSimple[]>("/chat/miembros", token)).find((m) => m.id === otroId);
+        if (persona) {
+          setTitulo(persona.nombre);
+          setOtro({ id: persona.id, nombre: persona.nombre, fotoUrl: persona.fotoUrl ?? null });
+        }
       }
     } catch {
       // ignorar
@@ -237,6 +268,45 @@ export default function ConversacionPage() {
       socket.off("chat:presencia", onPresencia);
     };
   }, [token, otro]);
+
+  // Normas de convivencia: solo el chat grupal las pide. La primera vez se
+  // abren solas; después quedan disponibles desde el botón «i».
+  useEffect(() => {
+    if (sala !== "grupal" || !token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNormasAceptadas(null);
+      return;
+    }
+    let cancelado = false;
+    estadoConvivencia(token).then(
+      (e) => {
+        if (cancelado) return;
+        setNormasAceptadas(e.normasAceptadas);
+        if (!e.normasAceptadas) setMostrarNormas(true);
+      },
+      () => {
+        // sin conexión: no se bloquea nada en la pantalla; el servidor decide al enviar
+      },
+    );
+    return () => {
+      cancelado = true;
+    };
+  }, [token, sala]);
+
+  async function aceptarNormas() {
+    if (!token) return;
+    setAceptandoNormas(true);
+    setErrorNormas("");
+    try {
+      await aceptarNormasChat(token);
+      setNormasAceptadas(true);
+      setMostrarNormas(false);
+    } catch (e) {
+      setErrorNormas(mensajeDeError(e));
+    } finally {
+      setAceptandoNormas(false);
+    }
+  }
 
   async function cargarFijados() {
     if (!token) return;
@@ -354,6 +424,12 @@ export default function ConversacionPage() {
     if (respondiendoA) scrollAlFondo();
   }, [respondiendoA]);
 
+  // El panel de grabación es más alto que el compositor: si se estaba al final
+  // de la conversación, el último mensaje sigue a la vista.
+  useEffect(() => {
+    if (grabando) alCargarAdjunto();
+  }, [grabando]);
+
   // (Se intentó enganchar el resize del viewport visual para reubicar el
   // scroll al abrir/cerrar el teclado y mantener visible el último mensaje,
   // pero en la práctica terminó bloqueando el teclado por completo en
@@ -373,7 +449,8 @@ export default function ConversacionPage() {
     const raiz = raizRef.current.getBoundingClientRect();
     const ANCHO_BARRA = 224;
     const ALTO_BARRA = 44;
-    const ALTO_SUB = 96;
+    // Al Admin, en un mensaje ajeno del grupal, el submenú le suma «Moderar mensaje».
+    const ALTO_SUB = 96 + (esAdmin && sala === "grupal" && mensajeMenu.autorId !== propioId ? 36 : 0);
     const GAP = 8;
     let left = menuRect.left + menuRect.width / 2 - raiz.left - ANCHO_BARRA / 2;
     left = Math.max(8, Math.min(left, raiz.width - ANCHO_BARRA - 8));
@@ -382,7 +459,7 @@ export default function ConversacionPage() {
     const barTop = arriba ? espacioArriba - ALTO_BARRA - GAP : menuRect.bottom - raiz.top + GAP;
     const subTop = arriba ? barTop - ALTO_SUB - GAP : barTop + ALTO_BARRA + GAP;
     setPosicionMenu({ left, barTop, subTop });
-  }, [mensajeMenu, menuRect]);
+  }, [mensajeMenu, menuRect, esAdmin, sala, propioId]);
 
   function onCambioTexto(valor: string) {
     setTexto(valor);
@@ -594,11 +671,20 @@ export default function ConversacionPage() {
   useLayoutEffect(() => {
     setChatHeader(
       <div className="card z-10 flex items-center gap-2 rounded-t-none px-3 py-2.5">
-        <Link href="/chat" aria-label="Volver" className="shrink-0 text-text-secondary">
+        <Link
+          href="/chat"
+          aria-label="Volver"
+          onClick={(e) => {
+            if (!desdePerfil) return;
+            e.preventDefault();
+            router.back();
+          }}
+          className="shrink-0 text-text-secondary"
+        >
           <IconChevronLeft size={20} />
         </Link>
         {otro ? (
-          <Link href={`/perfil/${otro.id}`} aria-label="Ver perfil" className="shrink-0">
+          <Link href={`/perfil/${otro.id}?desde=chat`} aria-label="Ver perfil" className="shrink-0">
             <Avatar fotoUrl={otro.fotoUrl} nombre={otro.nombre} tamano={44}>
               {estado?.enLinea && (
                 <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full border-2 border-surface-1 bg-fill-success" />
@@ -622,6 +708,16 @@ export default function ConversacionPage() {
             {silenciado ? <IconBellOff size={22} /> : <IconBell size={22} />}
           </button>
         )}
+        {sala === "grupal" && (
+          <button
+            type="button"
+            onClick={() => setMostrarNormas(true)}
+            aria-label="Normas del chat grupal"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-text-secondary"
+          >
+            <IconInfoCircle size={22} />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setMostrarClima(true)}
@@ -642,7 +738,7 @@ export default function ConversacionPage() {
     );
     return () => setChatHeader(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [otro, sala, titulo, estadoTexto, puedeSilenciar, silenciado]);
+  }, [otro, sala, titulo, estadoTexto, puedeSilenciar, silenciado, desdePerfil]);
 
   return (
     <div ref={raizRef} className="relative flex h-full flex-col gap-3">
@@ -754,6 +850,15 @@ export default function ConversacionPage() {
 
       {errorAdjunto && <p className="text-xs text-fill-warning">{errorAdjunto}</p>}
 
+      {sala === "grupal" && normasAceptadas === false ? (
+        <button
+          type="button"
+          onClick={() => setMostrarNormas(true)}
+          className="card mb-4 rounded-app px-4 py-3 text-sm text-text-accent"
+        >
+          Acepta las normas del chat grupal para escribir
+        </button>
+      ) : (
       <form ref={formRef} onSubmit={onEnviar} className="mb-4 flex items-end gap-2">
         <input ref={inputFotoRef} type="file" accept="image/*" onChange={onElegirFoto} className="hidden" />
         <input ref={inputVideoRef} type="file" accept="video/*" onChange={onElegirVideo} className="hidden" />
@@ -765,28 +870,16 @@ export default function ConversacionPage() {
           className="hidden"
         />
         {grabando ? (
-          <>
-            <button
-              type="button"
-              onClick={cancelarGrabacion}
-              aria-label="Cancelar grabación"
-              className="shrink-0 rounded-app border border-border px-3 py-2 text-fill-warning"
-            >
-              <IconTrash size={18} />
-            </button>
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary">
-              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-fill-warning" />
-              <span className="tabular-nums">{formatearReloj(segundosGrabando)}</span>
-            </div>
-            <button
-              type="button"
-              onClick={detenerYEnviarGrabacion}
-              aria-label="Enviar nota de voz"
-              className="btn-hero shrink-0 rounded-app px-4 py-2 text-sm"
-            >
-              <IconSend size={18} />
-            </button>
-          </>
+          <PanelGrabacion
+            tiempo={formatearReloj(segundosGrabando)}
+            pausado={grabacionEnPausa}
+            puedePausar={puedePausarGrabacion}
+            leerNivel={leerNivelMicrofono}
+            onCancelar={cancelarGrabacion}
+            onPausar={pausarGrabacion}
+            onContinuar={continuarGrabacion}
+            onEnviar={detenerYEnviarGrabacion}
+          />
         ) : (
           <>
             <button
@@ -860,6 +953,7 @@ export default function ConversacionPage() {
           </>
         )}
       </form>
+      )}
 
       {mensajeMenu && posicionMenu && (
         // Barra flotante pegada al mensaje presionado, sin fondo oscuro de por
@@ -937,6 +1031,19 @@ export default function ConversacionPage() {
                   {mensajeMenu.fijado ? "Desfijar" : "Fijar"}
                 </button>
               )}
+              {sala === "grupal" && mensajeMenu.autorId !== propioId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (esAdmin) setMensajeAModerar(mensajeMenu);
+                    else setMensajeADenunciar(mensajeMenu);
+                    cerrarMenuMensaje();
+                  }}
+                  className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-white/5"
+                >
+                  {esAdmin ? "Moderar mensaje" : "Denunciar mensaje"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => eliminarMensaje("mi")}
@@ -967,6 +1074,36 @@ export default function ConversacionPage() {
         />
       )}
 
+      {mostrarNormas && sala === "grupal" && (
+        <NormasChatGrupal
+          modo={normasAceptadas === false ? "aceptar" : "leer"}
+          aceptando={aceptandoNormas}
+          error={errorNormas}
+          onAceptar={aceptarNormas}
+          onCerrar={() => setMostrarNormas(false)}
+        />
+      )}
+
+      {mensajeADenunciar && token && (
+        <DenunciarMensajeSheet
+          mensajeId={mensajeADenunciar.id}
+          autorNombre={mensajeADenunciar.autorNombre}
+          token={token}
+          onCerrar={() => setMensajeADenunciar(null)}
+        />
+      )}
+
+      {mensajeAModerar && token && (
+        <ModerarMensajeSheet
+          token={token}
+          mensajeId={mensajeAModerar.id}
+          autorId={mensajeAModerar.autorId}
+          autorNombre={mensajeAModerar.autorNombre}
+          texto={mensajeAModerar.texto}
+          onCerrar={() => setMensajeAModerar(null)}
+        />
+      )}
+
       {mensajeAReaccionar && (
         <SelectorEmojiMensaje
           onElegir={(emoji) => {
@@ -981,8 +1118,16 @@ export default function ConversacionPage() {
         <div className="fixed inset-0 z-50" data-no-swipe>
           <div className="absolute inset-0 bg-black/75" onClick={() => setMostrarAdjuntos(false)} aria-hidden />
           <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 rounded-t-2xl bg-surface-2 p-2 pb-4">
-            <div className="flex justify-center pb-1 pt-1">
-              <span className="h-1 w-10 rounded-full bg-white/20" />
+            <div className="flex items-center justify-between px-3 pb-1 pt-2">
+              <h3 className="text-sm font-semibold text-text-primary">Adjuntar</h3>
+              <button
+                type="button"
+                onClick={() => setMostrarAdjuntos(false)}
+                aria-label="Cerrar"
+                className="text-text-secondary"
+              >
+                <IconX size={20} />
+              </button>
             </div>
             <button
               type="button"

@@ -9,7 +9,11 @@ import {
   IconStarFilled,
   IconTrash,
   IconShare,
+  IconMapPin,
 } from "@tabler/icons-react";
+import { MisPublicaciones } from "@/components/Mapa/rutas/MisPublicaciones";
+import { PublicarRuta } from "@/components/Mapa/rutas/PublicarRuta";
+import { ESTADOS, misPublicaciones, type EstadoRuta, type PublicacionMia } from "@/lib/rutasComunidad";
 import { apiGet, apiPatch, apiDelete, ApiError } from "@/lib/api";
 import {
   velocidadMaximaKmH,
@@ -23,6 +27,8 @@ import { useNombreLugar, useNombreLugarEspecifico, useCiudad } from "@/lib/secto
 import { NombreLugar } from "@/components/Mapa/NombreLugar";
 import { CompartirRecorridoModal } from "@/components/Mapa/CompartirRecorridoModal";
 import { Toast } from "@/components/Toast";
+import { resumirTiempos } from "@/lib/descanso";
+import { formatearDuracionSeg } from "@/lib/duracion";
 
 interface Recorrido {
   id: number;
@@ -33,6 +39,9 @@ interface Recorrido {
   createdAt: string;
   favorito: boolean;
   puntos: PuntoGps[];
+  cantidadDescansos?: number | null;
+  descansoSeg?: number | null;
+  distanciaDescansoKm?: number | null;
 }
 
 const ALTURA_PEEK_VH = 50;
@@ -151,16 +160,31 @@ function FichaRecorrido({
   onToggleFavorito,
   onEliminar,
   onPublicado,
+  estadoPublicacion,
+  onPublicarRuta,
+  distanciaMaximaOtrosKm,
+  abrirCompartirAlEntrar = false,
+  tabCompartir,
 }: {
+  // Se llega desde la ventana de fin de patinada: el editor se abre solo apenas
+  // están los puntos completos (misma carga de siempre).
+  abrirCompartirAlEntrar?: boolean;
+  tabCompartir?: "video3d";
   recorrido: Recorrido;
   token: string | null;
   onToggleFavorito: () => void;
   onEliminar: () => Promise<void>;
   onPublicado: () => void;
+  // Rutas de la comunidad: estado de la publicación activa de este recorrido, si hay.
+  estadoPublicacion: EstadoRuta | null;
+  onPublicarRuta: () => void;
+  // Recorrido más largo entre los OTROS de la lista -- solo para la insignia
+  // "Tu recorrido más largo" de la tarjeta de imagen al compartir.
+  distanciaMaximaOtrosKm?: number;
 }) {
   const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
   const [eliminando, setEliminando] = useState(false);
-  const [mostrarCompartir, setMostrarCompartir] = useState(false);
+  const [mostrarCompartir, setMostrarCompartir] = useState(abrirCompartirAlEntrar);
   const [cargandoCompartir, setCargandoCompartir] = useState(false);
   const [errorCompartir, setErrorCompartir] = useState("");
   // Geometría completa (sin decimar) de ESTE recorrido puntual -- la lista
@@ -274,6 +298,7 @@ function FichaRecorrido({
   const horas = recorrido.duracionSeg / 3600;
   const velocidadPromedio = horas > 0 ? recorrido.distanciaKm / horas : 0;
   const velocidadMaxima = velocidadMaximaKmH(puntos);
+  const tiempos = resumirTiempos(recorrido);
 
   const horaInicio = new Date(inicio.timestamp).toLocaleTimeString("es-CL", {
     hour: "2-digit",
@@ -347,9 +372,22 @@ function FichaRecorrido({
 
       <div className="grid grid-cols-2 gap-2">
         <TarjetaStat etiqueta="Distancia" valor={`${recorrido.distanciaKm.toFixed(2)} km`} destacada />
-        <TarjetaStat etiqueta="Tiempo total" valor={`${Math.round(recorrido.duracionSeg / 60)} min`} />
+        <TarjetaStat etiqueta="Tiempo total" valor={formatearDuracionSeg(recorrido.duracionSeg)} />
         <TarjetaStat etiqueta="Vel. promedio" valor={`${Math.round(velocidadPromedio)} km/h`} />
         <TarjetaStat etiqueta="Vel. máxima" valor={`${Math.round(velocidadMaximaCompleta ?? velocidadMaxima)} km/h`} />
+        {tiempos && (
+          <>
+            <TarjetaStat etiqueta="Tiempo en movimiento" valor={formatearDuracionSeg(tiempos.movimientoSeg)} />
+            <TarjetaStat
+              etiqueta="Vel. en movimiento"
+              valor={
+                tiempos.velocidadMovimiento === null ? "—" : `${Math.round(tiempos.velocidadMovimiento)} km/h`
+              }
+            />
+            <TarjetaStat etiqueta="Descanso" valor={formatearDuracionSeg(tiempos.descansoSeg)} />
+            <TarjetaStat etiqueta="Pausas" valor={String(tiempos.cantidad)} />
+          </>
+        )}
       </div>
 
       {/* Elemento principal: el Recorrido en sí, en su propia tarjeta (mismo
@@ -408,6 +446,18 @@ function FichaRecorrido({
       </button>
       {errorCompartir && <p className="text-center text-xs text-red-400">{errorCompartir}</p>}
 
+      {recorrido.mapeado && recorrido.puntos.length >= 2 && (
+        <button
+          type="button"
+          onClick={onPublicarRuta}
+          disabled={estadoPublicacion !== null}
+          className="flex items-center justify-center gap-1.5 rounded-app border border-border-accent px-3 py-2 text-xs text-text-accent disabled:opacity-60"
+        >
+          <IconMapPin size={14} />
+          {estadoPublicacion ? `Ya publicada · ${ESTADOS[estadoPublicacion].nombre}` : "Publicar en Mapa Roller"}
+        </button>
+      )}
+
       {mostrarCompartir && puntosCompletos && (
         <CompartirRecorridoModal
           token={token}
@@ -417,6 +467,9 @@ function FichaRecorrido({
             distanciaKm: recorrido.distanciaKm,
             duracionSeg: recorrido.duracionSeg,
             velocidadPromedio,
+            descanso: tiempos
+              ? { movimientoSeg: tiempos.movimientoSeg, descansoSeg: tiempos.descansoSeg, pausas: tiempos.cantidad }
+              : undefined,
             // Sobre puntos completos (velocidadMaximaValidadaV2), no sobre
             // los decimados -- ver diagnóstico ruta 99. El `?? velocidadMaxima`
             // es solo defensivo (mostrarCompartir ya garantiza que ambos se
@@ -427,8 +480,10 @@ function FichaRecorrido({
             sectoresRuta,
             ciudad: ciudad ?? undefined,
           }}
+          distanciaMaximaPreviaKm={distanciaMaximaOtrosKm}
           onClose={() => setMostrarCompartir(false)}
           onPublicado={onPublicado}
+          tabInicial={tabCompartir}
         />
       )}
 
@@ -477,24 +532,64 @@ function FichaRecorrido({
 export function MisRutasPanel({
   token,
   onClose,
+  compartirRecorridoId = null,
+  tabCompartir,
+  vistaInicial = "recorridos",
 }: {
   token: string | null;
   onClose: () => void;
+  // Ruta que se abre directo con el editor de compartir.
+  compartirRecorridoId?: number | null;
+  // Pestaña del editor de compartir y vista con la que abre el panel (la
+  // campana entra directo al video 3D o a «Mis publicaciones»).
+  tabCompartir?: "video3d";
+  vistaInicial?: "recorridos" | "publicaciones";
 }) {
+  const [porCompartir, setPorCompartir] = useState(compartirRecorridoId);
   const [recorridos, setRecorridos] = useState<Recorrido[]>([]);
   const [cargando, setCargando] = useState(true);
   const [seleccionado, setSeleccionado] = useState<Recorrido | null>(null);
   const [alturaVh, setAlturaVh] = useState(ALTURA_PEEK_VH);
   const [toastMensaje, setToastMensaje] = useState<string | null>(null);
+  // Rutas de la comunidad: «Mis publicaciones» y el formulario de publicar.
+  const [vista, setVista] = useState<"recorridos" | "publicaciones">(vistaInicial);
+  const [mias, setMias] = useState<{ cupos: { usados: number; maximo: number }; rutas: PublicacionMia[] } | null>(null);
+  const [publicando, setPublicando] = useState<Recorrido | null>(null);
 
   const arrastreRef = useRef<{ startY: number; startAltura: number } | null>(null);
 
   useEffect(() => {
     if (!token) return;
     apiGet<Recorrido[]>("/mapa/recorridos", token)
-      .then(setRecorridos)
+      .then((lista) => {
+        setRecorridos(lista);
+        const pedida = lista.find((r) => r.id === compartirRecorridoId);
+        if (pedida) {
+          setSeleccionado(pedida);
+          setAlturaVh(ALTURA_EXPANDIDA_VH);
+        }
+      })
       .finally(() => setCargando(false));
+  }, [token, compartirRecorridoId]);
+
+  async function cargarMias() {
+    if (!token) return;
+    try {
+      setMias(await misPublicaciones(token));
+    } catch {
+      // Sin señal se conserva lo último que se vio.
+    }
+  }
+  useEffect(() => {
+    if (!token) return;
+    misPublicaciones(token).then(setMias, () => {});
   }, [token]);
+
+  const estadoPublicacionDe = (recorridoId: number): EstadoRuta | null =>
+    mias?.rutas.find(
+      (r) =>
+        r.recorridoId === recorridoId && (r.estado === "pendiente" || r.estado === "aprobada" || r.estado === "correccion"),
+    )?.estado ?? null;
 
   async function alternarFavorito(id: number) {
     if (!token) return;
@@ -608,23 +703,53 @@ export function MisRutasPanel({
           {seleccionado ? (
             <FichaRecorrido
               recorrido={seleccionado}
+              abrirCompartirAlEntrar={porCompartir === seleccionado.id}
+              tabCompartir={porCompartir === seleccionado.id ? tabCompartir : undefined}
               token={token}
               onToggleFavorito={() => alternarFavorito(seleccionado.id)}
               onEliminar={() => eliminarRecorrido(seleccionado.id)}
               onPublicado={() => setToastMensaje("Recorrido publicado")}
+              estadoPublicacion={estadoPublicacionDe(seleccionado.id)}
+              onPublicarRuta={() => setPublicando(seleccionado)}
+              distanciaMaximaOtrosKm={recorridos
+                .filter((r) => r.id !== seleccionado.id)
+                .reduce((max, r) => Math.max(max, r.distanciaKm), 0)}
             />
           ) : (
             <>
-              {cargando && <p className="text-xs text-text-secondary">Cargando...</p>}
+              <div role="group" aria-label="Qué ver" className="mb-2 flex gap-1 rounded-full border border-border-accent bg-surface-1/80 p-0.5">
+                {(
+                  [
+                    { valor: "recorridos", nombre: "Recorridos" },
+                    { valor: "publicaciones", nombre: `Mis publicaciones ${mias ? `${mias.cupos.usados}/${mias.cupos.maximo}` : ""}` },
+                  ] as const
+                ).map((o) => (
+                  <button
+                    key={o.valor}
+                    type="button"
+                    aria-pressed={vista === o.valor}
+                    onClick={() => setVista(o.valor)}
+                    className={`flex-1 rounded-full px-2 py-1.5 text-xs ${vista === o.valor ? "bg-surface-2 font-bold text-text-accent" : "text-text-primary"}`}
+                  >
+                    {o.nombre}
+                  </button>
+                ))}
+              </div>
 
-              {!cargando && recorridos.length === 0 && (
+              {vista === "publicaciones" && token && (
+                <MisPublicaciones datos={mias} token={token} onCambio={cargarMias} />
+              )}
+
+              {vista === "recorridos" && cargando && <p className="text-xs text-text-secondary">Cargando...</p>}
+
+              {vista === "recorridos" && !cargando && recorridos.length === 0 && (
                 <p className="text-xs text-text-secondary">
                   Todavía no tienes rutas guardadas. Activa &quot;Estoy en ruta&quot; y acepta
                   mapear tu recorrido para que aparezca aquí.
                 </p>
               )}
 
-              <ul className="flex flex-col gap-2">
+              <ul className={`flex flex-col gap-2 ${vista === "recorridos" ? "" : "hidden"}`}>
                 {recorridos.map((r) => (
                   <li
                     key={r.id}
@@ -633,6 +758,7 @@ export function MisRutasPanel({
                     <button
                       type="button"
                       onClick={() => {
+                        setPorCompartir(null);
                         setSeleccionado(r);
                         setAlturaVh(ALTURA_EXPANDIDA_VH);
                       }}
@@ -649,7 +775,7 @@ export function MisRutasPanel({
                           className="text-xs text-blue-text"
                         />
                         <span className="text-xs text-text-secondary">
-                          {r.distanciaKm.toFixed(2)} km — {Math.round(r.duracionSeg / 60)} min
+                          {r.distanciaKm.toFixed(2)} km — {formatearDuracionSeg(r.duracionSeg)}
                         </span>
                       </div>
                     </button>
@@ -662,6 +788,21 @@ export function MisRutasPanel({
         </div>
         </div>
       </div>
+
+      {publicando && token && (
+        <PublicarRuta
+          recorrido={publicando}
+          token={token}
+          onCerrar={() => setPublicando(null)}
+          onPublicada={() => {
+            setPublicando(null);
+            setSeleccionado(null);
+            setVista("publicaciones");
+            setToastMensaje("Enviada a revisión");
+            void cargarMias();
+          }}
+        />
+      )}
     </>
   );
 }

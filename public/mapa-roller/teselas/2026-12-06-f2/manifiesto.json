@@ -1,0 +1,35 @@
+{
+  "version": "2026-12-06-f2",
+  "zoom": 12,
+  "extent": 8192,
+  "capas": [
+    "compartidas",
+    "detalle",
+    "obstaculos"
+  ],
+  "fuente": "https://download.geofabrik.de/south-america/chile-latest.osm.pbf",
+  "atribucion": "© colaboradores de OpenStreetMap (ODbL 1.0)",
+  "licencia": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "filtro": "living_street sin access=no|private; adoquín/adocreto, smoothness malo y ciclobandas; lomos, bandas, rejillas y soleras altas",
+  "compartidas": 127846,
+  "excluidasPrivadas": 28909,
+  "detalle": {
+    "total": 7986,
+    "adoquin": 795,
+    "adocreto": 3872,
+    "malEstado": 104,
+    "ciclobanda": 3259
+  },
+  "obstaculos": {
+    "lomo": 22810,
+    "bandas": 1059,
+    "solera": 699,
+    "rejilla": 782
+  },
+  "teselas": 2086,
+  "bytes": 3627612,
+  "bytesGzip": 2110440,
+  "medianaGzip": 184,
+  "maximoGzip": 65535,
+  "segundos": 49
+}

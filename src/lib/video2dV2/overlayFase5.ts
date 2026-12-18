@@ -31,6 +31,7 @@
 // -- así que un lineWidth/radio fijo ya da grosor constante en pantalla
 // sin ningún truco de escala inversa.
 import type { PuntoGps, ClasificacionTramo } from "@/lib/geo";
+import { formatearDuracionSeg } from "@/lib/duracion";
 import { ANCHO_VIDEO, ALTO_VIDEO, type EstadoCamaraV2, type ParametrosCoreografiaV2, type RutaCoreografiaV2 } from "./camaraV2";
 import type { FrameV2 } from "./trayectoriaV2";
 import { clasificarTrazadoV2 } from "./clasificacionTrazadoV2";
@@ -221,7 +222,7 @@ function dibujarBarraEstadisticas(
 
     const columnas = [
       { valor: `${distanciaMostrarKm.toFixed(2)} km`, etiqueta: "DISTANCIA" },
-      { valor: `${Math.round(tiempoMostrarSeg / 60)} min`, etiqueta: "TIEMPO" },
+      { valor: formatearDuracionSeg(tiempoMostrarSeg), etiqueta: "TIEMPO" },
     ];
     const anchoColumna = ANCHO_VIDEO / columnas.length;
     columnas.forEach((col, i) => {
@@ -243,7 +244,7 @@ function dibujarBarraEstadisticas(
 
     const celdas = [
       { valor: `${datos.distanciaTotalKm.toFixed(2)} km`, etiqueta: "DISTANCIA TOTAL" },
-      { valor: `${Math.round(datos.duracionTotalSeg / 60)} min`, etiqueta: "TIEMPO TOTAL" },
+      { valor: formatearDuracionSeg(datos.duracionTotalSeg), etiqueta: "TIEMPO TOTAL" },
       { valor: `${Math.round(datos.velocidadPromedio)} km/h`, etiqueta: "VEL. PROMEDIO" },
       { valor: `${Math.round(datos.velocidadMaxima)} km/h`, etiqueta: "VEL. MÁXIMA" },
     ];

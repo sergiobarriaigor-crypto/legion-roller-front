@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { elegirVariasDeGaleriaNativa } from "@/lib/camaraNativa";
-import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop } from "@tabler/icons-react";
+import { prepararFotoParaSubir } from "@/lib/comprimirImagen";
+import { prepararVideoCarrusel } from "@/lib/carrusel";
+import { IconMapPin, IconShare, IconUsers, IconVideo, IconHeart, IconHeartFilled, IconCrop, IconCamera, IconPlus, IconX, IconLayoutGrid, IconPencil } from "@tabler/icons-react";
+import { VideoPortada } from "@/components/VideoPortada";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { useSession } from "@/context/SessionContext";
 import { useBorradorPost } from "@/context/BorradorPostContext";
@@ -12,19 +15,27 @@ import { useNoAutofill } from "@/lib/useNoAutofill";
 import { apiGet, apiPost, apiDelete, apiUpload, ApiError } from "@/lib/api";
 import type { Post } from "@/lib/posts";
 import { CarruselFotos } from "@/components/CarruselFotos";
+import { CarruselMedios } from "@/components/CarruselMedios";
+import { EditorCarrusel } from "@/components/EditorCarrusel";
 import { SelectorUbicacion } from "@/components/SelectorUbicacion";
 import { ComentariosPost } from "@/components/Posts/ComentariosPost";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { SelectorCompartirPost } from "@/components/Posts/SelectorCompartirPost";
 import { VideoTrimmer } from "@/components/VideoTrimmer";
 import { Avatar } from "@/components/Avatar";
+import { EnlacePerfil } from "@/components/Perfil/EnlacePerfil";
 import { BarraHistorias } from "@/components/Historias/BarraHistorias";
 import { generarTarjetaCompartirPost } from "@/lib/tarjetaPost";
 import { forzarHttps } from "@/lib/imagenDataUrl";
 import { compartirConLink } from "@/lib/compartir";
 import { Toast } from "@/components/Toast";
+import { useRecordado } from "@/lib/memoriaPantalla";
+import { esVideoUrl } from "@/lib/carrusel";
 
 const MAX_FOTOS_POR_POST = 3;
 const DURACION_MAXIMA_VIDEO_SEG = 50;
+// Título y texto son opcionales: si el usuario no escribe título se usa este.
+const TITULO_PREDETERMINADO = "Comparto mi experiencia 🛼";
 
 function tiempoRelativo(fecha: string): string {
   const minutos = Math.round((Date.now() - new Date(fecha).getTime()) / 60000);
@@ -62,13 +73,15 @@ async function compartirPost(p: Post, onError: (mensaje: string) => void) {
       return;
     }
 
-    if (p.fotos.length === 0) {
+    // En un carrusel se comparte la primera foto; si abre con un video, solo el link.
+    const portada = p.fotos[0];
+    if (!portada || (p.tipo === "carrusel" && esVideoUrl(portada))) {
       await compartirConLink(p.titulo, p.resena, link);
       return;
     }
 
     const blobTarjeta = await generarTarjetaCompartirPost({
-      imagenUrl: p.fotos[0],
+      imagenUrl: portada,
       titulo: p.titulo,
       resena: p.resena,
     });
@@ -100,12 +113,15 @@ export default function PostPage() {
   // hace falta reaccionar al cambio de `searchParams`, no solo al montar
   // (mismo patrón que BarraHistorias.tsx).
   const ultimoDeepLinkRef = useRef<string | null>(null);
+  // Publicación a la que hay que desplazar el feed al volver de un perfil
+  // (`/post?ir=<id>`); se limpia en cuanto se encuentra su tarjeta.
+  const irAlPostRef = useRef<number | null>(null);
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [misReacciones, setMisReacciones] = useState<number[]>([]);
+  const [posts, setPosts, yaVisto] = useRecordado<Post[]>("post", token, []);
+  const [misReacciones, setMisReacciones] = useRecordado<number[]>("post-reacciones", token, []);
   const [error, setError] = useState("");
   const [toastCompartir, setToastCompartir] = useState<string | null>(null);
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(!yaVisto);
 
   const [mostrarCompose, setMostrarCompose] = useState(false);
   // El título/reseña viven en un contexto por encima de las 5 pestañas (ver
@@ -128,12 +144,15 @@ export default function PostPage() {
   // "auto" para poder encogerse, medir scrollHeight y fijarlo) — corre tanto
   // al escribir como al reabrir el compositor, así que si el borrador viene
   // restaurado de otra pestaña, el cuadro ya aparece con el tamaño correcto.
+  // El título hace lo mismo: crece hacia abajo en vez de esconder lo que no cabe en una línea.
+  const tituloRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    const el = resenaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [resena, mostrarCompose]);
+    for (const el of [tituloRef.current, resenaRef.current]) {
+      if (!el) continue;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [titulo, resena, mostrarCompose]);
   const [ubicacion, setUbicacion] = useState<string | undefined>(undefined);
   const [mostrarSelectorUbicacion, setMostrarSelectorUbicacion] = useState(false);
   const [tipoMedia, setTipoMedia] = useState<"foto" | "video" | null>(null);
@@ -141,6 +160,8 @@ export default function PostPage() {
   const [encuadrando, setEncuadrando] = useState<{ index: number; url: string } | null>(null);
   const [videoUrl, setVideoUrl] = useState("");
   const [subiendoVideo, setSubiendoVideo] = useState(false);
+  // Avance (0-100) de la reducción del video antes de subirlo; null si no se está reduciendo.
+  const [progresoVideo, setProgresoVideo] = useState<number | null>(null);
   const [subiendoFotos, setSubiendoFotos] = useState(false);
   const [videoParaRecortar, setVideoParaRecortar] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -155,16 +176,20 @@ export default function PostPage() {
   } | null>(null);
   const [postACompartir, setPostACompartir] = useState<Post | null>(null);
   const [postAEliminar, setPostAEliminar] = useState<Post | null>(null);
+  // Editor del carrusel: abierto para crear (true) o para editar el publicado.
+  const [editorCarrusel, setEditorCarrusel] = useState<"nuevo" | Post | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
   async function cargar() {
     try {
-      const lista = await apiGet<Post[]>("/posts", null);
+      // Los dos pedidos salen juntos, para no sumar la espera de cada uno.
+      const pedidoMias = token ? apiGet<number[]>("/posts/mis-reacciones", token) : null;
+      // Si falla, el error se muestra al esperarlo más abajo.
+      pedidoMias?.catch(() => {});
+      // Con sesión, el servidor deja fuera lo de personas bloqueadas.
+      const lista = await apiGet<Post[]>("/posts", token);
       setPosts(lista);
-      if (token) {
-        const mias = await apiGet<number[]>("/posts/mis-reacciones", token);
-        setMisReacciones(mias);
-      }
+      if (pedidoMias) setMisReacciones(await pedidoMias);
       return lista;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo cargar el feed.");
@@ -178,6 +203,13 @@ export default function PostPage() {
   // gusta/compartieron" (ver AppHeader.tsx): abre directo el panel social del
   // post, en la pestaña de comentarios o de reacciones según corresponda.
   async function cargarYManejarDeepLink() {
+    const irParam = searchParams.get("ir");
+    if (irParam) {
+      irAlPostRef.current = Number(irParam);
+      irAlPostPendiente();
+      router.replace("/post", { scroll: false });
+      return;
+    }
     const postIdParam = searchParams.get("post");
     if (!postIdParam) return;
     const comentarioIdParam = searchParams.get("comentario");
@@ -202,6 +234,21 @@ export default function PostPage() {
     router.replace("/post", { scroll: false });
   }
 
+  function irAlPostPendiente() {
+    const id = irAlPostRef.current;
+    if (id === null) return;
+    const el = document.getElementById(`post-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    irAlPostRef.current = null;
+  }
+
+  // Cuando la lista ya está dibujada (llegaron los posts y se quitó "Cargando"),
+  // si hay una publicación pendiente se desplaza hasta ella.
+  useEffect(() => {
+    irAlPostPendiente();
+  }, [posts, cargando]);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarYManejarDeepLink();
@@ -214,15 +261,10 @@ export default function PostPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // Como los comentarios ahora se muestran en línea (no en un panel flotante
-  // de pantalla completa), al abrir vía deep-link hace falta hacer scroll
-  // hasta la tarjeta del post — el resaltado del comentario puntual lo hace
-  // ComentariosPost.tsx una vez que carga su propio hilo.
-  useEffect(() => {
-    if (!panelSocial) return;
-    document.getElementById(`post-${panelSocial.postId}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelSocial?.postId]);
+  // El scroll hasta los comentarios (tanto al tocar "N comentarios" como al
+  // llegar por un deep-link) lo hace ComentariosPost.tsx sobre su propio
+  // panel. Antes acá se llevaba la pantalla al inicio de la tarjeta, y con un
+  // video alto eso alejaba el panel en vez de mostrarlo.
 
   // Ubicación completamente opcional y a pedido: solo se detecta/muestra si
   // el usuario toca "Agregar ubicación" — nunca en silencio al abrir el
@@ -294,7 +336,25 @@ export default function PostPage() {
     if (!token) return;
     setSubiendoVideo(true);
     try {
-      const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
+      // Se reduce en el teléfono antes de subir (720p, 2 Mbps), igual que en el
+      // carrusel: un video de celular de 50 s puede pesar más de 40 MB y el
+      // servidor lo rechaza. Si el teléfono no sabe reducirlo, se sube el
+      // original solo cuando el servidor lo admite; si no, se avisa.
+      const origen = archivo instanceof File ? archivo : new File([archivo], nombreArchivo, { type: archivo.type });
+      let paraSubir: Blob = origen;
+      let nombre = nombreArchivo;
+      setProgresoVideo(0);
+      try {
+        const preparado = await prepararVideoCarrusel(origen, setProgresoVideo);
+        paraSubir = preparado.blob;
+        if (preparado.blob !== origen) nombre = nombreArchivo.replace(/\.\w+$/, "") + ".mp4";
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "No se pudo preparar el video.");
+        return;
+      } finally {
+        setProgresoVideo(null);
+      }
+      const subida = await apiUpload<{ url: string }>("/uploads", paraSubir, token, nombre);
       setVideoUrl(subida.url);
       setTipoMedia("video");
     } catch (err) {
@@ -326,7 +386,10 @@ export default function PostPage() {
     setSubiendoFotos(true);
     try {
       const subidas = await Promise.all(
-        archivos.map((archivo) => apiUpload<{ url: string }>("/uploads", archivo, token, archivo.name)),
+        archivos.map(async (archivo) => {
+          const lista = await prepararFotoParaSubir(archivo);
+          return apiUpload<{ url: string }>("/uploads", lista.blob, token, lista.nombre);
+        }),
       );
       setFotos((prev) => [...prev, ...subidas.map((s) => s.url)]);
       setTipoMedia("foto");
@@ -364,15 +427,21 @@ export default function PostPage() {
 
   async function publicar(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !titulo || !resena) return;
+    if (!token) return;
+    const tituloFinal = titulo.trim() || TITULO_PREDETERMINADO;
+    const resenaFinal = resena.trim();
+    if (!titulo.trim() && !resenaFinal && fotos.length === 0 && !videoUrl) {
+      setError("Agrega una foto, un video o escribe algo para publicar.");
+      return;
+    }
     setEnviando(true);
     setError("");
     try {
       await apiPost(
         "/posts",
         {
-          titulo,
-          resena,
+          titulo: tituloFinal,
+          resena: resenaFinal,
           ubicacion: ubicacion || undefined,
           tipo: tipoMedia ?? "foto",
           fotos: tipoMedia === "foto" && fotos.length > 0 ? fotos : undefined,
@@ -417,6 +486,38 @@ export default function PostPage() {
     return <p className="text-sm text-text-secondary">Cargando...</p>;
   }
 
+  // Cada persona tiene un solo carrusel activo (el feed solo trae los vigentes).
+  const miCarrusel = posts.find((p) => p.tipo === "carrusel" && p.autorId === sesion?.id) ?? null;
+  function abrirSelectorFotos() {
+    if (Capacitor.isNativePlatform()) {
+      elegirFotosNativo();
+    } else {
+      fotoInputRef.current?.click();
+    }
+  }
+
+  const tarjetaFoto = (url: string, i: number, clase: string) => (
+    <div key={url} className={`relative min-h-0 overflow-hidden ${clase}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="Foto elegida" className="h-full w-full object-cover" />
+      <button
+        type="button"
+        onClick={() => quitarFoto(i)}
+        aria-label="Quitar foto"
+        className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
+      >
+        <IconX size={14} />
+      </button>
+      <button
+        type="button"
+        onClick={() => setEncuadrando({ index: i, url })}
+        aria-label="Ajustar encuadre"
+        className="absolute bottom-2 left-2 flex h-7 w-7 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
+      >
+        <IconCrop size={14} />
+      </button>
+    </div>
+  );
   return (
     <div className="flex flex-col gap-3">
       <BarraHistorias />
@@ -432,29 +533,166 @@ export default function PostPage() {
               Comparte tu experiencia
             </button>
           ) : (
-            <form onSubmit={publicar} className="flex flex-col gap-2">
+            <form onSubmit={publicar} className="flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <Avatar fotoUrl={null} nombre={sesion?.nombre ?? ""} tamano={40} />
+                <div>
+                  <p className="text-sm font-semibold text-text-primary">Nueva publicación</p>
+                  <p className="text-xs text-text-secondary">Comparte tu experiencia con la Legión</p>
+                </div>
+              </div>
+
               <input
-                type="text"
+                ref={fotoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={onFotosElegidas}
+                className="hidden"
+              />
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept="video/*"
+                onChange={onVideoElegido}
+                className="hidden"
+              />
+
+              <div className="relative h-[250px] overflow-hidden rounded-[22px] bg-surface-2">
+                {tipoMedia === "video" ? (
+                  <>
+                    {videoUrl && (
+                      <VideoPortada key={videoUrl} src={videoUrl} llenar />
+                    )}
+                    <span className="absolute left-2 top-2 z-10 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-[11px] font-bold text-text-accent">
+                      Video
+                    </span>
+                    <button
+                      type="button"
+                      onClick={quitarVideo}
+                      aria-label="Quitar video"
+                      className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-page-bg/75 text-text-primary"
+                    >
+                      <IconX size={14} />
+                    </button>
+                  </>
+                ) : fotos.length === 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={subiendoFotos || subiendoVideo}
+                      onClick={abrirSelectorFotos}
+                      className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-border-accent/55 bg-[radial-gradient(circle_at_50%_35%,rgba(201,154,61,0.22),#152234_70%)] disabled:opacity-70"
+                    >
+                      {subiendoFotos || subiendoVideo ? (
+                        <p className="text-sm font-semibold text-text-primary">
+                          {subiendoVideo
+                            ? progresoVideo !== null
+                              ? `Preparando video... ${progresoVideo}%`
+                              : "Subiendo video..."
+                            : "Subiendo..."}
+                        </p>
+                      ) : (
+                        <>
+                          <span className="flex h-16 w-16 items-center justify-center rounded-full border border-border-accent/50 bg-bg-accent text-text-accent">
+                            <IconCamera size={30} />
+                          </span>
+                          <span className="text-[15px] font-bold text-text-primary">Agrega tus fotos</span>
+                          <span className="text-xs text-text-secondary">
+                            Hasta {MAX_FOTOS_POR_POST} · toca para elegir
+                          </span>
+                        </>
+                      )}
+                    </button>
+                    {!subiendoFotos && !subiendoVideo && (
+                      <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditorCarrusel(miCarrusel ?? "nuevo")}
+                          className="flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/70 px-3 py-2 text-xs text-text-primary"
+                        >
+                          {miCarrusel ? (
+                            <IconPencil size={16} className="text-text-accent" />
+                          ) : (
+                            <IconLayoutGrid size={16} className="text-text-accent" />
+                          )}
+                          {miCarrusel ? "Editar" : "Carrusel"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => videoInputRef.current?.click()}
+                          className="flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/70 px-3 py-2 text-xs text-text-primary"
+                        >
+                          <IconVideo size={16} className="text-text-accent" />
+                          Usar video
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div
+                      className={`grid h-full w-full gap-1 ${
+                        fotos.length === 1
+                          ? "grid-cols-1"
+                          : fotos.length === 2
+                            ? "grid-cols-2"
+                            : "grid-cols-[1.35fr_1fr] grid-rows-2"
+                      }`}
+                    >
+                      {fotos.map((url, i) =>
+                        tarjetaFoto(url, i, fotos.length === 3 && i === 0 ? "row-span-2" : ""),
+                      )}
+                    </div>
+                    <span className="absolute left-2 top-2 z-10 rounded-full bg-page-bg/75 px-2.5 py-0.5 text-[11px] font-bold text-text-accent">
+                      {fotos.length}/{MAX_FOTOS_POR_POST}
+                    </span>
+                    {fotos.length < MAX_FOTOS_POR_POST && !subiendoFotos && (
+                      <button
+                        type="button"
+                        onClick={abrirSelectorFotos}
+                        className="absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1.5 rounded-full border border-border-accent/40 bg-page-bg/75 px-3 py-2 text-xs text-text-primary"
+                      >
+                        <IconPlus size={15} className="text-text-accent" />
+                        Agregar
+                      </button>
+                    )}
+                    {subiendoFotos && (
+                      <div className="absolute inset-0 z-20 flex items-center justify-center bg-page-bg/60 text-sm font-semibold text-text-primary">
+                        Subiendo...
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <textarea
+                ref={tituloRef}
                 autoComplete="off"
                 {...noAutofillTitulo}
-                placeholder="Título"
+                placeholder="Ponle un título (opcional)"
                 value={titulo}
-                onChange={(e) => setTitulo(e.target.value)}
-                className="rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
+                onChange={(e) => setTitulo(e.target.value.replace(/[\r\n]+/g, " "))}
+                onKeyDown={(e) => {
+                  // Es un título: Enter no agrega líneas.
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+                rows={1}
+                className="w-full shrink-0 resize-none overflow-hidden break-words border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
               />
               <textarea
                 ref={resenaRef}
                 autoComplete="off"
                 {...noAutofillResena}
-                placeholder="Cuéntanos tu experiencia..."
+                placeholder="Cuéntanos tu experiencia... (opcional)"
                 value={resena}
                 onChange={(e) => setResena(e.target.value)}
                 rows={3}
-                className="resize-none overflow-hidden rounded-app border border-border bg-surface-2 px-3 py-2 text-text-primary outline-none"
+                className="w-full shrink-0 resize-none overflow-hidden bg-transparent px-0.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
               />
 
               {ubicacion ? (
-                <div className="flex w-fit items-center gap-1 rounded-full bg-surface-2 px-3 py-1 text-xs text-text-secondary">
+                <div className="flex w-fit items-center gap-1 rounded-full bg-surface-2 px-3 py-1.5 text-xs text-text-secondary">
                   <IconMapPin size={14} />
                   {ubicacion}
                   <button
@@ -476,119 +714,27 @@ export default function PostPage() {
                 <button
                   type="button"
                   onClick={() => setMostrarSelectorUbicacion(true)}
-                  className="flex w-fit items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-text-secondary"
+                  className="flex w-fit items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs text-text-secondary"
                 >
                   <IconMapPin size={14} />
                   Agregar ubicación
                 </button>
               )}
 
-              {tipoMedia === "video" ? (
-                <div className="flex flex-col gap-1">
-                  {subiendoVideo ? (
-                    <p className="text-xs text-text-secondary">Subiendo video...</p>
-                  ) : (
-                    videoUrl && <video src={videoUrl} controls className="w-full rounded-app" />
-                  )}
-                  <button
-                    type="button"
-                    onClick={quitarVideo}
-                    className="w-fit text-xs text-fill-warning underline"
-                  >
-                    Quitar video
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {fotos.length > 0 && (
-                    <div className="flex gap-2">
-                      {fotos.map((url, i) => (
-                        <div key={url} className="relative">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={url} alt="Foto elegida" className="h-16 w-16 rounded-app object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => quitarFoto(i)}
-                            className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-page-bg text-xs text-fill-warning"
-                          >
-                            ✕
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEncuadrando({ index: i, url })}
-                            aria-label="Ajustar encuadre"
-                            className="absolute -bottom-1 -left-1 flex h-5 w-5 items-center justify-center rounded-full bg-page-bg text-text-secondary"
-                          >
-                            <IconCrop size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-3">
-                    {fotos.length < MAX_FOTOS_POR_POST && (
-                      <>
-                        <input
-                          ref={fotoInputRef}
-                          type="file"
-                          accept="image/*"
-                          multiple
-                          onChange={onFotosElegidas}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          disabled={subiendoFotos}
-                          onClick={() => (Capacitor.isNativePlatform() ? elegirFotosNativo() : fotoInputRef.current?.click())}
-                          className="rounded-app border border-border px-4 py-2 text-sm text-text-secondary disabled:opacity-60"
-                        >
-                          {subiendoFotos
-                            ? "Subiendo..."
-                            : fotos.length === 0
-                              ? `Agregar fotos (hasta ${MAX_FOTOS_POR_POST}, opcional)`
-                              : "Agregar más fotos"}
-                        </button>
-                      </>
-                    )}
-                    {fotos.length === 0 && (
-                      <>
-                        <input
-                          ref={videoInputRef}
-                          type="file"
-                          accept="video/*"
-                          onChange={onVideoElegido}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => videoInputRef.current?.click()}
-                          className="flex items-center gap-1 text-xs text-text-secondary underline"
-                        >
-                          <IconVideo size={14} />
-                          Agregar video en su lugar
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </>
-              )}
-
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={enviando || subiendoVideo || subiendoFotos}
-                  className="btn-hero flex-1 rounded-app px-4 py-2 text-sm disabled:opacity-60"
-                >
-                  {enviando ? "Publicando..." : "Publicar"}
-                </button>
-                <button
-                  type="button"
-                  onClick={limpiarCompose}
-                  className="rounded-app border border-border px-4 py-2 text-sm text-text-secondary"
-                >
-                  Cancelar
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={enviando || subiendoVideo || subiendoFotos}
+                className="btn-hero flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px] px-4 text-[15px] disabled:opacity-60"
+              >
+                {enviando ? "Publicando..." : "Publicar"}
+              </button>
+              <button
+                type="button"
+                onClick={limpiarCompose}
+                className="w-full py-1 text-center text-sm text-text-secondary"
+              >
+                Cancelar
+              </button>
             </form>
           )}
         </div>
@@ -631,7 +777,12 @@ export default function PostPage() {
       {error && <p className="text-xs text-fill-warning">{error}</p>}
 
       {posts.length === 0 && (
-        <p className="text-sm text-text-secondary">Todavía no hay publicaciones.</p>
+        <div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-legion-roller-mini.png" alt="" className="h-16 w-16 opacity-60" />
+          <p className="text-sm font-semibold text-text-primary">Aún no hay publicaciones</p>
+          <p className="text-xs text-text-secondary">Sé el primero en compartir tu experiencia con la Legión.</p>
+        </div>
       )}
 
       {posts.map((p) => {
@@ -652,31 +803,69 @@ export default function PostPage() {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Avatar fotoUrl={p.autorFotoUrl} nombre={p.autorNombre} tamano={40} />
+                <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre} volverA={`/post?ir=${p.id}`} className="shrink-0">
+                  <Avatar fotoUrl={p.autorFotoUrl} nombre={p.autorNombre} tamano={40} />
+                </EnlacePerfil>
                 <div>
-                  <p className="text-sm font-semibold text-text-primary">{p.autorNombre}</p>
+                  <EnlacePerfil miembroId={p.autorId} nombre={p.autorNombre} volverA={`/post?ir=${p.id}`}>
+                    <p className="text-sm font-semibold text-text-primary">{p.autorNombre}</p>
+                  </EnlacePerfil>
                   <p className="text-xs text-text-muted">
                     {tiempoRelativo(p.createdAt)}
                     {p.ubicacion ? ` · ${p.ubicacion}` : ""} · {mensajeVencimiento(p.diasRestantes)}
                   </p>
                 </div>
               </div>
-              {puedeEliminar && (
-                <button
-                  type="button"
-                  onClick={() => setPostAEliminar(p)}
-                  className="text-xs text-fill-warning underline"
-                >
-                  Eliminar
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                {esAutor && p.tipo === "carrusel" && (
+                  <button
+                    type="button"
+                    onClick={() => setEditorCarrusel(p)}
+                    className="text-xs text-text-accent underline"
+                  >
+                    Editar
+                  </button>
+                )}
+                {puedeEliminar && (
+                  <button
+                    type="button"
+                    onClick={() => setPostAEliminar(p)}
+                    className="text-xs text-fill-warning underline"
+                  >
+                    Eliminar
+                  </button>
+                )}
+                <MenuContenido
+                  tipo="post"
+                  contenidoId={p.id}
+                  autorId={p.autorId}
+                  autorNombre={p.autorNombre}
+                  onBloqueado={(id) => setPosts((antes) => antes.filter((x) => x.autorId !== id))}
+                />
+              </div>
             </div>
 
             <h2 className="text-sm font-semibold text-text-accent">{p.titulo}</h2>
-            <p className="text-sm text-text-secondary">{p.resena}</p>
+            {p.resena && <p className="text-sm text-text-secondary">{p.resena}</p>}
 
             {p.tipo === "video" && p.videoUrl ? (
-              <video src={p.videoUrl} controls className="w-full rounded-app" />
+              <VideoPortada src={p.videoUrl} />
+            ) : p.tipo === "carrusel" ? (
+              <CarruselMedios
+                medios={p.fotos}
+                alt={p.titulo}
+                etiquetas={p.etiquetas}
+                musicaId={p.musicaId}
+                musicaInicioSeg={p.musicaInicioSeg}
+                // Doble toque = me gusta (nunca lo quita: para eso está el corazón de abajo).
+                onDobleToque={
+                  puedeInteractuar
+                    ? () => {
+                        if (!yaReaccione) reaccionar(p.id);
+                      }
+                    : undefined
+                }
+              />
             ) : (
               <CarruselFotos fotos={p.fotos} alt={p.titulo} />
             )}
@@ -747,6 +936,19 @@ export default function PostPage() {
           </div>
         );
       })}
+
+      {editorCarrusel && (
+        <EditorCarrusel
+          token={token}
+          post={editorCarrusel === "nuevo" ? undefined : editorCarrusel}
+          onCerrar={() => setEditorCarrusel(null)}
+          onGuardado={() => {
+            setEditorCarrusel(null);
+            limpiarCompose();
+            cargar();
+          }}
+        />
+      )}
 
       {postACompartir && (
         <SelectorCompartirPost

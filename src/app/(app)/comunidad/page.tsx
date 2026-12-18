@@ -16,6 +16,7 @@ import { CarruselFotos } from "@/components/CarruselFotos";
 import { renderizarTextoFormateado } from "@/lib/textoFormateado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { obtenerPosicionActual } from "@/lib/geolocacionNativa";
+import { useRecordado } from "@/lib/memoriaPantalla";
 
 // Componente propio (no un input inline dentro del .map de publicaciones)
 // para que cada casilla tenga su propia instancia de useNoAutofill — un hook
@@ -52,27 +53,51 @@ export default function ComunidadPage() {
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
   const puedeInteractuar = sesion?.rol === "usuario" || sesion?.rol === "admin";
-  const [publicaciones, setPublicaciones] = useState<Publicacion[]>([]);
-  const [misRespuestas, setMisRespuestas] = useState<Record<number, string>>({});
-  const [misAsistencias, setMisAsistencias] = useState<Record<number, boolean>>({});
-  const [misReacciones, setMisReacciones] = useState<number[]>([]);
+  const [publicaciones, setPublicaciones, yaVista] = useRecordado<Publicacion[]>(
+    "comunidad",
+    token,
+    [],
+  );
+  const [misRespuestas, setMisRespuestas] = useRecordado<Record<number, string>>(
+    "comunidad-rsvps",
+    token,
+    {},
+  );
+  const [misAsistencias, setMisAsistencias] = useRecordado<Record<number, boolean>>(
+    "comunidad-asistencias",
+    token,
+    {},
+  );
+  const [misReacciones, setMisReacciones] = useRecordado<number[]>(
+    "comunidad-reacciones",
+    token,
+    [],
+  );
   const [codigosIngresados, setCodigosIngresados] = useState<Record<number, string>>({});
   const [confirmandoAsistencia, setConfirmandoAsistencia] = useState<number | null>(null);
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(!yaVista);
   const [error, setError] = useState("");
 
   async function cargar() {
     try {
-      const lista = await apiGet<Publicacion[]>("/publicaciones", token);
-      setPublicaciones(lista);
+      // Los cuatro pedidos salen juntos, para no sumar la espera de cada uno.
+      const pedidoLista = apiGet<Publicacion[]>("/publicaciones", token);
+      const pedidosPropios = token
+        ? ([
+            apiGet<Record<number, string>>("/publicaciones/mis-rsvps", token),
+            misAsistenciasEvento(token),
+            misReaccionesPublicaciones(token),
+          ] as const)
+        : null;
+      // Si uno falla, el error se muestra al esperarlo más abajo.
+      pedidosPropios?.forEach((pedido) => pedido.catch(() => {}));
 
-      if (token) {
-        const mias = await apiGet<Record<number, string>>("/publicaciones/mis-rsvps", token);
-        setMisRespuestas(mias);
-        const asistencias = await misAsistenciasEvento(token);
-        setMisAsistencias(asistencias);
-        const reacciones = await misReaccionesPublicaciones(token);
-        setMisReacciones(reacciones);
+      setPublicaciones(await pedidoLista);
+
+      if (pedidosPropios) {
+        setMisRespuestas(await pedidosPropios[0]);
+        setMisAsistencias(await pedidosPropios[1]);
+        setMisReacciones(await pedidosPropios[2]);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo cargar la Comunidad.");
@@ -185,8 +210,8 @@ export default function ComunidadPage() {
             </div>
 
             <h2 className="text-sm font-semibold text-text-primary">{p.titulo}</h2>
-            <p className="whitespace-pre-wrap text-sm text-text-secondary">
-              {renderizarTextoFormateado(p.texto)}
+            <p className="whitespace-pre-wrap break-words text-sm text-text-secondary">
+              {renderizarTextoFormateado(p.texto, { enlaces: true })}
             </p>
 
             <CarruselFotos fotos={p.fotos} alt={p.titulo} />

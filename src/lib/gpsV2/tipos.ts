@@ -121,6 +121,102 @@ export interface HuecoHeartbeatV2 {
   nombreThread: string;
 }
 
+// FASE DIAGNÓSTICA ENERGÍA -- ver DiagnosticoHeartbeat.java. A diferencia de
+// HuecoHeartbeatV2 (solo huecos anómalos), este renglón se registra en
+// CADA tick normal del heartbeat (cada 5s) -- permite reconstruir una
+// secuencia temporal continua del estado energético, no solo el instante
+// de un hueco ya detectado.
+export interface SnapshotEnergiaV2 {
+  timestamp: number;
+  isInteractive: boolean;
+  isDeviceIdleMode: boolean;
+  isPowerSaveMode: boolean;
+  isIgnoringBatteryOptimizations: boolean;
+  memoryImportance: number;
+}
+
+// Un renglón por CAMBIO de valor (screen/doze/powerSave/batteryExemption)
+// respecto del tick anterior -- nunca uno por tick. Puramente
+// observacional: registrar la transición no implica ninguna acción sobre
+// ella.
+export interface TransicionEnergiaV2 {
+  tipo: "screen" | "doze" | "powerSave" | "batteryExemption";
+  anterior: boolean;
+  nuevo: boolean;
+  timestamp: number;
+}
+
+// FASE DIAGNÓSTICA "TRES RELOJES" -- ver DiagnosticoHeartbeat.java. Todo
+// opcional y aditivo: no cambia ningún campo existente. Solo tipos; en
+// ejecución el objeto del plugin se reenvía tal cual al backend.
+//
+// Cada tick lee currentTimeMillis (w), uptimeMillis (u) y elapsedRealtime (e).
+// uptime NO cuenta el sueño profundo de CPU; elapsed sí. En un corte,
+// du/de ~ 1 => la CPU estuvo despierta; du/de ~ 0 => estuvo suspendida.
+// Es evidencia sobre actividad GLOBAL de CPU, no atribuye la causa a ningún
+// fabricante ni mecanismo concreto.
+export interface UltimoTickRelojesV2 {
+  i: number;
+  w: number;
+  u: number;
+  e: number;
+  fl: number;
+  imp: number;
+}
+
+// Serie continua en columnas con deltas respecto de la muestra anterior
+// (dw/du/de tienen n-1 elementos; fl/imp tienen n). `paso` = ticks entre
+// muestras (crece por decimación adaptativa; el primer tick nunca se pierde).
+export interface RelojesHeartbeatV2 {
+  paso: number;
+  n: number;
+  w0?: number;
+  u0?: number;
+  e0?: number;
+  dw?: number[];
+  du?: number[];
+  de?: number[];
+  // bit0 interactivo | bit1 Doze profundo | bits2-3 Doze ligero (0 desc., 1 no, 2 sí)
+  // bit4 ahorro de energía | bit5 exento de optimización de batería
+  // bits6-7 WakeLock retenido (tri) | bits8-9 segundo plano restringido (tri)
+  // bits10-11 cargando (tri)
+  fl?: number[];
+  imp?: number[];
+  ultimo?: UltimoTickRelojesV2;
+}
+
+export interface CorteHeartbeatV2 {
+  i: number;
+  pw: number; pu: number; pe: number; // tick previo: pared / uptime / elapsed
+  w: number; u: number; e: number;    // primer tick posterior
+  dw: number; du: number; de: number;
+  r: number; // du/de (-1 si de <= 0)
+  f0: number; f1: number; // banderas antes / después (ver `fl`)
+  imp: number;
+  bk: number; th: number; pc: number; tp: number; // bucket, térmica, batería %, temp (décimas de °C); -1 / -1000 = desconocido
+  hilo: string;
+}
+
+export interface MuestraLentaV2 {
+  w: number; e: number; bk: number; th: number; pc: number; tp: number;
+}
+
+export interface ContadoresHeartbeatV2 {
+  version: number;
+  sdk: number;
+  umbralCorteMs: number;
+  paso: number;
+  decimaciones: number;
+  cortesDescartados: number;
+  costoTickN: number;
+  costoTickMedioUs: number;
+  costoTickMaxUs: number;
+  fallos: {
+    general: number; luz: number; wakelock: number; bgr: number;
+    bucket: number; termica: number; bateria: number;
+  };
+}
+
 export interface DiagnosticoNativoV2 {
   total: number;
   ultimoTimestamp: number;
@@ -141,6 +237,16 @@ export interface DiagnosticoNativoV2 {
   ultimoHeartbeatTimestamp: number;
   maxIntervaloHeartbeatSeg: number;
   huecosHeartbeat: HuecoHeartbeatV2[];
+  // FASE DIAGNÓSTICA ENERGÍA -- ver SnapshotEnergiaV2/TransicionEnergiaV2
+  // arriba.
+  snapshotsEnergia: SnapshotEnergiaV2[];
+  transicionesEnergia: TransicionEnergiaV2[];
+  // FASE DIAGNÓSTICA "TRES RELOJES" -- opcionales (builds anteriores del
+  // plugin nativo no los envían).
+  relojesHeartbeat?: RelojesHeartbeatV2;
+  cortesHeartbeat?: CorteHeartbeatV2[];
+  muestrasLentas?: MuestraLentaV2[];
+  contadoresHeartbeat?: ContadoresHeartbeatV2;
   // Opcional a propósito -- solo obtenerResumenGpsV2ConDiagnosticoNativo()
   // lo completa (viene de JS, no del plugin nativo). Ver index.ts.
   intentosIniciarGrabacion?: IntentosIniciarGrabacionV2;

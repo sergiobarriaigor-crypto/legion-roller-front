@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { IconPlayerPause, IconPlayerPlay, IconX } from "@tabler/icons-react";
 import { CANCIONES_HISTORIA, GENEROS_MUSICA, type CancionHistoria, type GeneroMusica } from "@/lib/musicaHistorias";
 import { SelectorInicioMusica } from "@/components/Historias/SelectorInicioMusica";
+import { suscribirseASegundoPlano } from "@/lib/segundoPlano";
 
 // Margen para no disparar el paso de recorte por diferencias mínimas de
 // redondeo entre la duración real del archivo y duracionHistoriaSeg.
@@ -19,10 +20,13 @@ export function SelectorMusicaHistoria({
   duracionHistoriaSeg,
   onSeleccionar,
   onCerrar,
+  destino,
 }: {
   duracionHistoriaSeg: number;
   onSeleccionar: (cancion: CancionHistoria, inicioSeg: number) => void;
   onCerrar: () => void;
+  // A qué se le pone la música (para el texto), por ejemplo "el carrusel".
+  destino?: string;
 }) {
   const [genero, setGenero] = useState<GeneroMusica>(GENEROS_MUSICA[0].id);
   const [sonando, setSonando] = useState<string | null>(null);
@@ -38,6 +42,14 @@ export function SelectorMusicaHistoria({
       audio?.pause();
     };
   }, []);
+  // Al salir de la app la previa se detiene: el botón de la canción deja de marcarse como sonando.
+  useEffect(
+    () =>
+      suscribirseASegundoPlano((enSegundoPlano) => {
+        if (enSegundoPlano) setSonando(null);
+      }),
+    [],
+  );
 
   function alternarPrevia(cancion: CancionHistoria) {
     const audio = audioRef.current;
@@ -74,6 +86,7 @@ export function SelectorMusicaHistoria({
         nombre={cancionParaRecortar.cancion.nombre}
         duracionTotal={cancionParaRecortar.duracion}
         duracionVentanaSeg={duracionHistoriaSeg}
+        destino={destino}
         onConfirmar={(inicioSeg) => onSeleccionar(cancionParaRecortar.cancion, inicioSeg)}
         onCancelar={() => setCancionParaRecortar(null)}
       />

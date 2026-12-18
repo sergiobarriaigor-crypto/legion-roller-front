@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
@@ -24,6 +25,10 @@ import { IconCrop } from "@tabler/icons-react";
 import { Avatar } from "@/components/Avatar";
 import { AjustarEncuadreFoto } from "@/components/AjustarEncuadreFoto";
 import { BarraFormatoTexto } from "@/components/BarraFormatoTexto";
+import { InicioAdmin, type DestinoAdmin } from "@/components/Admin/InicioAdmin";
+import { MenuAcciones } from "@/components/Admin/MenuAcciones";
+import { ModeracionAdmin, type FiltroModeracion } from "@/components/Admin/ModeracionAdmin";
+import { usePendientesAdmin } from "@/components/Admin/usePendientesAdmin";
 import { renderizarTextoFormateado } from "@/lib/textoFormateado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
@@ -83,6 +88,9 @@ interface Miembro {
 
 const OPCIONES_DIAS_BLOQUEO = [1, 3, 7, 30];
 
+// Cuántos integrantes se muestran antes de pedir «Mostrar todos».
+const LIMITE_INTEGRANTES = 30;
+
 function formatFechaBloqueo(fecha: string): string {
   return new Date(fecha).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" });
 }
@@ -113,14 +121,55 @@ const FORM_VACIO = {
   audiencia: "todos" as string,
 };
 
-type SubTab = "publicaciones" | "integrantes";
+type SubTab = "inicio" | "gente" | "publicar" | "moderacion";
+type SeccionGente = "solicitudes" | "integrantes" | "impulsa";
+type FiltroPublicaciones = "activas" | "finalizadas";
+
+// Insignia roja con la cantidad de cosas por atender; no se muestra si es 0.
+function Insignia({ cuenta }: { cuenta: number }) {
+  if (cuenta <= 0) return null;
+  return (
+    <span className="absolute -right-1 -top-2 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-white">
+      {cuenta}
+    </span>
+  );
+}
 
 export default function AdminPage() {
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
   const { activas: emergenciasActivas, refrescar: refrescarEmergencias } = useEmergencias();
 
-  const [subTab, setSubTab] = useState<SubTab>("publicaciones");
+  const [subTab, setSubTab] = useState<SubTab>("inicio");
+  const [seccionGente, setSeccionGente] = useState<SeccionGente>("solicitudes");
+  const [filtroModeracion, setFiltroModeracion] = useState<FiltroModeracion>("rutas");
+  const [filtroPublicaciones, setFiltroPublicaciones] = useState<FiltroPublicaciones>("activas");
+  // El formulario largo solo aparece al pedirlo (o al editar una publicación).
+  const [verFormulario, setVerFormulario] = useState(false);
+  const [integranteAbierto, setIntegranteAbierto] = useState<number | null>(null);
+  const { pendientes } = usePendientesAdmin(token, `${subTab}/${filtroModeracion}`);
+
+  // Los avisos de administración de la campana llegan con ?ver=…
+  const parametros = useSearchParams();
+  const ver = parametros.get("ver");
+  const toque = parametros.get("t");
+  useEffect(() => {
+    if (!ver) return;
+    if (ver === "rutas" || ver === "reportes" || ver === "chat" || ver === "contenido") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSubTab("moderacion");
+      setFiltroModeracion(ver);
+    } else {
+      setSubTab("gente");
+      setSeccionGente("solicitudes");
+    }
+    if (ver !== "registro" && ver !== "impulsa") return;
+    // La sección aparece recién al cambiar de pestaña.
+    const espera = setTimeout(() => {
+      document.getElementById(`solicitudes-${ver}`)?.scrollIntoView({ block: "start" });
+    }, 400);
+    return () => clearTimeout(espera);
+  }, [ver, toque]);
   const [publicaciones, setPublicaciones] = useState<Publicacion[]>([]);
   const [form, setForm] = useState(FORM_VACIO);
   const noAutofillTitulo = useNoAutofill();
@@ -146,7 +195,10 @@ export default function AdminPage() {
   const [bloqueandoMiembro, setBloqueandoMiembro] = useState(false);
   const [miembroAEliminar, setMiembroAEliminar] = useState<Miembro | null>(null);
   const [eliminandoMiembro, setEliminandoMiembro] = useState(false);
-  const [solicitudesRegistro, setSolicitudesRegistro] = useState<SolicitudRegistro[]>([]);
+  const [miembroAReiniciar, setMiembroAReiniciar] = useState<Miembro | null>(null);
+  const [reiniciandoClave, setReiniciandoClave] = useState(false);
+  const [claveTemporal, setClaveTemporal] = useState<{ nombre: string; clave: string } | null>(null);
+  const [claveCopiada, setClaveCopiada] = useState(false);  const [solicitudesRegistro, setSolicitudesRegistro] = useState<SolicitudRegistro[]>([]);
   const [miembros, setMiembros] = useState<Miembro[]>([]);
   const [filtroMiembros, setFiltroMiembros] = useState("");
   const noAutofillFiltroMiembros = useNoAutofill();
@@ -327,6 +379,37 @@ export default function AdminPage() {
     }
   }
 
+  // Para quien olvidó su clave: crea una temporal que se muestra una sola vez.
+  async function confirmarReiniciarClave() {
+    if (!token || !miembroAReiniciar) return;
+    setReiniciandoClave(true);
+    try {
+      const res = await apiPost<{ claveTemporal: string }>(
+        `/auth/miembros/${miembroAReiniciar.id}/restablecer-clave`,
+        {},
+        token,
+      );
+      setClaveTemporal({ nombre: miembroAReiniciar.nombre, clave: res.claveTemporal });
+      setClaveCopiada(false);
+      setMiembroAReiniciar(null);
+    } catch (err) {
+      setMiembroAReiniciar(null);
+      setError(err instanceof ApiError ? err.message : "No se pudo restablecer la clave.");
+    } finally {
+      setReiniciandoClave(false);
+    }
+  }
+
+  async function copiarClaveTemporal() {
+    if (!claveTemporal) return;
+    try {
+      await navigator.clipboard.writeText(claveTemporal.clave);
+      setClaveCopiada(true);
+    } catch {
+      // Sin permiso para copiar: la clave sigue a la vista para anotarla.
+    }
+  }
+
   async function confirmarEliminarMiembro() {
     if (!token || !miembroAEliminar) return;
     setEliminandoMiembro(true);
@@ -376,6 +459,7 @@ export default function AdminPage() {
   }
 
   function cargarEnFormulario(p: Publicacion) {
+    setVerFormulario(true);
     setEditandoId(p.id);
     setForm({
       tipo: p.tipo,
@@ -401,6 +485,7 @@ export default function AdminPage() {
   }
 
   function limpiarFormulario() {
+    setVerFormulario(false);
     setEditandoId(null);
     setForm(FORM_VACIO);
     setFotos([]);
@@ -551,7 +636,6 @@ export default function AdminPage() {
     return e.nombreNegocio.toLowerCase().includes(q) || e.nombreDuenio.toLowerCase().includes(q);
   });
 
-  const listaMiembrosVisible = mostrarMiembros || filtroMiembros.trim().length > 0;
 
   const miembrosFiltrados = miembros.filter((m) => {
     const q = filtroMiembros.trim().toLowerCase();
@@ -563,36 +647,98 @@ export default function AdminPage() {
     );
   });
 
+  const formularioVisible = verFormulario || editandoId !== null;
+  const publicacionesVisibles = publicaciones.filter((p) =>
+    filtroPublicaciones === "activas" ? !p.cerrada : p.cerrada,
+  );
+  const miembrosVisibles =
+    mostrarMiembros || filtroMiembros.trim().length > 0
+      ? miembrosFiltrados
+      : miembrosFiltrados.slice(0, LIMITE_INTEGRANTES);
+
+  const pestanas: { id: SubTab; texto: string; cuenta: number }[] = [
+    { id: "inicio", texto: "Inicio", cuenta: 0 },
+    { id: "gente", texto: "Gente", cuenta: solicitudesRegistro.length + solicitudesEmprendedor.length },
+    { id: "publicar", texto: "Publicar", cuenta: 0 },
+    {
+      id: "moderacion",
+      texto: "Moderación",
+      cuenta:
+        pendientes.rutasPorRevisar +
+        pendientes.denunciasRutas +
+        pendientes.reportesDenunciados +
+        pendientes.denunciasChat +
+        pendientes.denunciasContenido,
+    },
+  ];
+
+  function irA(destino: DestinoAdmin) {
+    setSubTab(destino.pestana);
+    if (destino.filtro) setFiltroModeracion(destino.filtro);
+    if (destino.pestana === "gente") setSeccionGente("solicitudes");
+  }
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold text-text-accent">Panel de Administración</h1>
 
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setSubTab("publicaciones")}
-          className={`flex-1 rounded-app px-3 py-2 text-sm ${
-            subTab === "publicaciones" ? "btn-hero" : "card text-text-secondary"
-          }`}
-        >
-          Publicaciones
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("integrantes")}
-          className={`flex-1 rounded-app px-3 py-2 text-sm ${
-            subTab === "integrantes" ? "btn-hero" : "card text-text-secondary"
-          }`}
-        >
-          Integrantes
-        </button>
+      <div className="flex gap-1.5" role="tablist" aria-label="Secciones del panel">
+        {pestanas.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="tab"
+            aria-selected={subTab === p.id}
+            onClick={() => setSubTab(p.id)}
+            className={`relative flex-auto rounded-app px-1.5 py-2 text-[13px] ${
+              subTab === p.id ? "btn-hero" : "card text-text-secondary"
+            }`}
+          >
+            {p.texto}
+            <Insignia cuenta={p.cuenta} />
+          </button>
+        ))}
       </div>
 
       {error && <p className="text-xs text-fill-warning">{error}</p>}
 
-      {subTab === "publicaciones" && (
+      {subTab === "inicio" && (
+        <InicioAdmin
+          pendientes={pendientes}
+          solicitudesRegistro={solicitudesRegistro.length}
+          solicitudesImpulsa={solicitudesEmprendedor.length}
+          emergencias={emergenciasActivas}
+          onIr={irA}
+          onCancelarSos={cancelarEmergenciaAdmin}
+          onNuevaPublicacion={() => {
+            setSubTab("publicar");
+            setVerFormulario(true);
+          }}
+        />
+      )}
+
+      {subTab === "moderacion" && token && (
+        <ModeracionAdmin
+          token={token}
+          pendientes={pendientes}
+          filtro={filtroModeracion}
+          onFiltro={setFiltroModeracion}
+        />
+      )}
+
+      {subTab === "publicar" && (
         <>
-          <form onSubmit={guardar} className="card -mx-4 flex flex-col gap-3 px-3 py-4">
+          {!formularioVisible && (
+            <button
+              type="button"
+              onClick={() => setVerFormulario(true)}
+              className="btn-hero rounded-app px-4 py-2.5 text-sm"
+            >
+              ＋ Nueva publicación
+            </button>
+          )}
+
+          {formularioVisible && (
+            <form onSubmit={guardar} className="card -mx-4 flex flex-col gap-3 px-3 py-4">
             <h2 className="text-sm font-semibold text-text-primary">
               {editandoId ? "Editar publicación" : "Nueva publicación"}
             </h2>
@@ -648,8 +794,8 @@ export default function AdminPage() {
             {form.texto.trim() && (
               <div className="flex flex-col gap-1">
                 <p className="text-xs text-text-muted">Vista previa</p>
-                <p className="whitespace-pre-wrap rounded-app bg-surface-2 px-3 py-2 text-sm text-text-secondary">
-                  {renderizarTextoFormateado(form.texto)}
+                <p className="whitespace-pre-wrap break-words rounded-app bg-surface-2 px-3 py-2 text-sm text-text-secondary">
+                  {renderizarTextoFormateado(form.texto, { enlaces: true })}
                 </p>
               </div>
             )}
@@ -911,74 +1057,73 @@ export default function AdminPage() {
               >
                 {enviando ? "Guardando..." : editandoId ? "Guardar cambios" : "Publicar"}
               </button>
-              {editandoId && (
-                <button
+              <button
                   type="button"
                   onClick={limpiarFormulario}
                   className="rounded-app border border-border px-4 py-2 text-sm text-text-secondary"
                 >
                   Cancelar
                 </button>
-              )}
             </div>
           </form>
+          )}
 
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
-            <h2 className="text-sm font-semibold text-text-primary">Publicaciones activas</h2>
-            {publicaciones.length === 0 && (
-              <p className="text-xs text-text-secondary">No hay publicaciones todavía.</p>
+          <div className="flex gap-1.5" role="tablist" aria-label="Qué publicaciones ver">
+            {(
+              [
+                { id: "activas", texto: "Activas", cuenta: publicaciones.filter((p) => !p.cerrada).length },
+                { id: "finalizadas", texto: "Finalizadas", cuenta: publicaciones.filter((p) => p.cerrada).length },
+              ] as { id: FiltroPublicaciones; texto: string; cuenta: number }[]
+            ).map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                role="tab"
+                aria-selected={filtroPublicaciones === o.id}
+                onClick={() => setFiltroPublicaciones(o.id)}
+                className={`rounded-app border px-3 py-1.5 text-xs ${
+                  filtroPublicaciones === o.id
+                    ? "border-text-accent bg-surface-2 font-semibold text-text-accent"
+                    : "border-border text-text-secondary"
+                }`}
+              >
+                {o.texto} {o.cuenta}
+              </button>
+            ))}
+          </div>
+
+          <div className="card -mx-4 flex flex-col px-3 py-2">
+            {publicacionesVisibles.length === 0 && (
+              <p className="py-2 text-xs text-text-secondary">
+                {filtroPublicaciones === "activas" ? "No hay publicaciones activas." : "No hay publicaciones finalizadas."}
+              </p>
             )}
-            {publicaciones.map((p) => (
-              <div key={p.id} className="flex flex-col gap-2 border-t border-border pt-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-semibold text-text-accent">
-                      {ETIQUETA_TIPO[p.tipo as keyof typeof ETIQUETA_TIPO] ?? p.tipo}
-                      {p.audiencia !== "todos" && (
-                        <span className="ml-1 text-text-muted">
-                          · {ETIQUETA_AUDIENCIA[p.audiencia as keyof typeof ETIQUETA_AUDIENCIA] ?? p.audiencia}
-                        </span>
-                      )}
+            {publicacionesVisibles.map((p) => (
+              <div key={p.id} className="flex flex-col gap-2 border-t border-border py-2.5 first:border-t-0">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm text-text-primary">{p.titulo}</p>
+                    <p className="text-xs text-text-muted">
+                      <span className="text-text-accent">
+                        {ETIQUETA_TIPO[p.tipo as keyof typeof ETIQUETA_TIPO] ?? p.tipo}
+                      </span>
+                      {p.audiencia !== "todos" &&
+                        ` · ${ETIQUETA_AUDIENCIA[p.audiencia as keyof typeof ETIQUETA_AUDIENCIA] ?? p.audiencia}`}
+                      {p.fecha && ` · ${p.fecha}`}
+                      {p.rsvp && ` · ${p.rsvpCounts.yes} van`}
                     </p>
-                    <p className="text-sm text-text-primary">{p.titulo}</p>
                   </div>
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => cargarEnFormulario(p)}
-                      className="text-xs text-text-accent underline"
-                    >
-                      Editar
-                    </button>
-                    {p.rsvp && (
-                      <button
-                        type="button"
-                        onClick={() => verAsistencia(p)}
-                        className="text-xs text-blue-text underline"
-                      >
-                        Asistencia
-                      </button>
-                    )}
-                    {p.tipoFinalizacion === "cierre_manual" && !p.cerrada && (
-                      <button
-                        type="button"
-                        onClick={() => marcarFinalizada(p.id)}
-                        className="text-xs text-fill-success underline"
-                      >
-                        Marcar finalizada
-                      </button>
-                    )}
-                    {p.tipoFinalizacion === "cierre_manual" && p.cerrada && (
-                      <span className="text-xs text-text-muted">Finalizada</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => eliminar(p.id)}
-                      className="text-xs text-fill-warning underline"
-                    >
-                      Eliminar
-                    </button>
-                  </div>
+                  <MenuAcciones
+                    etiqueta={`Acciones de ${p.titulo}`}
+                    acciones={[
+                      { texto: "Editar", onClick: () => cargarEnFormulario(p) },
+                      ...(p.rsvp ? [{ texto: "Ver asistencia", onClick: () => void verAsistencia(p) }] : []),
+                      ...(p.tipoFinalizacion === "cierre_manual" && !p.cerrada
+                        ? [{ texto: "Marcar finalizada", onClick: () => void marcarFinalizada(p.id) }]
+                        : []),
+                      { texto: "Eliminar", onClick: () => void eliminar(p.id), peligro: true },
+                    ]}
+                  />
                 </div>
                 {asistenciaAbierta === p.id && (
                   <div className="flex flex-col gap-1 rounded-app bg-surface-2 p-2">
@@ -1020,262 +1165,276 @@ export default function AdminPage() {
         </>
       )}
 
-      {subTab === "integrantes" && (
+      {subTab === "gente" && (
         <>
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
-            <h2 className="text-sm font-semibold text-text-primary">Solicitudes de registro</h2>
-            {solicitudesRegistro.length === 0 && (
-              <p className="text-xs text-text-secondary">No hay solicitudes pendientes.</p>
-            )}
-            {solicitudesRegistro.map((s) => (
-              <div key={s.id} className="flex items-center justify-between border-t border-border pt-2">
-                <div className="flex items-center gap-3">
-                  <Avatar fotoUrl={s.fotoUrl} nombre={s.nombre} tamano={40} />
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">{s.nombre}</p>
-                    <p className="text-xs text-text-muted">{s.correo}</p>
-                    <p className="text-xs text-text-muted">
-                      {s.telefono ?? "Sin teléfono"} · {s.ciudad ?? "Sin ciudad"}
-                    </p>
-                    <p className="text-xs text-text-muted">{formatFechaNacimiento(s.fechaNacimiento)}</p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  <span className="text-[10px] text-text-muted">Aprobar como:</span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => aprobarRegistro(s.id, "legion")}
-                      className="text-xs text-fill-success underline"
-                    >
-                      Legión
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => aprobarRegistro(s.id, "comunidad")}
-                      className="text-xs text-fill-success underline"
-                    >
-                      Comunidad
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => rechazarRegistro(s.id)}
-                    className="text-xs text-fill-warning underline"
-                  >
-                    Rechazar
-                  </button>
-                </div>
-              </div>
+          <div className="flex overflow-hidden rounded-app border border-border-accent" role="tablist" aria-label="Gente">
+            {(
+              [
+                { id: "solicitudes", texto: "Solicitudes", cuenta: solicitudesRegistro.length + solicitudesEmprendedor.length },
+                { id: "integrantes", texto: "Integrantes", cuenta: miembros.length },
+                { id: "impulsa", texto: "Impulsa", cuenta: directorioImpulsa.length },
+              ] as { id: SeccionGente; texto: string; cuenta: number }[]
+            ).map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                role="tab"
+                aria-selected={seccionGente === o.id}
+                onClick={() => setSeccionGente(o.id)}
+                className={`flex-1 px-1 py-2 text-xs ${
+                  seccionGente === o.id ? "bg-surface-2 font-semibold text-text-accent" : "text-text-secondary"
+                }`}
+              >
+                {o.texto} {o.cuenta}
+              </button>
             ))}
           </div>
 
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
-            <h2 className="text-sm font-semibold text-text-primary">
-              Solicitudes de Impulsa (emprendedores)
-            </h2>
-            {solicitudesEmprendedor.length === 0 && (
-              <p className="text-xs text-text-secondary">No hay solicitudes pendientes.</p>
-            )}
-            {solicitudesEmprendedor.map((s) => (
-              <div key={s.id} className="flex items-center justify-between border-t border-border pt-2">
-                <div>
-                  <p className="text-sm font-semibold text-text-accent">{s.nombreNegocio}</p>
-                  <p className="text-xs text-text-muted">
-                    {s.rubro} · {s.nombreDuenio}
-                  </p>
-                </div>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => aprobarEmprendedor(s.id)}
-                    className="text-xs text-fill-success underline"
-                  >
-                    Aprobar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => rechazarEmprendedor(s.id)}
-                    className="text-xs text-fill-warning underline"
-                  >
-                    Rechazar
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-text-primary">Directorio de Impulsa</h2>
-              <span className="text-xs text-text-muted">
-                {filtroDirectorio
-                  ? `${directorioFiltrado.length} de ${directorioImpulsa.length}`
-                  : directorioImpulsa.length}
-              </span>
-            </div>
-            {directorioImpulsa.length > 0 && (
-              <input
-                type="text"
-                autoComplete="off"
-                {...noAutofillFiltroDirectorio}
-                placeholder="Buscar por negocio o dueño..."
-                value={filtroDirectorio}
-                onChange={(e) => setFiltroDirectorio(e.target.value)}
-                className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-              />
-            )}
-            {directorioImpulsa.length === 0 && (
-              <p className="text-xs text-text-secondary">No hay fichas aprobadas en el directorio.</p>
-            )}
-            {directorioImpulsa.length > 0 && directorioFiltrado.length === 0 && (
-              <p className="text-xs text-text-secondary">
-                Ningún resultado para &quot;{filtroDirectorio}&quot;.
-              </p>
-            )}
-            {directorioFiltrado.map((e) => (
-              <div key={e.id} className="flex items-center justify-between gap-3 border-t border-border pt-2">
-                <div className="flex items-center gap-3">
-                  <Avatar fotoUrl={e.duenioFotoUrl} nombre={e.nombreDuenio} tamano={40} />
-                  <div>
-                    <p className="text-sm font-semibold text-text-accent">{e.nombreNegocio}</p>
-                    <p className="text-xs text-text-muted">
-                      {e.rubro} · {e.nombreDuenio}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEmprendedorAEliminar(e)}
-                  className="shrink-0 text-xs text-fill-warning underline"
-                >
-                  Eliminar
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-text-primary">Todos los integrantes</h2>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-text-muted">
-                  {filtroMiembros ? `${miembrosFiltrados.length} de ${miembros.length}` : miembros.length}
-                </span>
-                {miembros.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setMostrarMiembros((v) => !v)}
-                    className="text-xs text-text-accent underline"
-                  >
-                    {listaMiembrosVisible ? "Ocultar" : "Mostrar"}
-                  </button>
+          {seccionGente === "solicitudes" && (
+            <>
+              <div id="solicitudes-registro" className="card -mx-4 flex flex-col gap-2 px-3 py-4">
+                <h2 className="text-sm font-semibold text-text-primary">Solicitudes de registro</h2>
+                {solicitudesRegistro.length === 0 && (
+                  <p className="text-xs text-text-secondary">No hay solicitudes pendientes.</p>
                 )}
-              </div>
-            </div>
-            {miembros.length > 0 && (
-              <input
-                type="text"
-                autoComplete="off"
-                {...noAutofillFiltroMiembros}
-                placeholder="Buscar por nombre o teléfono..."
-                value={filtroMiembros}
-                onChange={(e) => setFiltroMiembros(e.target.value)}
-                className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
-              />
-            )}
-            {listaMiembrosVisible && (
-              <>
-                {miembros.length > 0 && miembrosFiltrados.length === 0 && (
-                  <p className="text-xs text-text-secondary">
-                    Ningún resultado para &quot;{filtroMiembros}&quot;.
-                  </p>
-                )}
-                {miembrosFiltrados.map((m) => (
-                  <div key={m.id} className="flex items-center justify-between border-t border-border pt-2">
+                {solicitudesRegistro.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between border-t border-border pt-2">
                     <div className="flex items-center gap-3">
-                      <Avatar fotoUrl={m.fotoUrl} nombre={m.nombre} tamano={36} />
+                      <Avatar fotoUrl={s.fotoUrl} nombre={s.nombre} tamano={40} />
                       <div>
-                        <p className="text-sm text-text-primary">{m.nombre}</p>
-                        <p className="text-xs text-text-muted">{m.correo}</p>
+                        <p className="text-sm font-semibold text-text-primary">{s.nombre}</p>
+                        <p className="text-xs text-text-muted">{s.correo}</p>
                         <p className="text-xs text-text-muted">
-                          {m.telefono ?? "Sin teléfono"} · {m.ciudad ?? "Sin ciudad"}
+                          {s.telefono ?? "Sin teléfono"} · {s.ciudad ?? "Sin ciudad"}
                         </p>
-                        <p className="text-xs text-text-muted">{formatFechaNacimiento(m.fechaNacimiento)}</p>
+                        <p className="text-xs text-text-muted">{formatFechaNacimiento(s.fechaNacimiento)}</p>
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="text-xs text-text-accent">{m.rol}</span>
-                      {emergenciasActivas.some((e) => e.miembroId === m.id) && (
-                        <div className="flex flex-col items-end gap-0.5">
-                          <span className="text-[11px] text-red-500">🚨 SOS activo</span>
-                          <button
-                            type="button"
-                            onClick={() => cancelarEmergenciaAdmin(m.id)}
-                            className="text-[11px] text-text-accent underline"
-                          >
-                            Cancelar SOS
-                          </button>
-                        </div>
-                      )}
-                      {m.rol !== "admin" && !m.eliminadoEn && (
-                        <select
-                          value={m.categoria ?? ""}
-                          onChange={(e) =>
-                            cambiarCategoriaMiembro(m.id, e.target.value as "legion" | "comunidad")
-                          }
-                          className="rounded-app border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] text-text-primary outline-none"
+                      <span className="text-[10px] text-text-muted">Aprobar como:</span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => aprobarRegistro(s.id, "legion")}
+                          className="text-xs text-fill-success underline"
                         >
-                          <option value="" disabled>
-                            Sin categoría
-                          </option>
-                          <option value="legion">Legión</option>
-                          <option value="comunidad">Comunidad</option>
-                        </select>
-                      )}
-                      {m.rol !== "admin" && (
-                        <>
-                          {m.eliminadoEn ? (
-                            <span className="text-[11px] text-text-muted">Cuenta eliminada</span>
-                          ) : m.bloqueadoHasta && new Date(m.bloqueadoHasta) > new Date() ? (
-                            <div className="flex flex-col items-end gap-0.5">
-                              <span className="text-[11px] text-fill-warning">
-                                Bloqueado hasta {formatFechaBloqueo(m.bloqueadoHasta)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => desbloquearMiembro(m.id)}
-                                className="text-[11px] text-text-accent underline"
-                              >
-                                Desbloquear
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setMiembroABloquear(m)}
-                                className="text-[11px] text-fill-warning underline"
-                              >
-                                Bloquear
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setMiembroAEliminar(m)}
-                                className="text-[11px] text-red-500 underline"
-                              >
-                                Eliminar
-                              </button>
-                            </div>
-                          )}
-                        </>
-                      )}
+                          Legión
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => aprobarRegistro(s.id, "comunidad")}
+                          className="text-xs text-fill-success underline"
+                        >
+                          Comunidad
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => rechazarRegistro(s.id)}
+                        className="text-xs text-fill-warning underline"
+                      >
+                        Rechazar
+                      </button>
                     </div>
                   </div>
                 ))}
-              </>
-            )}
-          </div>
+              </div>
+
+              <div id="solicitudes-impulsa" className="card -mx-4 flex flex-col gap-2 px-3 py-4">
+                <h2 className="text-sm font-semibold text-text-primary">
+                  Solicitudes de Impulsa (emprendedores)
+                </h2>
+                {solicitudesEmprendedor.length === 0 && (
+                  <p className="text-xs text-text-secondary">No hay solicitudes pendientes.</p>
+                )}
+                {solicitudesEmprendedor.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between border-t border-border pt-2">
+                    <div>
+                      <p className="text-sm font-semibold text-text-accent">{s.nombreNegocio}</p>
+                      <p className="text-xs text-text-muted">
+                        {s.rubro} · {s.nombreDuenio}
+                      </p>
+                    </div>
+                    <div className="flex gap-3">
+                      <button
+                        type="button"
+                        onClick={() => aprobarEmprendedor(s.id)}
+                        className="text-xs text-fill-success underline"
+                      >
+                        Aprobar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => rechazarEmprendedor(s.id)}
+                        className="text-xs text-fill-warning underline"
+                      >
+                        Rechazar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {seccionGente === "impulsa" && (
+            <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-text-primary">Directorio de Impulsa</h2>
+                <span className="text-xs text-text-muted">
+                  {filtroDirectorio
+                    ? `${directorioFiltrado.length} de ${directorioImpulsa.length}`
+                    : directorioImpulsa.length}
+                </span>
+              </div>
+              {directorioImpulsa.length > 0 && (
+                <input
+                  type="text"
+                  autoComplete="off"
+                  {...noAutofillFiltroDirectorio}
+                  placeholder="Buscar por negocio o dueño..."
+                  value={filtroDirectorio}
+                  onChange={(e) => setFiltroDirectorio(e.target.value)}
+                  className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+                />
+              )}
+              {directorioImpulsa.length === 0 && (
+                <p className="text-xs text-text-secondary">No hay fichas aprobadas en el directorio.</p>
+              )}
+              {directorioImpulsa.length > 0 && directorioFiltrado.length === 0 && (
+                <p className="text-xs text-text-secondary">
+                  Ningún resultado para &quot;{filtroDirectorio}&quot;.
+                </p>
+              )}
+              {directorioFiltrado.map((e) => (
+                <div key={e.id} className="flex items-center justify-between gap-3 border-t border-border pt-2">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar fotoUrl={e.duenioFotoUrl} nombre={e.nombreDuenio} tamano={40} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-text-accent">{e.nombreNegocio}</p>
+                      <p className="truncate text-xs text-text-muted">
+                        {e.rubro} · {e.nombreDuenio}
+                      </p>
+                    </div>
+                  </div>
+                  <MenuAcciones
+                    etiqueta={`Acciones de ${e.nombreNegocio}`}
+                    acciones={[{ texto: "Eliminar ficha", onClick: () => setEmprendedorAEliminar(e), peligro: true }]}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {seccionGente === "integrantes" && (
+            <div className="card -mx-4 flex flex-col gap-2 px-3 py-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-text-primary">Todos los integrantes</h2>
+                <span className="text-xs text-text-muted">
+                  {filtroMiembros ? `${miembrosFiltrados.length} de ${miembros.length}` : miembros.length}
+                </span>
+              </div>
+              {miembros.length > 0 && (
+                <input
+                  type="text"
+                  autoComplete="off"
+                  {...noAutofillFiltroMiembros}
+                  placeholder="Buscar por nombre o teléfono..."
+                  value={filtroMiembros}
+                  onChange={(e) => setFiltroMiembros(e.target.value)}
+                  className="rounded-app border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none"
+                />
+              )}
+              {miembros.length > 0 && miembrosFiltrados.length === 0 && (
+                <p className="text-xs text-text-secondary">
+                  Ningún resultado para &quot;{filtroMiembros}&quot;.
+                </p>
+              )}
+              {miembrosVisibles.map((m) => {
+                const bloqueado = m.bloqueadoHasta && new Date(m.bloqueadoHasta) > new Date();
+                const sosActivo = emergenciasActivas.find((e) => e.miembroId === m.id);
+                const esAdmin = m.rol === "admin";
+                const etiquetaCategoria = esAdmin
+                  ? "Admin"
+                  : m.categoria === "legion"
+                    ? "Legión"
+                    : m.categoria === "comunidad"
+                      ? "Comunidad"
+                      : "Sin categoría";
+                return (
+                  <div key={m.id} className="flex flex-col gap-1.5 border-t border-border pt-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={integranteAbierto === m.id}
+                        onClick={() => setIntegranteAbierto((v) => (v === m.id ? null : m.id))}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <Avatar fotoUrl={m.fotoUrl} nombre={m.nombre} tamano={36} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-text-primary">{m.nombre}</span>
+                          <span className="block truncate text-xs text-text-muted">
+                            {m.ciudad ?? "Sin ciudad"}
+                            {m.eliminadoEn && " · Cuenta eliminada"}
+                            {!m.eliminadoEn && bloqueado && m.bloqueadoHasta && (
+                              <span className="text-fill-warning">
+                                {" "}
+                                · Bloqueado hasta {formatFechaBloqueo(m.bloqueadoHasta)}
+                              </span>
+                            )}
+                            {sosActivo && <span className="text-red-500"> · 🚨 SOS activo</span>}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded-full border border-border-accent px-2 py-0.5 text-[11px] text-text-accent">
+                          {etiquetaCategoria}
+                        </span>
+                      </button>
+                      <MenuAcciones
+                        etiqueta={`Acciones de ${m.nombre}`}
+                        acciones={[
+                          ...(sosActivo
+                            ? [{ texto: "Cancelar SOS", onClick: () => void cancelarEmergenciaAdmin(sosActivo.id) }]
+                            : []),
+                          ...(!esAdmin && !m.eliminadoEn
+                            ? [
+                                ...(m.categoria !== "legion"
+                                  ? [{ texto: "Pasar a Legión", onClick: () => void cambiarCategoriaMiembro(m.id, "legion") }]
+                                  : []),
+                                ...(m.categoria !== "comunidad"
+                                  ? [{ texto: "Pasar a Comunidad", onClick: () => void cambiarCategoriaMiembro(m.id, "comunidad") }]
+                                  : []),
+                                { texto: "Restablecer clave", onClick: () => setMiembroAReiniciar(m) },
+                                bloqueado
+                                  ? { texto: "Desbloquear", onClick: () => void desbloquearMiembro(m.id) }
+                                  : { texto: "Bloquear", onClick: () => setMiembroABloquear(m) },
+                                { texto: "Eliminar cuenta", onClick: () => setMiembroAEliminar(m), peligro: true },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </div>
+                    {integranteAbierto === m.id && (
+                      <div className="rounded-app bg-surface-2 px-3 py-2 text-xs text-text-muted">
+                        <p>{m.correo}</p>
+                        <p>{m.telefono ?? "Sin teléfono"}</p>
+                        <p>{formatFechaNacimiento(m.fechaNacimiento)}</p>
+                        {m.bloqueadoMotivo && bloqueado && <p>Motivo del bloqueo: {m.bloqueadoMotivo}</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {!filtroMiembros.trim() && miembrosFiltrados.length > LIMITE_INTEGRANTES && (
+                <button
+                  type="button"
+                  onClick={() => setMostrarMiembros((v) => !v)}
+                  className="text-xs text-text-accent underline"
+                >
+                  {mostrarMiembros ? "Mostrar menos" : `Mostrar los ${miembrosFiltrados.length}`}
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -1359,6 +1518,68 @@ export default function AdminPage() {
               className="text-xs text-text-secondary underline"
             >
               Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {miembroAReiniciar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
+          <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
+            <h2 className="text-sm font-semibold text-text-accent">Restablecer clave</h2>
+            <p className="text-xs text-text-secondary">
+              ¿Creamos una clave temporal para <strong>{miembroAReiniciar.nombre}</strong>? Su clave
+              actual dejará de funcionar y, al entrar con la temporal, tendrá que elegir una nueva.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={reiniciandoClave}
+                onClick={confirmarReiniciarClave}
+                className="btn-hero rounded-app px-4 py-2 text-sm disabled:opacity-50"
+              >
+                {reiniciandoClave ? "Creando..." : "Crear clave temporal"}
+              </button>
+              <button
+                type="button"
+                disabled={reiniciandoClave}
+                onClick={() => setMiembroAReiniciar(null)}
+                className="text-xs text-text-secondary underline"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {claveTemporal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
+          <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
+            <h2 className="text-sm font-semibold text-text-accent">Clave temporal lista</h2>
+            <p className="text-xs text-text-secondary">
+              Para <strong>{claveTemporal.nombre}</strong>. Entrégasela por un medio que sea suyo
+              (WhatsApp, en persona).
+            </p>
+            <p className="select-all rounded-app border border-dashed border-text-accent bg-surface-2 py-3 text-center font-mono text-2xl tracking-wider text-text-accent">
+              {claveTemporal.clave}
+            </p>
+            <button
+              type="button"
+              onClick={copiarClaveTemporal}
+              className="btn-hero rounded-app px-4 py-2 text-sm"
+            >
+              {claveCopiada ? "Copiada" : "Copiar clave"}
+            </button>
+            <p className="text-[11px] text-text-muted">
+              Solo se ve ahora. Si la pierdes, creas otra.
+            </p>
+            <button
+              type="button"
+              onClick={() => setClaveTemporal(null)}
+              className="text-xs text-text-secondary underline"
+            >
+              Listo
             </button>
           </div>
         </div>

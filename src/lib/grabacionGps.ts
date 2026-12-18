@@ -23,7 +23,13 @@
 // en su propio efecto (conectar al montar, desconectar al desmontar -- eso
 // nunca toca el watcher real), y lee obtenerGrabacionActiva()/
 // hayGrabacionActiva() para todo lo que antes leía de grabacionActivaModulo.
-import { iniciarSeguimientoUbicacion, type PosicionSimple } from "./geolocacionNativa";
+import {
+  iniciarSeguimientoUbicacion,
+  obtenerEstadoGrabacionNativa,
+  reattacharSeguimientoUbicacionAwaitable,
+  type PosicionSimple,
+} from "./geolocacionNativa";
+import { observarLecturaDescanso } from "./descanso";
 import { distanciaHaversineKm, type PuntoGps } from "./geo";
 // GPS V2 -- FASE 1 (modo sombra, ver diseño). Reutiliza el ÚNICO watcher real
 // de este archivo -- V2 nunca crea uno propio (regla explícita: máximo un
@@ -46,6 +52,22 @@ import { suscribirDisponibilidadUbicacion } from "./disponibilidadUbicacion";
 // recursosGrabacion.ts. Mismo criterio de dueño único: se adquiere/libera
 // acá, en los mismos dos puntos donde arranca/para el watcher real.
 import { adquirirWakeLockNativo, liberarWakeLockNativo } from "./recursosGrabacion";
+// FASE 4 -- reconciliación SQLite nativa -> JS (ver reconciliacionGps.ts,
+// arquitectura congelada). alFixLive() es el ÚNICO punto de entrada real
+// para un fix en vivo a partir de esta fase -- decide si presentarlo
+// directo a alRecibirPosicion o bufferizarlo mientras haya una
+// reconciliación en curso para esa sesión nativa. detenerYReconciliar()
+// se usa desde detenerGrabacionGpsConReconciliacion() más abajo.
+import {
+  alFixLive,
+  clasificarSesionesPendientes,
+  detenerYReconciliar,
+  obtenerSesionesPendientes,
+  reattacharYReplayActivaNativa,
+  reconciliarSesion,
+  type SesionPendiente,
+} from "./reconciliacionGps";
+import { Capacitor } from "@capacitor/core";
 
 // LOGS TEMPORALES (a sacar una vez confirmado en dispositivo real que el
 // watcher sobrevive cambios de pestaña) -- ver también los logs espejo en
@@ -78,6 +100,10 @@ export interface EstadoGrabacionGps {
 let grabacionActiva: EstadoGrabacionGps | null = null;
 let detenerWatcherReal: (() => void) | null = null;
 let detenerSuscripcionDisponibilidad: (() => void) | null = null;
+// FASE 4 -- id de la sesión nativa (SesionGrabacionNativa) de la grabación
+// en curso. Ver alRecibirPosicion() (se completa con el primer fix real) y
+// detenerGrabacionGpsConReconciliacion() (la consume y la limpia).
+let sesionNativaActivaId: string | null = null;
 // Corrección del race confirmado por la ruta 105 (watchersActivos=2,
 // maxWatchersSimultaneos=2, dos watchers reales creados con 28ms de
 // diferencia). `detenerWatcherReal` solo se asigna DESPUÉS del primer
@@ -96,6 +122,27 @@ let puntoPendienteConfirmar: PuntoGps | null = null;
 // (MapaView) puede estar montada mirando esto a la vez -- no hace falta un
 // pub/sub completo para este caso.
 let callbackPosicionActual: ((pos: PosicionSimple) => void) | null = null;
+
+// --- FASE 4.2B -- recuperación de sesión tras crash/reapertura ----------
+// Sesiones clasificadas CERRADA_RECUPERABLE/ORPHAN_RECUPERABLE que
+// intentarRecuperarGrabacionActiva() ya reconstruyó (replay completo desde
+// SQLite) pero que NO están conectadas a ningún watcher (no corresponde --
+// ver clasificación) -- quedan disponibles acá únicamente para una futura
+// decisión explícita del usuario (recuperar/finalizar/descartar), todavía
+// sin UI. Nunca se postean automáticamente.
+export interface SesionRecuperable {
+  sesionId: string;
+  clasificacion: "CERRADA_RECUPERABLE" | "ORPHAN_RECUPERABLE";
+  modo: "patinando" | "ruta";
+  mapeado: boolean;
+  inicioGrabacion: number;
+  puntos: PuntoGps[];
+}
+let sesionesRecuperables: SesionRecuperable[] = [];
+// Guard de una sola corrida -- intentarRecuperarGrabacionActiva() está
+// pensada para llamarse una única vez, lo antes posible (ver MapaView.tsx).
+let recuperacionYaCorrio = false;
+let recuperacionEnCursoFlag = false;
 
 // --- DIAGNÓSTICO TEMPORAL (fase previa a implementar la capa de
 // recuperación GPS) -- SOLO observa y logea; nunca decide qué punto se
@@ -368,41 +415,77 @@ function kmhEntre(a: PuntoGps, b: PuntoGps): number {
   return (distanciaHaversineKm(a, b) / dtSeg) * 3600;
 }
 
-// Ver KMH_SALTO_SOSPECHOSO arriba. Reemplaza al enfoque de un umbral de
-// velocidad fijo que rechaza de una: acá el punto sospechoso se retiene
-// hasta la lectura siguiente, que confirma o desmiente el salto
-// comparándose ella misma contra el último punto YA confirmado (no contra
-// el pendiente). Movida tal cual desde MapaView.tsx, sin cambiar el
-// criterio.
-function registrarPuntoGrabado(puntoNuevo: PuntoGps): void {
-  if (!grabacionActiva) return;
+// --- FASE 4.2C -- evaluador ÚNICO y puro de aceptación de puntos oficiales
+// V1 (cierra el gap de equivalencia detectado en la auditoría previa: antes,
+// CERRADA_RECUPERABLE/ORPHAN_RECUPERABLE construían PuntoGps directo desde
+// SQLite sin pasar por ninguna de estas gates). Extraído tal cual de lo que
+// antes eran el bloque inline de alRecibirPosicion() + registrarPuntoGrabado()
+// (mismos umbrales, mismo orden de gates, mismo mecanismo de "salto
+// sospechoso" con confirmación diferida) -- CERO cambio de semántica, solo
+// se reescribe sobre un `estado` explícito en vez de leer/escribir
+// directamente grabacionActiva/puntoPendienteConfirmar, para que el camino
+// LIVE (grabacionActiva global, ver alRecibirPosicion) y el camino
+// CERRADA/ORPHAN (acumulador local, ver intentarRecuperarGrabacionActiva)
+// puedan compartir la MISMA implementación, nunca una copia.
+export interface EstadoFiltroOficial {
+  puntos: PuntoGps[];
+  pendiente: PuntoGps | null;
+}
 
-  function confirmarPunto(p: PuntoGps): void {
-    if (!grabacionActiva) return;
-    grabacionActiva.puntos = [...grabacionActiva.puntos, p];
+// Gate 1 (accuracy máxima grabable) + Gate 2 (precisión inicial, solo para
+// el primer punto) + Gate 3 (ruido, umbral dinámico) -- antes inline en
+// alRecibirPosicion(), mismos umbrales (PRECISION_MAXIMA_PUNTO_GRABADO_M/
+// PRECISION_INICIAL_MAXIMA_M/KM_MOVIMIENTO_SIGNIFICATIVO), sin cambios.
+export function evaluarFixParaPuntoOficial(estado: EstadoFiltroOficial, pos: PosicionSimple): EstadoFiltroOficial {
+  if (pos.accuracy > PRECISION_MAXIMA_PUNTO_GRABADO_M) {
+    return estado;
   }
 
-  const pendiente = puntoPendienteConfirmar;
+  const puntoNuevo: PuntoGps = { lat: pos.lat, lon: pos.lon, timestamp: pos.time ?? Date.now() };
+  const ultimoGrabado = estado.puntos[estado.puntos.length - 1];
+
+  if (!ultimoGrabado) {
+    if (pos.accuracy <= PRECISION_INICIAL_MAXIMA_M) {
+      return confirmarPuntoOficial(estado, puntoNuevo);
+    }
+    return estado;
+  }
+
+  const umbralKm = Math.max(KM_MOVIMIENTO_SIGNIFICATIVO, (pos.accuracy * 1.5) / 1000);
+  const esRuido = distanciaHaversineKm(ultimoGrabado, puntoNuevo) < umbralKm;
+  if (esRuido) {
+    return estado;
+  }
+
+  return confirmarPuntoOficial(estado, puntoNuevo);
+}
+
+// Gate 4 -- antes registrarPuntoGrabado(). Ver KMH_SALTO_SOSPECHOSO arriba:
+// el punto sospechoso se retiene hasta la lectura siguiente, que confirma o
+// desmiente el salto comparándose ella misma contra el último punto YA
+// confirmado (no contra el pendiente) -- MISMO criterio de siempre, ahora
+// puramente funcional (recursión sobre `estado` explícito en vez de
+// mutación de globales + recursión sobre closures).
+function confirmarPuntoOficial(estado: EstadoFiltroOficial, puntoNuevo: PuntoGps): EstadoFiltroOficial {
+  const pendiente = estado.pendiente;
   if (pendiente) {
-    puntoPendienteConfirmar = null;
-    const ultimoConfirmado = grabacionActiva.puntos[grabacionActiva.puntos.length - 1];
+    const ultimoConfirmado = estado.puntos[estado.puntos.length - 1];
     const siguioLejos = ultimoConfirmado ? kmhEntre(ultimoConfirmado, puntoNuevo) > KMH_SALTO_SOSPECHOSO : true;
     if (siguioLejos) {
-      confirmarPunto(pendiente);
-      confirmarPunto(puntoNuevo);
-    } else {
-      registrarPuntoGrabado(puntoNuevo);
+      return { puntos: [...estado.puntos, pendiente, puntoNuevo], pendiente: null };
     }
-    return;
+    // Rebote -- el pendiente se descarta (nunca se confirma), el fix nuevo
+    // se re-evalúa desde cero contra el mismo último confirmado (misma
+    // recursión que ya existía).
+    return confirmarPuntoOficial({ puntos: estado.puntos, pendiente: null }, puntoNuevo);
   }
 
-  const ultimoConfirmado = grabacionActiva.puntos[grabacionActiva.puntos.length - 1];
+  const ultimoConfirmado = estado.puntos[estado.puntos.length - 1];
   if (ultimoConfirmado && kmhEntre(ultimoConfirmado, puntoNuevo) > KMH_SALTO_SOSPECHOSO) {
-    puntoPendienteConfirmar = puntoNuevo;
-    return;
+    return { puntos: estado.puntos, pendiente: puntoNuevo };
   }
 
-  confirmarPunto(puntoNuevo);
+  return { puntos: [...estado.puntos, puntoNuevo], pendiente: null };
 }
 
 // Handler real del watcher -- SIEMPRE corre mientras haya un watcher activo,
@@ -411,39 +494,212 @@ function registrarPuntoGrabado(puntoNuevo: PuntoGps): void {
 // puntos nunca depende de que haya UI montada. Al final reenvía la posición
 // cruda a quien esté suscripto, para cámara/broadcast/rodada -- igual que
 // antes.
-function alRecibirPosicion(pos: PosicionSimple): void {
+//
+// FASE 4 -- exportada para que reconciliacionGps.ts pueda reutilizarla como
+// el "presentar" tanto para fixes en vivo (vía alFixLive, ver wiring en
+// iniciarGrabacionGps) como para fixes reconciliados desde SQLite -- MISMO
+// flujo, nunca un pipeline paralelo (ver diseño aprobado). No se le pasa
+// directamente a iniciarSeguimientoUbicacion() nunca más: el gate real
+// ahora es alFixLive.
+export function alRecibirPosicion(pos: PosicionSimple): void {
+  // FASE 4 -- registra la sesión nativa de ESTA grabación en cuanto un fix
+  // la trae (el watcher real no la conoce hasta su primer fix -- addWatcher
+  // no la devuelve). Usada por detenerGrabacionGpsConReconciliacion() para
+  // saber qué sesión cerrar/reconciliar al detener. No se pisa con null
+  // nunca (solo se actualiza cuando viene un valor real).
+  if (pos.nativeSessionId !== null && pos.nativeSessionId !== undefined) {
+    sesionNativaActivaId = pos.nativeSessionId;
+  }
   const diagBase = logDiagnosticoFix(pos);
   registrarDiagnosticoGps(pos, diagBase);
   // GPS V2 -- FASE 1: mismo fix crudo, en modo sombra. No lee ni escribe
   // nada de lo que sigue -- puramente observacional todavía.
   alimentarFixCrudoV2(pos);
 
-  if (grabacionActiva && pos.accuracy <= PRECISION_MAXIMA_PUNTO_GRABADO_M) {
-    // FASE 3.1 (auditoría de reconciliación) -- usa el timestamp real del fix
-    // (pos.time, mismo epoch-ms que Date.now(), confirmado por el propio
-    // contrato del plugin: "Time the location was produced, in milliseconds
-    // since the unix epoch") en vez de la hora de recepción en JS. Mismo
-    // criterio que ya usa V2 (ver gpsV2/tipos.ts: "SIEMPRE fix.time real --
-    // nunca Date.now()"). Fallback a Date.now() solo si pos.time viniera
-    // null -- ya contemplado como caso válido en todo el resto del código
-    // (diagnóstico, V2). Sin esto, un fix reconciliado desde SQLite (fuera
-    // de esta fase) quedaría con el timestamp del momento de la
-    // reconciliación en vez de su captura real.
-    const puntoGrabado: PuntoGps = { lat: pos.lat, lon: pos.lon, timestamp: pos.time ?? Date.now() };
-    const ultimoGrabado = grabacionActiva.puntos[grabacionActiva.puntos.length - 1];
-    if (!ultimoGrabado) {
-      if (pos.accuracy <= PRECISION_INICIAL_MAXIMA_M) {
-        registrarPuntoGrabado(puntoGrabado);
-      }
-    } else {
-      const umbralKm = Math.max(KM_MOVIMIENTO_SIGNIFICATIVO, (pos.accuracy * 1.5) / 1000);
-      const esRuido = distanciaHaversineKm(ultimoGrabado, puntoGrabado) < umbralKm;
-      if (!esRuido) {
-        registrarPuntoGrabado(puntoGrabado);
-      }
-    }
+  // FASE 4.2C -- la decisión de qué se convierte en PuntoGps oficial se
+  // delega ÍNTEGRA al evaluador puro común (evaluarFixParaPuntoOficial,
+  // ver arriba) -- mismos umbrales, mismo orden de gates, mismo timestamp
+  // (pos.time real, Fase 3.1, ?? Date.now() solo si viniera null) que
+  // existían acá inline antes de esta ronda. Todo lo demás de esta función
+  // (diagnóstico, GPS V2 sombra, sesionNativaActivaId, callback a la UI)
+  // sigue exactamente igual, sin tocar.
+  if (grabacionActiva) {
+    const estadoAntes: EstadoFiltroOficial = { puntos: grabacionActiva.puntos, pendiente: puntoPendienteConfirmar };
+    const estadoDespues = evaluarFixParaPuntoOficial(estadoAntes, pos);
+    grabacionActiva.puntos = estadoDespues.puntos;
+    puntoPendienteConfirmar = estadoDespues.pendiente;
   }
   callbackPosicionActual?.(pos);
+  // GPS-06: copia de la lectura para el contador de descanso (solo observa).
+  observarLecturaDescanso(pos);
+}
+
+// --- FASE 4.2B -- reconstrucción + reattach de la sesión ACTIVA_NATIVA --
+// Compartida entre intentarRecuperarGrabacionActiva() (camino normal, al
+// iniciar MapaView) y el guard de doble watcher dentro de
+// iniciarGrabacionGps() (defensa en profundidad, ver más abajo) -- misma
+// lógica exacta en ambos casos, nunca duplicada.
+//
+// Reconstrucción de EstadoGrabacionGps (auditoría Fase 4.2B, §5) -- ÚNICAMENTE
+// datos persistidos, nunca inventados:
+//   modo            <- sesion.modo (persistido; si no está o no es un valor
+//                       válido, NO se reconstruye -- ver guard abajo, mismo
+//                       criterio que RECUPERABLE_SIN_METADATOS)
+//   mapeado         <- sesion.mapeado ?? false: `mapeado` nunca fue mandatorio
+//                       (Fase 4.1: "solo se persiste si cambia el significado
+//                       de la ruta"), así que puede venir null incluso con
+//                       modo presente -- se asume el valor más conservador
+//                       (NO mapeada) en vez de inventar un `true`.
+//   inicioGrabacion <- sesion.inicio (columna real, nunca Date.now())
+//   puntos          <- [] (el replay que sigue los reconstruye)
+//   rodadaUnidaId   <- null SIEMPRE: no se persiste (ver Fase 4.1 -- se
+//                       decide MID-recording vía unirseARodada(), nunca se
+//                       conoce al iniciar; inventarlo sería falso)
+//   avisoInactividadDesde <- null SIEMPRE: estado puramente de UI (MapaView),
+//                       nunca persistido -- reiniciarlo es seguro y correcto
+//   ultimoMovimientoEn    <- Date.now() (momento de la recuperación), NUNCA
+//                       sesion.ultimoFixTimestamp (el último fix persistido
+//                       antes del crash): usar ese valor viejo dispararía
+//                       inmediatamente el aviso/cierre por inactividad si ya
+//                       pasó el umbral (MIN_AVISO_INACTIVIDAD) mientras el
+//                       proceso estuvo muerto -- exactamente lo que la
+//                       auditoría pide evitar. Date.now() le da a la sesión
+//                       recuperada una ventana de inactividad completa y
+//                       fresca a partir de este instante.
+async function reconstruirYReattacharSesionActiva(
+  sesion: SesionPendiente,
+  onErrorReattach: () => void,
+): Promise<boolean> {
+  if (sesion.modo !== "patinando" && sesion.modo !== "ruta") {
+    log(
+      `reconstruirYReattacharSesionActiva: sesión ${sesion.sesionId} activa nativamente pero sin modo persistido válido -- no se reconstruye (nunca se inventa)`,
+    );
+    return false;
+  }
+
+  // Seedea grabacionActiva ANTES de reattach/replay -- alRecibirPosicion()
+  // (el "presentar" real usado abajo) solo acumula puntos cuando
+  // grabacionActiva ya existe (ver su propio guard `if (grabacionActiva...)`
+  // más arriba).
+  grabacionActiva = {
+    modo: sesion.modo,
+    puntos: [],
+    inicioGrabacion: sesion.inicio,
+    mapeado: sesion.mapeado ?? false,
+    rodadaUnidaId: null,
+    ultimoMovimientoEn: Date.now(),
+    avisoInactividadDesde: null,
+  };
+  puntoPendienteConfirmar = null;
+
+  const detener = await reattacharYReplayActivaNativa(sesion.sesionId, alRecibirPosicion, reattacharSeguimientoUbicacionAwaitable);
+  if (!detener) {
+    // Reattach falló -- revierte grabacionActiva (nunca dejar un estado
+    // "activo" sin watcher real detrás, violaría hayGrabacionActiva()).
+    grabacionActiva = null;
+    onErrorReattach();
+    return false;
+  }
+  sesionNativaActivaId = sesion.sesionId;
+  detenerWatcherReal = detener;
+  return true;
+}
+
+// FASE 4.2B -- punto único de entrada de la recuperación tras
+// crash/reapertura. Debe llamarse UNA vez, lo antes posible al iniciar
+// MapaView (ver auditoría del punto de entrada: MapaView tiene 3 caminos
+// que pueden llegar a llamar iniciarGrabacionGps -- la restauración por
+// module-state, el efecto GPS real [modo] y el polling asíncrono de
+// /mapa/patinando-ahora, este último con una ventana de carrera real).
+// Reutiliza EXACTAMENTE el guard síncrono existente (arranqueEnCurso) para
+// bloquear iniciarGrabacionGps() mientras corre -- mismo mecanismo, no uno
+// nuevo -- así que aunque algo le gane la carrera a esta función, no puede
+// crear un watcher nuevo mientras la clasificación/reattach siguen en
+// curso (mismo guard que ya cierra la ventana de doble-watcher desde Fase
+// 2/ruta 105). Guardado por Capacitor.isNativePlatform(): en la rama web
+// (PWA) no existe SesionGrabacionNativa/ReconciliacionGps, así que no hay
+// nada que recuperar.
+export async function intentarRecuperarGrabacionActiva(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || recuperacionYaCorrio || detenerWatcherReal || arranqueEnCurso) {
+    return;
+  }
+  recuperacionYaCorrio = true;
+  arranqueEnCurso = true;
+  recuperacionEnCursoFlag = true;
+  try {
+    const clasificadas = await clasificarSesionesPendientes();
+    const activaNativa = clasificadas.find((s) => s.clasificacion === "ACTIVA_NATIVA");
+    let seReattacho = false;
+    if (activaNativa) {
+      seReattacho = await reconstruirYReattacharSesionActiva(activaNativa, () => {
+        log(`intentarRecuperarGrabacionActiva: no se pudo reattachar la sesión ${activaNativa.sesionId}`);
+      });
+    }
+    if (!seReattacho) {
+      // Sin sesión ACTIVA_NATIVA reattachada -- libera el guard para que un
+      // iniciarGrabacionGps() normal (arranque nuevo del usuario) pueda
+      // proceder después de esto.
+      arranqueEnCurso = false;
+    }
+
+    // CERRADA_RECUPERABLE/ORPHAN_RECUPERABLE -- reconstrucción + replay
+    // completo desde SQLite (§6/§7), SIN watcher, SIN tocar
+    // grabacionActiva/detenerWatcherReal (no están activas). Usa
+    // reconciliarSesion() (Fase 4, congelada, sin modificar) con un
+    // "presentar" local que acumula estado PROPIO (nunca grabacionActiva
+    // global, nunca alRecibirPosicion -- esta última tiene efectos
+    // secundarios ligados a la grabación EN VIVO actual: V2,
+    // sesionNativaActivaId, diagnóstico, callback a la UI -- aplicarlos a
+    // una sesión histórica sería incorrecto). FASE 4.2C -- ese presentador
+    // local ahora ejecuta el MISMO evaluador puro que usa el camino live
+    // (evaluarFixParaPuntoOficial, ver arriba) sobre un acumulador propio
+    // {puntos:[], pendiente:null}, en vez de empujar el fix crudo
+    // directo -- cierra el gap de equivalencia de la auditoría anterior sin
+    // duplicar el filtro ni tocar sus umbrales.
+    const recuperables: SesionRecuperable[] = [];
+    for (const s of clasificadas) {
+      if (s.clasificacion !== "CERRADA_RECUPERABLE" && s.clasificacion !== "ORPHAN_RECUPERABLE") continue;
+      if (s.modo !== "patinando" && s.modo !== "ruta") continue; // defensivo -- ya excluido por la clasificación
+      let estadoFiltro: EstadoFiltroOficial = { puntos: [], pendiente: null };
+      await reconciliarSesion(s.sesionId, (pos) => {
+        estadoFiltro = evaluarFixParaPuntoOficial(estadoFiltro, pos);
+      });
+      // §5 de la auditoría -- si la secuencia terminó con un punto
+      // pendiente de confirmar, NO se agrega artificialmente: V1 tampoco lo
+      // habría confirmado en ese mismo instante (ver evaluarFixParaPuntoOficial/
+      // confirmarPuntoOficial -- un pendiente solo se confirma cuando LLEGA
+      // un fix siguiente que lo resuelve). estadoFiltro.pendiente se
+      // descarta acá sin más -- mismo comportamiento que detenerGrabacionGps()
+      // ya tenía para el camino live (puntoPendienteConfirmar = null, nunca
+      // se vuelca a puntos).
+      recuperables.push({
+        sesionId: s.sesionId,
+        clasificacion: s.clasificacion,
+        modo: s.modo,
+        mapeado: s.mapeado ?? false,
+        inicioGrabacion: s.inicio,
+        puntos: estadoFiltro.puntos,
+      });
+    }
+    sesionesRecuperables = recuperables;
+  } catch (err) {
+    arranqueEnCurso = false;
+    log(`intentarRecuperarGrabacionActiva: fallo -- ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    recuperacionEnCursoFlag = false;
+  }
+}
+
+// Solo lectura -- estado interno mínimo para que MapaView pueda saber si
+// hay una recuperación en curso (§9/§12: bloqueo funcional mínimo, sin
+// diálogos/UI todavía) y qué sesiones quedaron recuperadas pendientes de
+// una decisión explícita.
+export function hayRecuperacionEnCurso(): boolean {
+  return recuperacionEnCursoFlag;
+}
+
+export function obtenerSesionesRecuperables(): SesionRecuperable[] {
+  return sesionesRecuperables;
 }
 
 // Idempotente a propósito: si ya hay un watcher corriendo (porque MapaView
@@ -489,6 +745,37 @@ export async function iniciarGrabacionGps(modo: "patinando" | "ruta", mapeado: b
   // tendría un problema (no la ventana ya cerrada).
   diagIniciarGrabacionPasaronGuard++;
   try {
+    // FASE 4.2B -- guard de doble watcher (defensa en profundidad, ver
+    // auditoría §9 y §13). Consulta el estado nativo REAL antes de crear un
+    // watcher nuevo, sin depender de que intentarRecuperarGrabacionActiva()
+    // haya corrido correctamente antes (esta llamada puede haberle ganado
+    // la carrera, o esa función nunca haber llegado a ejecutarse). Si ya
+    // hay un watcher nativo activo, NUNCA se llama addWatcher() -- se
+    // reattacha a la sesión existente en su lugar, reconstruyendo desde
+    // metadata persistida (la sesión nativa real manda, no el modo/mapeado
+    // que pidió este caller). obtenerEstadoGrabacionNativa() ya es segura
+    // en web (retorna activa=false sin tocar ningún plugin), así que este
+    // guard no necesita su propio chequeo de plataforma.
+    const estadoNativo = await obtenerEstadoGrabacionNativa();
+    if (estadoNativo.activa && estadoNativo.nativeSessionId) {
+      const pendientes = await obtenerSesionesPendientes();
+      const sesionActiva = pendientes.find((s) => s.sesionId === estadoNativo.nativeSessionId);
+      // onErrorReattach acá es solo logging -- onError() del caller se
+      // llama UNA vez, más abajo, según el resultado final (evita un
+      // doble llamado si además fuera el mismo callback).
+      const reconstruido = sesionActiva
+        ? await reconstruirYReattacharSesionActiva(sesionActiva, () => {})
+        : false;
+      if (!reconstruido) {
+        arranqueEnCurso = false;
+        log(
+          `iniciarGrabacionGps: guard de doble watcher -- hay un watcher nativo activo (sesión ${estadoNativo.nativeSessionId}) que no se pudo reattachar/reconstruir; NO se crea un watcher nuevo`,
+        );
+        onError();
+      }
+      return;
+    }
+
     grabacionActiva = {
       modo,
       puntos: [],
@@ -535,7 +822,16 @@ export async function iniciarGrabacionGps(modo: "patinando" | "ruta", mapeado: b
     // inequívoca del lado JS de la hipótesis "doble watcher" (a cruzar
     // contra watchersActivos/maxWatchersSimultaneos del lado nativo).
     diagIniciarGrabacionLlegaronAWatcher++;
-    detenerWatcherReal = iniciarSeguimientoUbicacion(alRecibirPosicion, onError);
+    // FASE 4 -- el callback real ya no es alRecibirPosicion directo: pasa
+    // primero por el gate de reconciliación (alFixLive), que decide
+    // presentarlo ya mismo o bufferizarlo si hay una reconciliación en
+    // curso para esa sesión nativa. alRecibirPosicion sigue siendo el
+    // "presentar" real, inyectado como parámetro (nunca importado por
+    // reconciliacionGps.ts, evita el ciclo de imports).
+    detenerWatcherReal = iniciarSeguimientoUbicacion((pos) => alFixLive(pos, alRecibirPosicion), onError, {
+      modo,
+      mapeado,
+    });
     log("watcher iniciado");
     // A partir de acá, la protección contra una nueva invocación
     // concurrente/posterior queda a cargo del guard normal de arriba
@@ -622,6 +918,44 @@ export function detenerGrabacionGps(): PuntoGps[] {
   diagIniciarGrabacionPasaronGuard = 0;
   diagIniciarGrabacionLlegaronAWatcher = 0;
   return puntos;
+}
+
+// FASE 4 -- variante async que además cierra la sesión nativa de forma
+// determinista y reconcilia SQLite hasta esa frontera ANTES de que el
+// caller (MapaView.tsx finalizarModo) construya la ruta oficial. Mantiene
+// detenerGrabacionGps() intacta (se sigue llamando tal cual, mismo orden
+// relativo de limpieza JS/V2/WakeLock) -- esto es un envoltorio, no un
+// reemplazo de su lógica.
+//
+// Orden: cerrarSesionYObtenerFrontera() ya detiene removeLocationUpdates
+// del lado nativo ANTES de que este await termine, así que para cuando
+// detenerGrabacionGps() corre (después) y hace su propio removeWatcher(),
+// ya no hay entrega nueva en curso -- ambas llamadas a
+// removeLocationUpdates son idempotentes, no hay conflicto.
+//
+// `reconciliacionOk` en false significa que el invariante final
+// (Lista_SQLite ⊆ Set_Presentados hasta fronteraFinal) no se pudo
+// confirmar -- el caller decide qué hacer (ver diseño aprobado: "solo si
+// el invariante pasa" se construye la ruta oficial y se hace POST).
+// `sesionId` viaja en el resultado para que el caller (MapaView.tsx) pueda
+// llamar marcarBackendConfirmada(sesionId) DESPUÉS (y solo después) de un
+// POST exitoso -- ver diseño aprobado, punto 9.6. Esta función NUNCA marca
+// BACKEND_CONFIRMADA por su cuenta: no tiene forma de saber si el POST va
+// a salir bien.
+export async function detenerGrabacionGpsConReconciliacion(): Promise<{
+  puntos: PuntoGps[];
+  reconciliacionOk: boolean;
+  sesionId: string | null;
+}> {
+  const sesionId = sesionNativaActivaId;
+  let reconciliacionOk = true;
+  if (sesionId) {
+    const resultado = await detenerYReconciliar(sesionId, alRecibirPosicion);
+    reconciliacionOk = resultado.ok;
+  }
+  const puntos = detenerGrabacionGps();
+  sesionNativaActivaId = null;
+  return { puntos, reconciliacionOk, sesionId };
 }
 
 export function hayGrabacionActiva(): boolean {

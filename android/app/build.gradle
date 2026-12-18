@@ -84,6 +84,13 @@ dependencies {
     // Robolectric. Misma version que Gradle ya resuelve transitivamente
     // para el modulo del plugin (declarado 21.0.1, resuelto a 21.3.0).
     testImplementation "com.google.android.gms:play-services-location:21.3.0"
+    // Fase 4.2A (reattach seguro del watcher existente) -- test-only, nunca
+    // se empaqueta en el APK. Mismo motivo que play-services-location arriba:
+    // BackgroundGeolocationService ya usa LocalBroadcastManager en produccion
+    // (implementation del modulo del plugin, no expuesta al classpath de
+    // :app) -- el test necesita el tipo para registrar/desregistrar
+    // receivers de prueba y verificar el lifecycle del ServiceReceiver.
+    testImplementation "androidx.localbroadcastmanager:localbroadcastmanager:1.0.0"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

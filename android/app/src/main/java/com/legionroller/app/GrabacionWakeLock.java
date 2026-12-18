@@ -51,4 +51,12 @@ final class GrabacionWakeLock {
         }
         wakeLock = null;
     }
+
+    // SOLO LECTURA -- usado unicamente por la instrumentacion diagnostica
+    // (DiagnosticoHeartbeat). Refleja lo que la propia app cree tener
+    // (adquirido y sin vencer), NO si el sistema lo esta respetando.
+    static boolean estaRetenido() {
+        PowerManager.WakeLock actual = wakeLock;
+        return actual != null && actual.isHeld();
+    }
 }

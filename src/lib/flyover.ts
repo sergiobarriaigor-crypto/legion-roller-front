@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from "./api";
+import { recordarVideoPedido } from "./videosPedidos";
 
 export type EstiloFlyover = "edificios" | "satelital";
 
@@ -13,7 +14,10 @@ export interface EstadoFlyover {
 }
 
 export function solicitarFlyover(recorridoId: number, token: string, estilo: EstiloFlyover) {
-  return apiPost<EstadoFlyover>(`/flyover/${recorridoId}`, { estilo }, token);
+  return apiPost<EstadoFlyover>(`/flyover/${recorridoId}`, { estilo }, token).then((video) => {
+    recordarVideoPedido(video.id);
+    return video;
+  });
 }
 
 export function estadoFlyoverPorRecorrido(recorridoId: number, token: string) {

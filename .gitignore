@@ -13,6 +13,9 @@
 # testing
 /coverage
 
+# motor del Modo Roller (se copia de node_modules antes de compilar)
+/public/mapa-roller/motor/
+
 # next.js
 /.next/
 /out/

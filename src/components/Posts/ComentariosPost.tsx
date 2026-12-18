@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconX, IconTrash, IconHeart } from "@tabler/icons-react";
 import {
   listarReaccionesPost,
@@ -15,6 +15,8 @@ import { tiempoTranscurrido } from "@/lib/tiempo";
 import { primerNombre, separarMencion } from "@/lib/texto";
 import { useSession } from "@/context/SessionContext";
 import { Avatar } from "@/components/Avatar";
+import { EnlacePerfil } from "@/components/Perfil/EnlacePerfil";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
 type Vista = "reacciones" | "comentarios";
@@ -55,6 +57,18 @@ export function ComentariosPost({
   const [respondiendoA, setRespondiendoA] = useState<{ id: number; nombre: string; mencion: boolean } | null>(
     null,
   );
+
+  // Al abrirse (y de nuevo cuando termina de cargar el hilo, porque el panel
+  // crece) el panel se acerca a sí mismo lo justo para verse completo --
+  // "nearest" no sube la pantalla si ya está a la vista, y los márgenes lo
+  // dejan libre del encabezado y del menú de abajo. Con un comentario
+  // destacado (deep-link) se encarga el efecto de más abajo.
+  const raizRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (comentarioDestacadoId) return;
+    raizRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comentarios !== null, vista]);
 
   useEffect(() => {
     listarReaccionesPost(postId, token)
@@ -132,10 +146,14 @@ export function ComentariosPost({
           destacado ? "bg-fill-primary/15 ring-1 ring-fill-primary/50" : ""
         }`}
       >
-        <Avatar fotoUrl={c.fotoUrl} nombre={c.nombre} tamano={esRespuesta ? 24 : 28} />
+        <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} volverA={`/post?post=${postId}`} className="shrink-0">
+          <Avatar fotoUrl={c.fotoUrl} nombre={c.nombre} tamano={esRespuesta ? 24 : 28} />
+        </EnlacePerfil>
         <div className="flex flex-1 flex-col">
           <p className="text-sm text-text-secondary">
-            <span className="font-semibold text-text-primary">{c.nombre}:</span>{" "}
+            <EnlacePerfil miembroId={c.miembroId} nombre={c.nombre} volverA={`/post?post=${postId}`} className="font-semibold text-text-primary">
+              {c.nombre}:
+            </EnlacePerfil>{" "}
             {mencion && <span className="font-semibold text-text-accent">{mencion} </span>}
             {resto}
           </p>
@@ -169,6 +187,15 @@ export function ComentariosPost({
                 Eliminar
               </button>
             )}
+            <MenuContenido
+              tipo="comentario_post"
+              contenidoId={c.id}
+              autorId={c.miembroId}
+              autorNombre={c.nombre}
+              tamano={22}
+              className="border-0"
+              onBloqueado={(id) => setComentarios((prev) => prev?.filter((x) => x.miembroId !== id) ?? prev)}
+            />
           </div>
         </div>
       </div>
@@ -176,7 +203,7 @@ export function ComentariosPost({
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-2">
+    <div ref={raizRef} className="flex scroll-mb-28 scroll-mt-20 flex-col gap-2 border-t border-border pt-2">
       <div className="flex items-center justify-between">
         <div className="flex gap-3">
           <button
@@ -208,8 +235,10 @@ export function ComentariosPost({
           <div className="flex flex-col gap-1">
             {reacciones.map((r) => (
               <div key={r.miembroId} className="flex items-center gap-2">
-                <Avatar fotoUrl={r.fotoUrl} nombre={r.nombre} tamano={24} />
-                <span className="text-xs text-text-primary">{r.nombre}</span>
+                <EnlacePerfil miembroId={r.miembroId} nombre={r.nombre} volverA={`/post?post=${postId}`} className="flex items-center gap-2">
+                  <Avatar fotoUrl={r.fotoUrl} nombre={r.nombre} tamano={24} />
+                  <span className="text-xs text-text-primary">{r.nombre}</span>
+                </EnlacePerfil>
                 <span className="text-[11px] text-text-muted">{tiempoTranscurrido(r.createdAt)}</span>
               </div>
             ))}

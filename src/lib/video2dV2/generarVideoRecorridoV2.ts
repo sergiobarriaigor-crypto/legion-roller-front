@@ -65,6 +65,10 @@ export interface OpcionesVideoRecorridoV2 {
   musicaUrl?: string;
   musicaInicioSeg?: number;
   onEtapa?: (etapa: EtapaVideoRecorridoV2) => void;
+  // Duración real que va a tener la grabación (segundos), conocida recién
+  // cuando el motor arranca (línea "start() frameActual=0/<total>" que ya
+  // emite hoy) -- sirve solo para estimar un % de avance desde afuera.
+  onDuracionEsperada?: (segundos: number) => void;
 }
 
 export interface ResultadoVideoRecorridoV2 {
@@ -96,7 +100,7 @@ export async function generarVideoRecorridoV2(
   datos: DatosTarjetaRecorrido,
   opciones: OpcionesVideoRecorridoV2 = {},
 ): Promise<ResultadoVideoRecorridoV2> {
-  const { fotoFinalDataUrl, fotosPinDataUrl, musicaUrl, musicaInicioSeg, onEtapa } = opciones;
+  const { fotoFinalDataUrl, fotosPinDataUrl, musicaUrl, musicaInicioSeg, onEtapa, onDuracionEsperada } = opciones;
 
   onEtapa?.("preparando");
 
@@ -158,6 +162,8 @@ export async function generarVideoRecorridoV2(
     if (!seIniciaronGrabacion && linea.startsWith("[v2-grabacion] start() frameActual=0/")) {
       seIniciaronGrabacion = true;
       onEtapa?.("generando");
+      const total = /frameActual=0\/(\d+)/.exec(linea);
+      if (total && FPS_V2 > 0) onDuracionEsperada?.(Number(total[1]) / FPS_V2);
     }
     if (linea.startsWith("[v2-grabacion] resume() confirmado")) {
       resumesVistos++;

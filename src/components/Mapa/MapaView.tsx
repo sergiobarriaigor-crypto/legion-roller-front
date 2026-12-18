@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconPlus, IconMinus } from "@tabler/icons-react";
+import "./atribucion.css";
+import { IconMaximize, IconX, IconCurrentLocation, IconMap2, IconSatellite, IconCube3dSphere, IconRollerSkating, IconPlus, IconMinus, IconRouteOff } from "@tabler/icons-react";
 import type { Mapa3DHandle } from "@/components/Mapa/Mapa3D";
 import { type OtroMiembro, ContenidoPopupMiembro } from "@/components/Mapa/TarjetaMiembroMapa";
 import { HTML_PUNTO_PARTIDA, htmlIconoAvatar, TAM_AVATAR } from "@/lib/iconosMapa";
@@ -34,19 +35,49 @@ import { obtenerSocket } from "@/lib/socket";
 import { obtenerPosicionActual, type PosicionSimple } from "@/lib/geolocacionNativa";
 import {
   iniciarGrabacionGps,
-  detenerGrabacionGps,
+  detenerGrabacionGpsConReconciliacion,
   hayGrabacionActiva,
   obtenerGrabacionActiva,
   registrarCallbackPosicion,
   limpiarDiagnosticoGps,
   obtenerDiagnosticoIniciarGrabacion,
+  intentarRecuperarGrabacionActiva,
+  hayRecuperacionEnCurso,
+  type EstadoGrabacionGps,
 } from "@/lib/grabacionGps";
+import { marcarBackendConfirmada } from "@/lib/reconciliacionGps";
+import { metaCruzada } from "@/lib/metasDistancia";
+import {
+  cerrarResumen,
+  empezarGuardado,
+  guardandoRecorrido,
+  mostrarError,
+  mostrarMeta,
+  mostrarResumen,
+  terminarGuardado,
+  useFinRecorrido,
+} from "@/lib/finRecorrido";
+import { velocidadMaximaValidadaV2 } from "@/lib/velocidadMaximaValidadaV2";
 import { obtenerResumenGpsV2ConDiagnosticoNativo } from "@/lib/gpsV2";
 import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPanel";
 import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
+import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
+import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
+import { PanelMapaAmpliado } from "@/components/Mapa/PanelMapaAmpliado";
+import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
+import { AtribucionMapa } from "@/components/Mapa/AtribucionMapa";
+import { MenuMapaRoller } from "@/components/Mapa/roller/MenuMapaRoller";
+import { PanelRoller } from "@/components/Mapa/roller/PanelRoller";
+import { CapaReportes } from "@/components/Mapa/reportes/CapaReportes";
+import { CapaRutasComunidad } from "@/components/Mapa/rutas/CapaRutasComunidad";
+import { PanelRutasComunidad } from "@/components/Mapa/rutas/PanelRutasComunidad";
+import { useRutasComunidad } from "@/components/Mapa/rutas/useRutasComunidad";
+import type { FiltroReportes } from "@/lib/reportes";
+import type { Simbolo, VistaRoller } from "@/lib/mapaRoller/estilo";
 
 const MAX_CARACTERES_RECONOCIMIENTO = 100;
 
@@ -61,6 +92,11 @@ const CENTRO_DEFECTO: [number, number] = [-41.4, -72.96];
 // ignorando la exploración. Una variable de módulo sobrevive a ese
 // desmontaje/remontaje (se reinicia solo con una recarga real de página).
 let ultimaVistaMapa: { lat: number; lon: number; zoom: number } | null = null;
+// Vista elegida en el Modo Roller: también sobrevive al cambio de pestaña.
+let ultimaVistaRoller: VistaRoller = "vias";
+// Capa elegida (Estándar, Satélite o Roller): también sobrevive al cambio de pestaña;
+// sin esto el mapa volvía siempre a Estándar. El 3D no se recuerda: arranca en Estándar.
+let ultimaCapaMapa: "estandar" | "satelite" | "roller" = "estandar";
 let siguiendoAlRemontar = true;
 
 // También a nivel de módulo, y por el mismo motivo: la última posición GPS
@@ -89,10 +125,10 @@ let exploracionManualActiva = false;
 // no un movimiento real.
 const UMBRAL_ACTUALIZACION_KM = 0.03;
 
-// Ajuste post-Fase 11: detección de inactividad para cerrar solo el recorrido.
+// Piso de desplazamiento real (ver registrarMovimiento). La falta de movimiento
+// ya no avisa ni cierra nada: el recorrido termina solo cuando el usuario lo
+// decide (GPS-06).
 const KM_MOVIMIENTO_SIGNIFICATIVO = 0.03; // ~30 metros
-const MIN_AVISO_INACTIVIDAD = 25; // dentro del rango pedido (20 a 30 min)
-const MIN_CIERRE_AUTOMATICO = 10;
 
 // Retomar el modo Exploración: un solo salto de GPS que supere el umbral no
 // alcanza para asumir que el usuario "empezó a patinar" — en interiores, o con
@@ -118,6 +154,11 @@ const ZOOM_CENTRADO_AUTOMATICO = 16;
 // Ruta" (no hay forma de compartir la constante entre front/back en este
 // proyecto, ver criterio ya usado con HORAS_VIGENCIA_PATINANDO).
 const RADIO_ASISTENCIA_KM = 2;
+
+// Tope de rutas mapeadas en «Mis rutas». Debe coincidir con
+// MAX_RECORRIDOS_GUARDADOS en backend/src/mapa/mapa.service.ts (mismo criterio
+// de arriba: no hay forma de compartir la constante entre front y back).
+const MAX_RUTAS_MAPEADAS = 10;
 
 // Mismo patrón de tap-vs-hold que el botón central del bottom-nav.
 const HOLD_MS_CENTRAR = 1500;
@@ -146,9 +187,10 @@ const CAPAS_MAPA = {
   },
 } as const;
 
-// "3d" no tiene url/attribution de tile raster (usa un estilo vectorial de
-// MapLibre, ver Mapa3D.tsx) — solo "estandar"/"satelite" indexan CAPAS_MAPA.
-type CapaMapa = keyof typeof CAPAS_MAPA | "3d";
+// "3d" y "roller" no tienen url/attribution de tile raster (usan un estilo
+// vectorial de MapLibre, ver Mapa3D.tsx y roller/CapaRoller.tsx) — solo
+// "estandar"/"satelite" indexan CAPAS_MAPA.
+type CapaMapa = keyof typeof CAPAS_MAPA | "3d" | "roller";
 
 // Capa de referencia (transparente, solo calles/nombres/límites) que se superpone
 // a la vista satélite para no perder la orientación — mismo servicio gratuito de
@@ -168,6 +210,16 @@ const Mapa3D = dynamic(() => import("@/components/Mapa/Mapa3D").then((m) => m.Ma
     </div>
   ),
 });
+
+// MapLibre 6 (Modo Roller) necesita WebGL2.
+function soportaWebGL2(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+}
 
 // Chequeo liviano (sin importar maplibre-gl) para decidir si se ofrece la
 // opción "3D" en el selector de capas.
@@ -241,10 +293,12 @@ function PopupOtroMiembro({
   miembro,
   onAbrirChat,
   onAbrirReconocimiento,
+  onAbrirPerfil,
 }: {
   miembro: OtroMiembro;
   onAbrirChat: (miembro: OtroMiembro) => void;
   onAbrirReconocimiento: (miembro: OtroMiembro) => void;
+  onAbrirPerfil: (miembro: OtroMiembro) => void;
 }) {
   const map = useMap();
 
@@ -258,11 +312,18 @@ function PopupOtroMiembro({
     onAbrirReconocimiento(m);
   }
 
+  function manejarAbrirPerfil(m: OtroMiembro) {
+    map.closePopup();
+    onAbrirPerfil(m);
+  }
+
   return (
     <ContenidoPopupMiembro
       miembro={miembro}
       onAbrirChat={manejarAbrirChat}
       onAbrirReconocimiento={manejarAbrirReconocimiento}
+      onAbrirPerfil={manejarAbrirPerfil}
+      cola
     />
   );
 }
@@ -292,22 +353,26 @@ function FilaMiembroCluster({
   miembro,
   onAbrirChat,
   onAbrirReconocimiento,
+  onAbrirPerfil,
 }: {
   miembro: OtroMiembro;
   onAbrirChat: (miembro: OtroMiembro) => void;
   onAbrirReconocimiento: (miembro: OtroMiembro) => void;
+  onAbrirPerfil: (miembro: OtroMiembro) => void;
 }) {
   return (
     <ContenidoPopupMiembro
       miembro={miembro}
       onAbrirChat={onAbrirChat}
       onAbrirReconocimiento={onAbrirReconocimiento}
+      onAbrirPerfil={onAbrirPerfil}
       fondo="bg-surface-2"
     />
   );
 }
 
 export function MapaView() {
+  const router = useRouter();
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
 
@@ -356,7 +421,6 @@ export function MapaView() {
   // puntosGrabados que ya se usan para dibujar la línea) para mostrarlo en
   // vivo mientras el modo sigue activo.
   const distanciaActualKm = useMemo(() => distanciaTotalKm(puntosGrabados), [puntosGrabados]);
-  const [resumen, setResumen] = useState<{ distanciaKm: number; duracionSeg: number } | null>(null);
   // Comparte el mismo polling/estado que el candado de navegación y el
   // banner global (ver EmergenciaContext) -- antes el mapa pedía
   // /emergencias/activas por su cuenta cada 15s, así que activar/cancelar
@@ -372,12 +436,23 @@ export function MapaView() {
   >([]);
 
   const [pantallaCompleta, setPantallaCompleta] = useState(false);
-  const [capaMapa, setCapaMapa] = useState<CapaMapa>("estandar");
+  const [capaMapa, setCapaMapa] = useState<CapaMapa>(ultimaCapaMapa);
   const [mostrarSelectorCapa, setMostrarSelectorCapa] = useState(false);
   const [centroPara3D, setCentroPara3D] = useState<{ lat: number; lon: number; zoom: number } | null>(
     null,
   );
   const [soportaWebGL3D] = useState(soportaWebGL);
+  const [soportaRoller] = useState(soportaWebGL2);
+  const [vistaRoller, setVistaRoller] = useState<VistaRoller>(ultimaVistaRoller);
+  const [ocultasRoller, setOcultasRoller] = useState<ReadonlySet<Simbolo>>(() => new Set());
+  const [filtroReportes, setFiltroReportes] = useState<FiltroReportes>("todo");
+  // Botón ☰ del Modo Roller: tarjeta abierta, hoja de leyenda y hoja de filtros de rutas.
+  const [menuRoller, setMenuRoller] = useState(false);
+  const [leyendaRoller, setLeyendaRoller] = useState(false);
+  const [filtrandoRutas, setFiltrandoRutas] = useState(false);
+  const rutasComunidad = useRutasComunidad(token);
+  // Lo lee el callback de posición, que no ve el estado actualizado.
+  const rollerActivoRef = useRef(false);
   const mapa3DRef = useRef<Mapa3DHandle | null>(null);
 
   const [miFotoUrl, setMiFotoUrl] = useState<string | null>(null);
@@ -387,9 +462,21 @@ export function MapaView() {
   const noAutofillEstado = useNoAutofill();
   const [guardandoEstado, setGuardandoEstado] = useState(false);
 
-  const [avisoInactividad, setAvisoInactividad] = useState(false);
   const [mostrarPreguntaMapeo, setMostrarPreguntaMapeo] = useState(false);
+  // Cuántas rutas mapeadas hay en «Mis rutas» (tope: MAX_RUTAS_MAPEADAS). Se
+  // consulta solo mientras está abierta la pregunta «¿Quieres mapear tu ruta?»
+  // para avisar ahí, antes de patinar, si el cupo está lleno o casi lleno.
+  const [rutasMapeadas, setRutasMapeadas] = useState<number | null>(null);
   const [mostrarMisRutas, setMostrarMisRutas] = useState(false);
+  // Los avisos de fin de recorrido viven fuera de esta pantalla (ver lib/finRecorrido).
+  const { guardando } = useFinRecorrido();
+  const montadoRef = useRef(true);
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
   const [chatFlotante, setChatFlotante] = useState<{
     sala: string;
     nombre: string;
@@ -432,9 +519,6 @@ export function MapaView() {
   const ultimoEnvioEnRef = useRef(0);
   const ultimaPosEnviadaRef = useRef<{ lat: number; lon: number } | null>(null);
   const ultimaPosSignificativaRef = useRef<PuntoGps | null>(null);
-  const ultimoMovimientoEnRef = useRef<number>(Date.now());
-  const avisoInactividadRef = useRef(false);
-  const cierreAutomaticoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const necesitaCentrarInicialRef = useRef(false);
   // Marca desde cuándo viene un desplazamiento sostenido, para retomar el
   // seguimiento del mapa tras el modo Exploración (ver registrarMovimiento).
@@ -506,9 +590,6 @@ export function MapaView() {
     const ahora: PuntoGps = { ...punto, timestamp: Date.now() };
     if (!anterior) {
       ultimaPosSignificativaRef.current = ahora;
-      ultimoMovimientoEnRef.current = Date.now();
-      const grabacionActiva = obtenerGrabacionActiva();
-      if (grabacionActiva) grabacionActiva.ultimoMovimientoEn = ultimoMovimientoEnRef.current;
       return;
     }
     const distanciaKm = distanciaHaversineKm(anterior, ahora);
@@ -523,12 +604,6 @@ export function MapaView() {
     const umbralKm = Math.max(KM_MOVIMIENTO_SIGNIFICATIVO, (precisionM * 1.5) / 1000);
     if (distanciaKm >= umbralKm) {
       ultimaPosSignificativaRef.current = ahora;
-      ultimoMovimientoEnRef.current = Date.now();
-      const grabacionActiva = obtenerGrabacionActiva();
-      if (grabacionActiva) grabacionActiva.ultimoMovimientoEn = ultimoMovimientoEnRef.current;
-      if (avisoInactividadRef.current) {
-        continuarPatinando();
-      }
       // Modo "Exploración": si el usuario arrastró el mapa a mano (seguimiento
       // apagado) y recién ahora se detecta que empezó a desplazarse de verdad
       // (no solo el ruido normal del GPS), se retoma el seguimiento solo — pero
@@ -622,47 +697,68 @@ export function MapaView() {
     };
   }, []);
 
-  // Restauración desde grabacionGps -- SOLO para el caso "MapaView se
-  // remontó pero el watcher real seguía corriendo" (cambio de pestaña, no
-  // una recarga real de página). Corre una única vez al montar, ANTES que
-  // el efecto de abajo (que reutiliza el watcher vía iniciarGrabacionGps,
-  // idempotente). Si acá no hay nada que restaurar (recarga real, module
-  // state vacío), no hace nada y el camino de respaldo /mapa/patinando-ahora
-  // (más abajo, guardado por restauroModoRef) sigue funcionando igual que
-  // siempre.
+  // Restauración desde grabacionGps -- cubre DOS casos con el mismo bloque
+  // de estado (ver restaurarDesdeGrabacionActiva más abajo):
+  //   (a) "MapaView se remontó pero el watcher real seguía corriendo"
+  //       (cambio de pestaña, no una recarga real de página) -- síncrono,
+  //       vía hayGrabacionActiva()/obtenerGrabacionActiva().
+  //   (b) FASE 4.2B -- recarga/reapertura REAL del proceso (module state
+  //       vacío): intentarRecuperarGrabacionActiva() consulta el estado
+  //       nativo (getEstadoGrabacionNativa/getSesionesPendientes),
+  //       clasifica, y si hay una sesión ACTIVA_NATIVA la reattacha y
+  //       reconstruye grabacionActiva -- recién ENTONCES este efecto
+  //       vuelve a leer obtenerGrabacionActiva() y restaura el estado de
+  //       React. Ver auditoría del punto de entrada (grabacionGps.ts): esta
+  //       llamada debe iniciarse ANTES que el polling de
+  //       /mapa/patinando-ahora (más abajo) pueda disparar setModo() --
+  //       aunque ese polling le gane la carrera, el guard síncrono
+  //       (arranqueEnCurso, reutilizado por intentarRecuperarGrabacionActiva)
+  //       impide que un iniciarGrabacionGps() concurrente cree un watcher
+  //       duplicado (defensa en profundidad, ver grabacionGps.ts).
   useEffect(() => {
-    if (!hayGrabacionActiva() || modoRef.current) return;
-    const estado = obtenerGrabacionActiva();
-    if (!estado) return;
-
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setModo(estado.modo);
-    setPuntosGrabados(estado.puntos);
-    puntosGrabadosRef.current = estado.puntos;
-    inicioGrabacionRef.current = estado.inicioGrabacion;
-    grabandoRef.current = true;
-    mapeadoRef.current = estado.mapeado;
-    setMapeado(estado.mapeado);
-    rodadaUnidaIdRef.current = estado.rodadaUnidaId;
-    ultimoMovimientoEnRef.current = estado.ultimoMovimientoEn;
-    if (estado.avisoInactividadDesde !== null) {
-      const avisoDesde = estado.avisoInactividadDesde;
-      avisoInactividadRef.current = true;
-      setAvisoInactividad(true);
-      const restanteMs = MIN_CIERRE_AUTOMATICO * 60000 - (Date.now() - avisoDesde);
-      if (restanteMs <= 0) {
-        finalizarModo();
-      } else {
-        cierreAutomaticoTimeoutRef.current = setTimeout(() => {
-          finalizarModo();
-        }, restanteMs);
-      }
+    function restaurarDesdeGrabacionActiva(estado: EstadoGrabacionGps) {
+      setModo(estado.modo);
+      setPuntosGrabados(estado.puntos);
+      puntosGrabadosRef.current = estado.puntos;
+      inicioGrabacionRef.current = estado.inicioGrabacion;
+      grabandoRef.current = true;
+      mapeadoRef.current = estado.mapeado;
+      setMapeado(estado.mapeado);
+      rodadaUnidaIdRef.current = estado.rodadaUnidaId;
+      // Evita que el camino de /mapa/patinando-ahora (más abajo) repita
+      // esta restauración -- ya comparte el mismo guard (restauroModoRef).
+      restauroModoRef.current = true;
     }
-    // Evita que el camino de /mapa/patinando-ahora (más abajo) repita esta
-    // restauración -- ya comparte el mismo guard (restauroModoRef).
-    restauroModoRef.current = true;
-    console.log("[MapaView] remontado — watcher reutilizado");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    // El recorrido anterior se sigue guardando: no hay nada que restaurar.
+    if (guardandoRecorrido()) return;
+
+    if (hayGrabacionActiva() && !modoRef.current) {
+      const estado = obtenerGrabacionActiva();
+      if (estado) {
+        restaurarDesdeGrabacionActiva(estado);
+        console.log("[MapaView] remontado — watcher reutilizado");
+      }
+      return;
+    }
+
+    // FASE 4.2B -- sin nada que restaurar a nivel de módulo (recarga real
+    // de proceso, no solo cambio de pestaña). NO se llama
+    // iniciarGrabacionGps acá -- solo se intenta la recuperación nativa;
+    // si termina en una sesión ACTIVA_NATIVA reattachada, se refleja recién
+    // acá, después del await.
+    let cancelado = false;
+    intentarRecuperarGrabacionActiva().then(() => {
+      if (cancelado || modoRef.current || guardandoRecorrido()) return;
+      const estado = obtenerGrabacionActiva();
+      if (estado) {
+        restaurarDesdeGrabacionActiva(estado);
+        console.log("[MapaView] sesión ACTIVA_NATIVA recuperada tras reapertura");
+      }
+    });
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   // GPS: solo se activa mientras haya un modo seleccionado (privacidad primero).
@@ -763,7 +859,9 @@ export function MapaView() {
         // Modo seguimiento: recentra el mapa en cada posición nueva, como en
         // la navegación de Google Maps, mientras el usuario no lo haya
         // desactivado arrastrando el mapa a mano.
-        mapRef.current.panTo([punto.lat, punto.lon]);
+        // En Modo Roller sin animación: redibujar el mapa vectorial en cada
+        // cuadro del desplazamiento gasta mucha más batería.
+        mapRef.current.panTo([punto.lat, punto.lon], rollerActivoRef.current ? { animate: false } : undefined);
       }
     };
 
@@ -797,7 +895,7 @@ export function MapaView() {
         // volvían a null y mi propio avatar desaparecía del mapa aunque el
         // backend todavía me tuviera como activo — se restaura una sola vez
         // por montaje a partir de mi propio registro en esta misma lista.
-        if (!restauroModoRef.current) {
+        if (!restauroModoRef.current && !guardandoRecorrido()) {
           restauroModoRef.current = true;
           const mia = lista.find((m) => m.miembroId === sesion?.id);
           if (mia && !modoRef.current) {
@@ -834,20 +932,6 @@ export function MapaView() {
               mapeadoRef.current = grabacionActiva.mapeado;
               setMapeado(grabacionActiva.mapeado);
               rodadaUnidaIdRef.current = grabacionActiva.rodadaUnidaId;
-              ultimoMovimientoEnRef.current = grabacionActiva.ultimoMovimientoEn;
-              if (grabacionActiva.avisoInactividadDesde !== null) {
-                const avisoDesde = grabacionActiva.avisoInactividadDesde;
-                avisoInactividadRef.current = true;
-                setAvisoInactividad(true);
-                const restanteMs = MIN_CIERRE_AUTOMATICO * 60000 - (Date.now() - avisoDesde);
-                if (restanteMs <= 0) {
-                  finalizarModo();
-                } else {
-                  cierreAutomaticoTimeoutRef.current = setTimeout(() => {
-                    finalizarModo();
-                  }, restanteMs);
-                }
-              }
             }
           }
         }
@@ -864,7 +948,6 @@ export function MapaView() {
     // intervalo se alargó bastante respecto al valor original (15s).
     const intervalo = setInterval(cargarOtros, 45000);
     return () => clearInterval(intervalo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, sesion?.id]);
 
   // Sincronización en vivo de "otros" por WebSocket -- baja la latencia de
@@ -910,36 +993,36 @@ export function MapaView() {
     return () => clearInterval(intervalo);
   }, [modo, token]);
 
-  // Aviso de inactividad: revisa cada 30s si pasó el umbral sin movimiento significativo.
+  // Solo lectura: no toca la grabación. Si la consulta falla, simplemente no se
+  // muestra el aviso (la pregunta funciona igual que siempre).
   useEffect(() => {
-    if (!modo) return;
-
-    const intervalo = setInterval(() => {
-      if (avisoInactividadRef.current) return;
-      const inactivoMs = Date.now() - ultimoMovimientoEnRef.current;
-      if (inactivoMs >= MIN_AVISO_INACTIVIDAD * 60000) {
-        setAvisoInactividad(true);
-        avisoInactividadRef.current = true;
-        const grabacionActiva = obtenerGrabacionActiva();
-        if (grabacionActiva) grabacionActiva.avisoInactividadDesde = Date.now();
-        cierreAutomaticoTimeoutRef.current = setTimeout(() => {
-          finalizarModo();
-        }, MIN_CIERRE_AUTOMATICO * 60000);
-      }
-    }, 30000);
-
-    return () => clearInterval(intervalo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modo]);
+    if (!mostrarPreguntaMapeo || !token) return;
+    let vigente = true;
+    apiGet<unknown[]>("/mapa/recorridos", token)
+      .then((lista) => {
+        if (vigente) setRutasMapeadas(lista.length);
+      })
+      .catch(() => {});
+    return () => {
+      vigente = false;
+      setRutasMapeadas(null);
+    };
+  }, [mostrarPreguntaMapeo, token]);
 
   function activarModo(nuevoModo: "patinando" | "ruta") {
+    // FASE 4.2B -- bloqueo funcional mínimo (§12, sin UI/diálogos todavía):
+    // mientras la recuperación nativa sigue resolviendo si hay una sesión
+    // ACTIVA_NATIVA, no se inicia una grabación nueva desde acá. El guard
+    // real (nunca segundo watcher) ya está en grabacionGps.ts de todas
+    // formas -- esto es solo para no confundir al usuario con un intento
+    // que quedaría en espera.
+    if (hayRecuperacionEnCurso() || guardandoRecorrido()) return;
     setMensaje("");
     setLimiteRutasAlcanzado(false);
     necesitaEnvioInicialRef.current = true;
     necesitaCentrarInicialRef.current = true;
     ultimaPosSignificativaRef.current = null;
-    ultimoMovimientoEnRef.current = Date.now();
-    setResumen(null);
+    cerrarResumen();
     setModo(nuevoModo);
     setMostrarPreguntaMapeo(true);
     rodadaUnidaIdRef.current = null;
@@ -964,6 +1047,7 @@ export function MapaView() {
     // inmediato, sin esperar al próximo render. iniciarGrabacionGps es
     // idempotente, así que cuando el efecto de [modo] corra después con este
     // mismo modo ya asignado, su propio llamado no hace nada de más.
+    reiniciarDescansos();
     iniciarGrabacionGps(nuevoModo, false, () =>
       setErrorGeo("No se pudo obtener tu ubicación (revisa los permisos)."),
     );
@@ -1050,32 +1134,33 @@ export function MapaView() {
     if (grabacionActiva) grabacionActiva.mapeado = false;
   }
 
-  function continuarPatinando() {
-    ultimoMovimientoEnRef.current = Date.now();
-    const grabacionActiva = obtenerGrabacionActiva();
-    if (grabacionActiva) {
-      grabacionActiva.ultimoMovimientoEn = ultimoMovimientoEnRef.current;
-      grabacionActiva.avisoInactividadDesde = null;
-    }
-    if (cierreAutomaticoTimeoutRef.current) {
-      clearTimeout(cierreAutomaticoTimeoutRef.current);
-      cierreAutomaticoTimeoutRef.current = null;
-    }
-    setAvisoInactividad(false);
-    avisoInactividadRef.current = false;
+  // Espera un instante antes de cerrar la pregunta, para que se alcance a ver el
+  // botón encendido. El primer toque manda: un segundo toque se ignora.
+  const respondiendoMapeoRef = useRef(false);
+  function responderMapeo(confirmar: () => void) {
+    if (respondiendoMapeoRef.current) return;
+    respondiendoMapeoRef.current = true;
+    setTimeout(() => {
+      respondiendoMapeoRef.current = false;
+      confirmar();
+    }, 250);
   }
 
   async function finalizarModo() {
-    if (cierreAutomaticoTimeoutRef.current) {
-      clearTimeout(cierreAutomaticoTimeoutRef.current);
-      cierreAutomaticoTimeoutRef.current = null;
+    if (!empezarGuardado()) return;
+    try {
+      await guardarYCerrarRecorrido();
+    } finally {
+      terminarGuardado();
     }
-    setAvisoInactividad(false);
-    avisoInactividadRef.current = false;
+  }
 
+  async function guardarYCerrarRecorrido() {
     const tokenActual = tokenRef.current;
     const modoActual = modo;
     const eraMapeado = mapeadoRef.current;
+    // Se toma antes de detener el grabador, que la borra.
+    const inicioEnGrabador = obtenerGrabacionActiva()?.inicioGrabacion;
     // GPS V2 (Fase 2, modo sombra) -- snapshot capturado ANTES de
     // detenerGrabacionGps(), que internamente llama detenerPipelineV2() y
     // borra el estado del pipeline V2 (y los contadores diagnósticos de
@@ -1091,7 +1176,26 @@ export function MapaView() {
     // punto pendiente de confirmar, mismo criterio de siempre: si la sesión
     // termina justo ahí, se descarta sin más porque no hay lectura
     // siguiente que lo confirme).
-    const puntos = detenerGrabacionGps();
+    // GPS-06: pausas del recorrido que termina (se toman antes de la reconciliacion).
+    const descansos = descansosParaGuardar();
+    reiniciarDescansos();
+    //
+    // FASE 4 -- ahora además cierra la sesión nativa de forma determinista
+    // (frontera vía marcador de Handler, sin sleep/polling) y reconcilia
+    // cualquier fix que haya quedado solo en SQLite (ej. Bridge/WebView
+    // destruido momentáneamente durante la grabación, ver Fase 1.1) antes
+    // de construir la ruta oficial -- ver reconciliacionGps.ts.
+    const { puntos, reconciliacionOk, sesionId: sesionNativaId } = await detenerGrabacionGpsConReconciliacion();
+    if (!reconciliacionOk) {
+      // Invariante final no confirmado (ver diseño aprobado, "solo si el
+      // invariante pasa" se construye la ruta oficial) -- no se pierde
+      // nada: SQLite sigue intacta, la sesión no quedó BACKEND_CONFIRMADA,
+      // así que sigue recuperable en una reconciliación futura. Se avisa
+      // en vez de guardar una ruta potencialmente incompleta en silencio.
+      const aviso = "No se pudo confirmar la reconciliación completa de esta ruta. Intentá guardarla de nuevo.";
+      setMensaje(aviso);
+      if (!montadoRef.current && sesion?.id != null) mostrarError(sesion.id, aviso);
+    }
     setModo(null);
     setMostrarPreguntaMapeo(false);
     grabandoRef.current = false;
@@ -1109,10 +1213,27 @@ export function MapaView() {
     // Ya no depende de si se eligió mapear: toda actividad "Patinando"/"Estoy
     // en Ruta" registra km/tiempo, se haya mostrado el trazado o no (ver
     // activarModo, que graba desde el inicio del modo en ambos casos).
-    const duracionSeg = Math.round((Date.now() - inicioGrabacionRef.current) / 1000);
+    // La hora de inicio la tiene el grabador: la de esta pantalla queda en 0 si
+    // se volvió a entrar durante la patinada, y la duración salía como la fecha
+    // completa contada en segundos.
+    const inicio = inicioEnGrabador || inicioGrabacionRef.current || puntos[0]?.timestamp || Date.now();
+    const duracionSeg = Math.round((Date.now() - inicio) / 1000);
     const distanciaKm = distanciaTotalKm(puntos);
 
-    if (tokenActual && puntos.length >= 2) {
+    if (tokenActual && puntos.length >= 2 && reconciliacionOk) {
+      // Aviso de meta: se lee la mejor distancia ANTES de guardar para saber
+      // si esta ruta cruza una meta nueva. Si falla o tarda más de 2,5 s, no
+      // hay aviso (nunca retrasa ni afecta el guardado de la ruta).
+      let mejorAntes: number | null = null;
+      try {
+        const perfilAntes = await Promise.race([
+          apiGet<{ mejorDistanciaRuta: number }>("/perfil/mio", tokenActual),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]);
+        mejorAntes = perfilAntes ? perfilAntes.mejorDistanciaRuta : null;
+      } catch {
+        mejorAntes = null;
+      }
       try {
         const resultado = await apiPost<{ id?: number | null; guardado?: boolean; guardadoDetalle?: boolean }>(
           "/mapa/recorridos",
@@ -1123,13 +1244,36 @@ export function MapaView() {
             puntos,
             mapeado: eraMapeado,
             publicacionId: rodadaUnidaIdRef.current ?? undefined,
+            descansos: descansos.length > 0 ? descansos : undefined,
           },
           tokenActual,
         );
         // guardado === false: sesión demasiado corta (toque accidental), el
         // backend no guardó nada — no hay resumen que mostrar.
         if (resultado?.guardado !== false) {
-          setResumen({ distanciaKm, duracionSeg });
+          // FASE 4 -- único punto que marca BACKEND_CONFIRMADA, exclusivamente
+          // después de un POST exitoso (ver diseño aprobado, punto 9.6). Si
+          // esto falla (raro: solo la llamada nativa de marcado), no afecta
+          // la ruta ya guardada -- SQLite simplemente sigue viendo la sesión
+          // como pendiente, recuperable en una reconciliación futura.
+          if (sesionNativaId) {
+            try {
+              await marcarBackendConfirmada(sesionNativaId);
+            } catch {
+              // silencioso -- la ruta ya se guardó igual, ver comentario arriba
+            }
+          }
+          // El resumen sale en una ventana flotante; si la ruta se mapeó,
+          // además ofrece compartirla.
+          if (sesion?.id != null) mostrarResumen(sesion.id, {
+            distanciaKm,
+            duracionSeg,
+            velocidadMaxima: velocidadMaximaValidadaV2(puntos).kmh,
+            mapeado: eraMapeado,
+            recorridoId: resultado?.guardadoDetalle === false ? null : (resultado?.id ?? null),
+          });
+          const metaNueva = metaCruzada(mejorAntes, distanciaKm);
+          if (metaNueva !== null && sesion?.id != null) mostrarMeta(sesion.id, metaNueva);
           if (resultado?.guardadoDetalle === false) {
             setMensaje(
               "Tus estadísticas se guardaron, pero no el detalle de esta ruta: alcanzaste el máximo de 10 rutas mapeadas en Mis Rutas.",
@@ -1141,13 +1285,22 @@ export function MapaView() {
           if (resultado?.id) {
             try {
               await apiPost(`/mapa/recorridos/${resultado.id}/comparacion-v2`, resumenGpsV2, tokenActual);
-            } catch {
-              // silencioso -- solo es comparación de diagnóstico, no la ruta real
+            } catch (err) {
+              // No bloquea nada ni se le muestra al usuario (la ruta real ya
+              // quedó guardada), pero un fallo -- ej. 413 por tamaño -- ya no
+              // es silencioso: queda en la consola (visible en logcat/CDP).
+              console.error(
+                "[comparacion-v2] el diagnóstico NO se guardó:",
+                err instanceof ApiError ? `HTTP ${err.status}` : "sin respuesta del servidor",
+              );
             }
           }
         }
       } catch (err) {
-        setMensaje(err instanceof ApiError ? err.message : "No se pudo guardar el recorrido.");
+        const aviso = err instanceof ApiError ? err.message : "No se pudo guardar el recorrido.";
+        setMensaje(aviso);
+        // Si ya se cambió de pestaña, el aviso de arriba no se ve.
+        if (!montadoRef.current && sesion?.id != null) mostrarError(sesion.id, aviso);
         setLimiteRutasAlcanzado(err instanceof ApiError && err.status === 409);
       }
     }
@@ -1306,9 +1459,27 @@ export function MapaView() {
       setCentroPara3D({ lat: c.lat, lon: c.lng, zoom: mapRef.current.getZoom() });
     }
     setCapaMapa(nueva);
+    ultimaCapaMapa = nueva === "3d" ? "estandar" : nueva;
+  }
+
+  useEffect(() => {
+    rollerActivoRef.current = capaMapa === "roller";
+  }, [capaMapa]);
+
+  function alFallarRoller() {
+    ultimaCapaMapa = "estandar";
+    setCapaMapa("estandar");
+    setMensaje("Modo Roller no disponible; volviste al mapa estándar.");
+  }
+
+  function cambiarVistaRoller(vista: VistaRoller) {
+    ultimaVistaRoller = vista;
+    setVistaRoller(vista);
+    setOcultasRoller(new Set());
   }
 
   function alFallarMapa3D() {
+    ultimaCapaMapa = "estandar";
     setCapaMapa("estandar");
     setMensaje("No se pudo cargar el mapa 3D en este dispositivo.");
   }
@@ -1404,6 +1575,13 @@ export function MapaView() {
     });
   }
 
+  // Perfil de otro patinador (la tarjeta solo existe para OTROS, nunca para
+  // uno mismo). Funciona como un cambio de pestaña: esta pantalla se desmonta
+  // y la grabación sigue (ver el comentario de "watcher continúa").
+  function abrirPerfilDe(m: OtroMiembro) {
+    router.push(`/perfil/${m.miembroId}`);
+  }
+
   function abrirReconocimientoPara(m: OtroMiembro) {
     setTextoReconocimiento("");
     setReconocimientoEnviado(false);
@@ -1462,7 +1640,7 @@ export function MapaView() {
   // Color vía estilo inline (no clase de Tailwind) para que gane sin
   // ambigüedad frente a cualquier otra regla de color en cascada.
   const estiloControlesMapa =
-    capaMapa === "satelite" || capaMapa === "3d"
+    capaMapa !== "estandar"
       ? { color: "#e7c168", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.8))" }
       : { color: "#000000", filter: "drop-shadow(0 0 3px rgba(255,255,255,0.9))" };
 
@@ -1475,6 +1653,7 @@ export function MapaView() {
             : "card relative isolate overflow-hidden"
         }
         style={pantallaCompleta ? undefined : { height: 320 }}
+        data-atrib-propia={capaMapa === "estandar" || capaMapa === "satelite" ? "true" : undefined}
       >
         {capaMapa === "3d" && (
           <Mapa3D
@@ -1491,6 +1670,7 @@ export function MapaView() {
             gruposOtros={gruposOtros}
             onAbrirChat={abrirChatCon}
             onAbrirReconocimiento={abrirReconocimientoPara}
+            onAbrirPerfil={abrirPerfilDe}
             onAbrirCluster={(grupo) => setClusterAbierto(grupo)}
             puntosPartida={puntosPartida}
             puntosGrabados={puntosGrabados}
@@ -1509,11 +1689,28 @@ export function MapaView() {
           zoomControl={false}
           style={{ height: "100%", width: "100%" }}
         >
-          <TileLayer
-            key={capaMapa}
-            attribution={CAPAS_MAPA[capaMapa].attribution}
-            url={CAPAS_MAPA[capaMapa].url}
-          />
+          {capaMapa === "roller" ? (
+            <CapaRoller vista={vistaRoller} ocultas={ocultasRoller} onFallo={alFallarRoller} />
+          ) : (
+            <TileLayer
+              key={capaMapa}
+              attribution={CAPAS_MAPA[capaMapa].attribution}
+              url={CAPAS_MAPA[capaMapa].url}
+            />
+          )}
+          {capaMapa === "roller" && token && sesion?.id != null && (
+            <CapaReportes token={token} miembroId={sesion.id} filtro={filtroReportes} ampliado={pantallaCompleta} posicion={posicion} />
+          )}
+          {capaMapa === "roller" && token && sesion?.id != null && rutasComunidad.activas && (
+            <CapaRutasComunidad
+              token={token}
+              filtro={rutasComunidad.filtro}
+              seleccionada={rutasComunidad.seleccionada}
+              version={rutasComunidad.version}
+              ajustar={rutasComunidad.ajustar}
+              onSeleccionar={rutasComunidad.seleccionar}
+            />
+          )}
           {capaMapa === "satelite" && (
             // Capa transparente con calles/nombres/límites, para no perder la
             // orientación sobre la imagen satelital (pedido del usuario).
@@ -1556,11 +1753,12 @@ export function MapaView() {
                 eventHandlers={extra > 0 ? { click: () => setClusterAbierto(grupo) } : undefined}
               >
                 {extra === 0 && (
-                  <Popup className="popup-patinador" closeButton={false}>
+                  <Popup className="popup-patinador" closeButton={false} offset={[0, -14]}>
                     <PopupOtroMiembro
                       miembro={representante}
                       onAbrirChat={abrirChatCon}
                       onAbrirReconocimiento={abrirReconocimientoPara}
+                      onAbrirPerfil={abrirPerfilDe}
                     />
                   </Popup>
                 )}
@@ -1643,6 +1841,42 @@ export function MapaView() {
         </MapContainer>
         )}
 
+        {capaMapa === "roller" && (
+          <>
+            <MenuMapaRoller
+              abierto={menuRoller}
+              onAlternar={() => setMenuRoller((a) => !a)}
+              vista={vistaRoller}
+              onVista={cambiarVistaRoller}
+              onLeyenda={() => {
+                setMenuRoller(false);
+                setLeyendaRoller(true);
+              }}
+              filtroReportes={filtroReportes}
+              onFiltroReportes={setFiltroReportes}
+              rutas={token && sesion?.id != null ? rutasComunidad : null}
+              onFiltros={() => {
+                setMenuRoller(false);
+                setFiltrandoRutas(true);
+              }}
+            />
+            <PanelRoller
+              vista={vistaRoller}
+              ocultas={ocultasRoller}
+              onOcultas={setOcultasRoller}
+              leyendaAbierta={leyendaRoller}
+              onLeyenda={setLeyendaRoller}
+            />
+          </>
+        )}
+        {capaMapa === "roller" && token && sesion?.id != null && (
+          <PanelRutasComunidad token={token} rutas={rutasComunidad} filtrando={filtrandoRutas} onFiltrando={setFiltrandoRutas} />
+        )}
+
+        {(capaMapa === "estandar" || capaMapa === "satelite") && (
+          <AtribucionMapa html={CAPAS_MAPA[capaMapa].attribution} ampliado={pantallaCompleta} />
+        )}
+
         {/* Cubre el mapa (que por debajo ya está en CENTRO_DEFECTO) mientras se
             espera la primera respuesta real del GPS de toda la sesión, para
             que el usuario nunca llegue a ver ese centro por defecto. */}
@@ -1702,6 +1936,7 @@ export function MapaView() {
               {capaMapa === "estandar" && <IconMap2 size={20} />}
               {capaMapa === "satelite" && <IconSatellite size={20} />}
               {capaMapa === "3d" && <IconCube3dSphere size={20} />}
+              {capaMapa === "roller" && <IconRollerSkating size={20} />}
             </button>
             {mostrarSelectorCapa && (
               <div className="card absolute bottom-11 right-0 z-10 flex w-36 flex-col gap-0.5 p-1.5">
@@ -1726,6 +1961,15 @@ export function MapaView() {
                     className={`flex items-center gap-2 rounded-[var(--radius)] px-2.5 py-1.5 text-left text-xs ${capaMapa === "3d" ? "bg-amber-bg text-amber-text" : "text-text-secondary"}`}
                   >
                     <IconCube3dSphere size={16} /> 3D
+                  </button>
+                )}
+                {soportaRoller && (
+                  <button
+                    type="button"
+                    onClick={() => seleccionarCapa("roller")}
+                    className={`flex items-center gap-2 rounded-[var(--radius)] px-2.5 py-1.5 text-left text-xs ${capaMapa === "roller" ? "bg-amber-bg text-amber-text" : "text-text-secondary"}`}
+                  >
+                    <IconRollerSkating size={16} /> Roller
                   </button>
                 )}
               </div>
@@ -1754,6 +1998,49 @@ export function MapaView() {
             <IconCurrentLocation size={20} />
           </button>
         </div>
+
+        {pantallaCompleta && (
+          <PanelMapaAmpliado key={modo ?? "sin-modo"} km={modo ? distanciaActualKm : null}>
+            {mensaje && (
+              <p className="rounded-app bg-page-bg/95 px-2 py-1 text-xs text-fill-warning">{mensaje}</p>
+            )}
+            {!modo ? (
+              <>
+                <BotonRecorrido
+                  variante="patinar"
+                  onClick={() => activarModo("patinando")}
+                  disabled={guardando}
+                  className="disabled:opacity-60"
+                >
+                  <span className="btn-logo btn-logo-patin" aria-hidden="true" />
+                  {guardando ? "Guardando…" : "Patinando"}
+                </BotonRecorrido>
+                {rodadaActiva && rodadaActivableAhora && (
+                  <BotonRecorrido
+                    variante="patinar"
+                    onClick={unirseARodadaActiva}
+                    disabled={verificandoCercaniaRodada || guardando}
+                    className="disabled:opacity-60"
+                  >
+                    <span className="btn-logo btn-logo-ruta" aria-hidden="true" />
+                    Estoy en ruta
+                  </BotonRecorrido>
+                )}
+              </>
+            ) : (
+              <ControlDescanso vertical>
+                <BotonRecorrido
+                  variante="finalizar"
+                  onClick={finalizarModo}
+                  disabled={guardando}
+                  className="disabled:opacity-60"
+                >
+                  {guardando ? "Guardando…" : mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
+                </BotonRecorrido>
+              </ControlDescanso>
+            )}
+          </PanelMapaAmpliado>
+        )}
       </div>
 
       {!pantallaCompleta && emergenciasActivas.length > 0 && (
@@ -1805,32 +2092,25 @@ export function MapaView() {
                   </p>
                 )}
                 <div className="flex justify-center gap-2">
-                  <button
-                    type="button"
+                  <BotonRecorrido
+                    variante="patinar"
                     onClick={() => activarModo("patinando")}
-                    className="w-[45%] transition-transform active:scale-95"
+                    disabled={guardando}
+                    className="w-[48%] disabled:opacity-60"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/boton-patinando.png"
-                      alt="Estoy patinando ahora"
-                      className="h-auto w-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
-                    />
-                  </button>
+                    <span className="btn-logo btn-logo-patin" aria-hidden="true" />
+                    {guardando ? "Guardando…" : "Patinando"}
+                  </BotonRecorrido>
                   {rodadaActiva && rodadaActivableAhora && (
-                    <button
-                      type="button"
+                    <BotonRecorrido
+                      variante="patinar"
                       onClick={unirseARodadaActiva}
-                      disabled={verificandoCercaniaRodada}
-                      className="w-[45%] transition-transform active:scale-95 disabled:opacity-60"
+                      disabled={verificandoCercaniaRodada || guardando}
+                      className="w-[48%] disabled:opacity-60"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/boton-estoy-en-ruta.png"
-                        alt="Estoy en ruta"
-                        className="h-auto w-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)]"
-                      />
-                    </button>
+                      <span className="btn-logo btn-logo-ruta" aria-hidden="true" />
+                      Estoy en ruta
+                    </BotonRecorrido>
                   )}
                 </div>
                 {verificandoCercaniaRodada && (
@@ -1842,9 +2122,10 @@ export function MapaView() {
             ) : (
               <>
                 {!mapeado && (
-                  <p className="text-xs text-fill-success">
-                    Patinando sin mapear el trazado. Tu distancia y tiempo se están registrando igual.
-                  </p>
+                  <span className="flex items-center gap-1 self-center rounded-full border border-border px-2.5 py-0.5 text-xs text-text-secondary">
+                    <IconRouteOff size={14} aria-hidden="true" />
+                    Sin mapa
+                  </span>
                 )}
                 {!posicion && (
                   <p className="text-xs text-text-secondary">Obteniendo tu ubicación por GPS...</p>
@@ -1852,21 +2133,17 @@ export function MapaView() {
                 <p className="text-center text-2xl font-bold text-text-accent">
                   {distanciaActualKm.toFixed(2)} <span className="text-sm font-normal">km recorridos</span>
                 </p>
-                <button
-                  type="button"
-                  onClick={finalizarModo}
-                  className="card rounded-app px-4 py-2 text-sm text-fill-warning"
-                >
-                  {mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
-                </button>
+                <ControlDescanso>
+                  <BotonRecorrido
+                    variante="finalizar"
+                    onClick={finalizarModo}
+                    disabled={guardando}
+                    className="disabled:opacity-60"
+                  >
+                    {guardando ? "Guardando…" : mapeado ? "Finalizar recorrido" : "Terminar de patinar"}
+                  </BotonRecorrido>
+                </ControlDescanso>
               </>
-            )}
-
-            {resumen && (
-              <p className="text-xs text-fill-success">
-                Recorrido guardado: {resumen.distanciaKm.toFixed(2)} km en{" "}
-                {Math.round(resumen.duracionSeg / 60)} min.
-              </p>
             )}
           </div>
 
@@ -2004,6 +2281,10 @@ export function MapaView() {
                     setClusterAbierto(null);
                     abrirReconocimientoPara(miembro);
                   }}
+                  onAbrirPerfil={(miembro) => {
+                    setClusterAbierto(null);
+                    abrirPerfilDe(miembro);
+                  }}
                 />
               ))}
             </div>
@@ -2018,53 +2299,27 @@ export function MapaView() {
         </div>
       )}
 
-      {avisoInactividad && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
-          <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
-            <h2 className="text-sm font-semibold text-text-accent">¿Has terminado tu patinada?</h2>
-            <p className="text-xs text-text-secondary">
-              No detectamos movimiento en los últimos {MIN_AVISO_INACTIVIDAD} minutos. Si no
-              respondes, finalizaremos automáticamente en {MIN_CIERRE_AUTOMATICO} minutos.
-            </p>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={finalizarModo}
-                className="btn-hero rounded-app px-4 py-2 text-sm"
-              >
-                Finalizar recorrido
-              </button>
-              <button
-                type="button"
-                onClick={continuarPatinando}
-                className="rounded-app border border-border px-4 py-2 text-sm text-text-primary"
-              >
-                Continuar patinando
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {mostrarPreguntaMapeo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
           <div className="card flex w-full max-w-xs flex-col gap-3 p-5">
             <h2 className="text-sm font-semibold text-text-accent">¿Quieres mapear tu ruta?</h2>
+            {rutasMapeadas !== null && rutasMapeadas >= MAX_RUTAS_MAPEADAS && (
+              <p className="text-xs text-amber-text">
+                Mis rutas está llena: si mapeas, el trazado de esta ruta no se guardará.
+              </p>
+            )}
+            {rutasMapeadas === MAX_RUTAS_MAPEADAS - 1 && (
+              <p className="text-xs text-text-secondary">Te queda 1 espacio en Mis rutas.</p>
+            )}
             <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={confirmarMapeoSi}
-                className="btn-hero rounded-app px-4 py-2 text-sm"
-              >
+              <BotonRecorrido variante="principal" onClick={() => responderMapeo(confirmarMapeoSi)}>
+                <IconMap2 size={18} aria-hidden="true" />
                 Sí, mapear ruta
-              </button>
-              <button
-                type="button"
-                onClick={confirmarMapeoNo}
-                className="rounded-app border border-border px-4 py-2 text-sm text-text-primary"
-              >
+              </BotonRecorrido>
+              <BotonRecorrido variante="secundario" onClick={() => responderMapeo(confirmarMapeoNo)}>
+                <IconRouteOff size={18} aria-hidden="true" />
                 No, gracias
-              </button>
+              </BotonRecorrido>
             </div>
           </div>
         </div>
@@ -2130,7 +2385,12 @@ export function MapaView() {
       )}
 
       {mostrarMisRutas && (
-        <MisRutasPanel token={token} onClose={() => setMostrarMisRutas(false)} />
+        <MisRutasPanel
+          token={token}
+          onClose={() => {
+            setMostrarMisRutas(false);
+          }}
+        />
       )}
 
       {chatFlotante && (

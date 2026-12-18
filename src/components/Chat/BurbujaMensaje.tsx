@@ -19,6 +19,7 @@ import {
 import { useRouter } from "next/navigation";
 import type { EstadoEnvio } from "@/hooks/useConversacion";
 import type { MensajeChat, OpcionEncuesta } from "@/lib/chat";
+import { VideoPortada } from "@/components/VideoPortada";
 import { TarjetaRuta } from "@/components/Chat/TarjetaRuta";
 import { ReproductorAudioMensaje } from "@/components/Chat/ReproductorAudioMensaje";
 
@@ -235,12 +236,23 @@ export function BurbujaMensaje({
 
   return (
     <div id={`mensaje-${mensaje.id}`} className={`flex flex-col ${esMio ? "items-end" : "items-start"}`}>
-      <div className="relative w-full max-w-[75%]" style={{ [esMio ? "marginLeft" : "marginRight"]: "auto" }}>
+      {/* Con video la burbuja se ajusta a su forma, sin franjas vacías al lado. */}
+      <div
+        className={`relative max-w-[75%] ${mensaje.adjuntoTipo === "video" ? "w-fit" : "w-full"}`}
+        style={{ [esMio ? "marginLeft" : "marginRight"]: "auto" }}
+      >
+        {/* La flecha va en el hueco que deja la burbuja al moverse (entre el
+            borde y la burbuja), no afuera: con `left: -24px` quedaba fuera de la
+            caja del chat y el overflow la recortaba en los mensajes del otro
+            usuario, que van pegados al borde izquierdo. */}
         {!compacto && arrastreX > 0 && (
           <IconArrowBackUp
             size={16}
-            className="absolute left-[-24px] top-1/2 -translate-y-1/2 text-text-accent"
-            style={{ opacity: Math.min(arrastreX / PX_UMBRAL_SWIPE, 1) }}
+            className="absolute top-1/2 -translate-y-1/2 text-text-accent"
+            style={{
+              left: Math.max(arrastreX / 2 - 8, 0),
+              opacity: Math.min(arrastreX / PX_UMBRAL_SWIPE, 1),
+            }}
           />
         )}
         <div
@@ -388,12 +400,7 @@ export function BurbujaMensaje({
             )}
 
           {mensaje.adjuntoTipo === "video" && mensaje.adjuntoUrl && (
-            <video
-              src={mensaje.adjuntoUrl}
-              controls
-              onLoadedMetadata={onCargarAdjunto}
-              className="mb-1 max-h-80 w-full rounded-app"
-            />
+            <VideoPortada src={mensaje.adjuntoUrl} altoMaximo={320} onCargar={onCargarAdjunto} className="mb-1" />
           )}
 
           {mensaje.adjuntoTipo === "audio" && mensaje.adjuntoUrl && (

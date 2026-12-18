@@ -19,6 +19,10 @@ public class MainActivity extends BridgeActivity {
         // de produccion (WakeLock parcial durante la grabacion), separada
         // de las dos señales de arriba.
         registerPlugin(GrabacionRecursosPlugin.class);
+        // Idem, ver ReconciliacionGpsPlugin.java -- Fase 4 (reconciliacion
+        // SQLite <-> JS). Sin este registro el bridge responde "plugin is
+        // not implemented on android" a todo ReconciliacionGps.*.
+        registerPlugin(ReconciliacionGpsPlugin.class);
         super.onCreate(savedInstanceState);
         // Con targetSdkVersion 36 (Android 15+), el sistema fuerza el modo
         // edge-to-edge y android:statusBarColor/navigationBarColor del tema

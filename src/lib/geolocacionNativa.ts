@@ -27,6 +27,19 @@ const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>("Backg
 // (solo tiene sentido en nativo -- BackgroundGeolocation.Location.simulated)
 // es null en los caminos que no lo exponen (web, obtenerPosicionActual),
 // nunca se inventa un valor.
+// FASE 4 -- nativeFixId/nativeSessionId: identidad real del fix en
+// SesionGrabacionNativa (id AUTOINCREMENT de fix_gps + sesion_id), usada
+// para deduplicacion entre entrega en vivo y reconciliacion (ver
+// reconciliacionGps.ts). null en cualquier camino que no tenga esa
+// identidad: web, obtenerPosicionActual (one-shot, no pasa por
+// registrarFix), o si el INSERT SQLite nativo fallo -- nunca se inventa un
+// valor. Opcionales (no solo nullable) a propósito: FixCrudoV2 (GPS V2,
+// gpsV2/tipos.ts) es estructuralmente compatible con PosicionSimple desde
+// antes de Fase 4 (mismos lat/lon/accuracy/time/speed/simulated) y
+// gpsV2/pruebas.manual.ts construye fixes crudos sin estos dos campos --
+// si fueran obligatorios, ese archivo (GPS V2, fuera de alcance de esta
+// fase) dejaría de compilar. Todo caller real (geolocacionNativa.ts) los
+// asigna siempre explícitamente de todas formas.
 export interface PosicionSimple {
   lat: number;
   lon: number;
@@ -34,6 +47,8 @@ export interface PosicionSimple {
   time: number | null;
   speed: number | null;
   simulated: boolean | null;
+  nativeFixId?: number | null;
+  nativeSessionId?: string | null;
 }
 
 export type DetenerSeguimiento = () => void;
@@ -44,9 +59,19 @@ export type DetenerSeguimiento = () => void;
 const TITULO_NOTIFICACION = "Legión Roller";
 const MENSAJE_NOTIFICACION = "Registrando tu ubicación mientras patinás";
 
+// FASE 4.1 -- metadatos minimos de la sesion nativa (ver SesionGrabacionNativa
+// .iniciarSesion), pasados unicamente para poder reconstruir `grabacionActiva`
+// tras un crash/reapertura. Opcional: si se omite, la sesion nativa queda con
+// modo/mapeado = NULL (comportamiento identico al de antes de Fase 4.1).
+export interface MetadatosSesionGrabacion {
+  modo?: string;
+  mapeado?: boolean;
+}
+
 export function iniciarSeguimientoUbicacion(
   onPosicion: (p: PosicionSimple) => void,
   onError: () => void,
+  metadatosSesion?: MetadatosSesionGrabacion,
 ): DetenerSeguimiento {
   if (Capacitor.isNativePlatform()) {
     let idObservador: string | null = null;
@@ -76,6 +101,8 @@ export function iniciarSeguimientoUbicacion(
             backgroundMessage: MENSAJE_NOTIFICACION,
             requestPermissions: true,
             distanceFilter: 0,
+            modo: metadatosSesion?.modo,
+            mapeado: metadatosSesion?.mapeado,
           },
           (posicion, error) => {
             if (error) {
@@ -90,6 +117,8 @@ export function iniciarSeguimientoUbicacion(
                 time: posicion.time,
                 speed: posicion.speed,
                 simulated: posicion.simulated,
+                nativeFixId: posicion.nativeFixId,
+                nativeSessionId: posicion.nativeSessionId,
               });
             }
           },
@@ -126,6 +155,10 @@ export function iniciarSeguimientoUbicacion(
         // La Geolocation API del navegador no expone ningún equivalente a
         // "simulated"/mock provider -- null, no se inventa.
         simulated: null,
+        // FASE 4 -- sin persistencia nativa en la rama web, no hay
+        // identidad de reconciliacion posible.
+        nativeFixId: null,
+        nativeSessionId: null,
       });
     },
     () => onError(),
@@ -163,6 +196,9 @@ export async function obtenerPosicionActual(opciones?: {
       time: pos.timestamp,
       speed: pos.coords.speed,
       simulated: null,
+      // FASE 4 -- one-shot, nunca pasa por registrarFix/SesionGrabacionNativa.
+      nativeFixId: null,
+      nativeSessionId: null,
     };
   }
 
@@ -179,9 +215,177 @@ export async function obtenerPosicionActual(opciones?: {
           time: pos.timestamp,
           speed: pos.coords.speed,
           simulated: null,
+          nativeFixId: null,
+          nativeSessionId: null,
         }),
       (err) => reject(err),
       { enableHighAccuracy, timeout },
     );
+  });
+}
+
+// FASE 4 -- cierre nativo determinista de una sesion de grabacion (ver
+// BackgroundGeolocation.cerrarSesionYObtenerFrontera en el patch, y
+// reconciliacionGps.ts, unico consumidor real). Solo tiene sentido en
+// nativo -- no-op logico en web (no hay SesionGrabacionNativa ahi); se
+// devuelve una frontera vacia en vez de lanzar, para que el flujo de stop
+// de reconciliacionGps.ts no necesite ramificar por plataforma.
+export async function cerrarSesionNativaYObtenerFrontera(
+  sesionId: string,
+): Promise<{ fronteraFinal: number; fronteraCount: number }> {
+  if (!Capacitor.isNativePlatform()) {
+    return { fronteraFinal: -1, fronteraCount: 0 };
+  }
+  return BackgroundGeolocation.cerrarSesionYObtenerFrontera({ sesionId });
+}
+
+// FASE 4.1 -- lectura pura (no crea watchers, no toca GPS/SQLite) del estado
+// de grabacion nativo actual, usada por la clasificacion de sesiones
+// recuperables (reconciliacionGps.ts). No-op logico en web (no hay
+// LocalBinder/watchers ahi): activa=false, sin ids -- mismo patron que
+// cerrarSesionNativaYObtenerFrontera de arriba, para no ramificar por
+// plataforma en el llamador.
+export async function obtenerEstadoGrabacionNativa(): Promise<{
+  activa: boolean;
+  nativeSessionId: string | null;
+  watcherId: string | null;
+}> {
+  if (!Capacitor.isNativePlatform()) {
+    return { activa: false, nativeSessionId: null, watcherId: null };
+  }
+  return BackgroundGeolocation.getEstadoGrabacionNativa();
+}
+
+// FASE 4.2A -- reattach seguro de un watcher nativo YA EXISTENTE (ver
+// BackgroundGeolocation.reattacharWatcher() en el patch). Mismo patrón que
+// iniciarSeguimientoUbicacion(), pero NUNCA crea un watcher nuevo -- si el
+// nativeSessionId no coincide exactamente con la sesión nativa activa (o no
+// hay exactamente un watcher), el reattach falla y onError() se dispara vía
+// el mismo callback (primer valor con `error` seteado, nunca vía rechazo de
+// la promesa -- ver auditoría en el patch: RETURN_CALLBACK no expone el
+// resultado nativo a través de la promesa inicial). NO conectado a
+// grabacionGps.ts/MapaView.tsx todavía -- eso es trabajo de una ronda
+// posterior, no autorizada aún.
+export function reattacharSeguimientoUbicacion(
+  nativeSessionId: string,
+  onPosicion: (p: PosicionSimple) => void,
+  onError: () => void,
+): DetenerSeguimiento {
+  if (!Capacitor.isNativePlatform()) {
+    onError();
+    return () => {};
+  }
+
+  let idObservador: string | null = null;
+  let cancelado = false;
+
+  (async () => {
+    try {
+      const id = await BackgroundGeolocation.reattacharWatcher(
+        { nativeSessionId },
+        (posicion, error) => {
+          if (error) {
+            onError();
+            return;
+          }
+          if (posicion) {
+            onPosicion({
+              lat: posicion.latitude,
+              lon: posicion.longitude,
+              accuracy: posicion.accuracy,
+              time: posicion.time,
+              speed: posicion.speed,
+              simulated: posicion.simulated,
+              nativeFixId: posicion.nativeFixId,
+              nativeSessionId: posicion.nativeSessionId,
+            });
+          }
+        },
+      );
+      if (cancelado) {
+        BackgroundGeolocation.removeWatcher({ id });
+      } else {
+        idObservador = id;
+      }
+    } catch {
+      onError();
+    }
+  })();
+
+  return () => {
+    cancelado = true;
+    if (idObservador) BackgroundGeolocation.removeWatcher({ id: idObservador });
+  };
+}
+
+// FASE 4.2B -- variante AWAITABLE de reattacharSeguimientoUbicacion(): la
+// orquestación de recuperación (grabacionGps.ts) necesita saber, de forma
+// determinista, si el reattach nativo tuvo éxito o no ANTES de decidir si
+// reconstruye grabacionActiva/arranca el replay SQLite o si aborta sin
+// tocar nada -- la variante de arriba es deliberadamente "fire and forget"
+// (igual que iniciarSeguimientoUbicacion), sin señal awaitable de
+// éxito/fallo. Envuelve EXACTAMENTE el mismo BackgroundGeolocation.
+// reattacharWatcher() -- no agrega ningún mecanismo nativo nuevo, solo
+// cambia cómo se comunica el resultado al caller JS. Resuelve/rechaza según
+// el PRIMER resultado que llegue por el callback (éxito = primer resultado
+// sin error; fallo = trae `error`, lo que ocurre siempre que las
+// precondiciones nativas del reattach no se cumplieron -- ver
+// ResultadoReattach, BackgroundGeolocationService.java, Fase 4.2A). A
+// partir de ahí, cada fix subsiguiente se entrega a onPosicion
+// normalmente, igual que la variante no-awaitable.
+export function reattacharSeguimientoUbicacionAwaitable(
+  nativeSessionId: string,
+  onPosicion: (p: PosicionSimple) => void,
+): Promise<DetenerSeguimiento> {
+  if (!Capacitor.isNativePlatform()) {
+    return Promise.reject(new Error("reattach solo aplica en plataforma nativa"));
+  }
+
+  return new Promise((resolve, reject) => {
+    let idObservador: string | null = null;
+    let cancelado = false;
+    let resuelto = false;
+
+    const detener: DetenerSeguimiento = () => {
+      cancelado = true;
+      if (idObservador) BackgroundGeolocation.removeWatcher({ id: idObservador });
+    };
+
+    BackgroundGeolocation.reattacharWatcher({ nativeSessionId }, (posicion, error) => {
+      if (!resuelto) {
+        resuelto = true;
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(detener);
+      }
+      if (error) return; // ya rechazado en el primer resultado -- nunca dos veces
+      if (posicion) {
+        onPosicion({
+          lat: posicion.latitude,
+          lon: posicion.longitude,
+          accuracy: posicion.accuracy,
+          time: posicion.time,
+          speed: posicion.speed,
+          simulated: posicion.simulated,
+          nativeFixId: posicion.nativeFixId,
+          nativeSessionId: posicion.nativeSessionId,
+        });
+      }
+    })
+      .then((id) => {
+        if (cancelado) {
+          BackgroundGeolocation.removeWatcher({ id });
+        } else {
+          idObservador = id;
+        }
+      })
+      .catch((err) => {
+        if (!resuelto) {
+          resuelto = true;
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
   });
 }
