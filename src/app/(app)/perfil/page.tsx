@@ -16,6 +16,7 @@ import {
   IconPlus,
   IconCamera,
   IconTrash,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
@@ -72,7 +73,9 @@ export default function PerfilPage() {
   // Rediseño del perfil: los temas (técnicas, metas, reconocimientos e historial)
   // se abren en una hoja desde abajo, y la galería y las publicaciones van en
   // dos pestañas. El contenido y las funciones son los mismos de antes.
-  const [hoja, setHoja] = useState<"tecnicas" | "metas" | "reconocimientos" | "historial" | null>(null);
+  const [hoja, setHoja] = useState<
+    "tecnicas" | "metas" | "reconocimientos" | "historial" | "legal" | null
+  >(null);
   const [pestana, setPestana] = useState<"fotos" | "publicaciones">("fotos");
   const [editandoEstado, setEditandoEstado] = useState(false);
   // Foto de perfil: el «+» sobre la foto abre una hoja con tomar foto, elegir
@@ -561,13 +564,45 @@ export default function PerfilPage() {
           el último elemento cuando el contenedor solo tiene su padding
           normal (16px) -- 64px de margen acá deja ~8px de aire, ajustado a
           propósito para que no se vea un hueco grande. */}
-      <button
-        type="button"
-        onClick={logout}
-        className="card mb-16 px-4 py-3 text-sm text-fill-warning"
-      >
-        Cerrar sesión
-      </button>
+      <div className="mb-16 flex gap-2">
+        <button
+          type="button"
+          onClick={logout}
+          className="card flex-1 px-4 py-3 text-sm text-fill-warning"
+        >
+          Cerrar sesión
+        </button>
+        <button
+          type="button"
+          aria-label="Información legal"
+          onClick={() => setHoja("legal")}
+          className="card flex w-12 flex-none items-center justify-center text-text-secondary"
+        >
+          <IconInfoCircle size={20} />
+        </button>
+      </div>
+
+      {hoja === "legal" && (
+        <HojaInferior titulo="Información legal" onCerrar={() => setHoja(null)}>
+          {[
+            { texto: "Términos y normas de convivencia", ruta: "/terminos" },
+            { texto: "Política de privacidad", ruta: "/privacidad" },
+            { texto: "Eliminar mi cuenta", ruta: "/eliminar-cuenta" },
+          ].map((e) => (
+            <button
+              key={e.ruta}
+              type="button"
+              onClick={() => router.push(e.ruta)}
+              className="flex items-center justify-between border-t border-border py-3 text-left text-sm text-text-primary"
+            >
+              {e.texto}
+              <span aria-hidden className="text-text-muted">
+                ›
+              </span>
+            </button>
+          ))}
+        </HojaInferior>
+      )}
 
       {hoja === "tecnicas" && (
         <HojaInferior

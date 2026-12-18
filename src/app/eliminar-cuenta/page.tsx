@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BotonVolver } from "@/components/Legal/BotonVolver";
 
 export const metadata: Metadata = {
   title: "Eliminar cuenta — Legión Roller",
@@ -24,9 +25,7 @@ export default function EliminarCuentaPage() {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5 px-5 py-10">
       <div className="flex flex-col gap-2">
-        <Link href="/bienvenida" className="text-xs text-text-secondary underline">
-          ← Volver a Legión Roller
-        </Link>
+        <BotonVolver />
         <h1 className="text-xl font-bold text-text-primary">Eliminar tu cuenta</h1>
         <p className="text-xs text-text-muted">Legión Roller</p>
       </div>
