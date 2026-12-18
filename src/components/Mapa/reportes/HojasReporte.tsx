@@ -2,6 +2,7 @@
 
 // Hojas que suben desde abajo: normas, nuevo reporte, detalle y denuncia.
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Capacitor } from "@capacitor/core";
 import { IconX } from "@tabler/icons-react";
 import { elegirDeGaleriaNativa, tomarFotoNativa } from "@/lib/camaraNativa";
@@ -25,7 +26,12 @@ const OPCION = "rounded-xl border border-border-accent text-xs text-text-primary
 const conColor = (c: string) => ({ "--c": c }) as CSSProperties;
 
 export function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar: () => void; children: ReactNode }) {
-  return (
+  // Solo en el navegador (las hojas se abren por un toque, nunca en el primer dibujo).
+  if (typeof document === "undefined") return null;
+  // En un portal al <body>: la tarjeta del mapa recorta y aísla lo que lleva dentro, y así
+  // la hoja quedaba por debajo de la barra de abajo (el botón redondo del Mapa se le
+  // montaba encima). Fuera de esa tarjeta, la hoja cubre la barra como cualquier modal.
+  return createPortal(
     <div className="fixed inset-0 z-[2000] flex items-end justify-center" data-no-swipe>
       <button type="button" aria-label="Cerrar" className="absolute inset-0 bg-black/40" onClick={onCerrar} />
       <section
@@ -41,7 +47,8 @@ export function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar:
         </div>
         {children}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

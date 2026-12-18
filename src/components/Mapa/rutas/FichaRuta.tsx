@@ -237,7 +237,6 @@ export function FichaRuta({
             Eliminar mi valoración
           </button>
         )}
-      <div aria-hidden="true" className="h-14" />
       </Hoja>
     );
   }
@@ -453,7 +452,6 @@ export function FichaRuta({
         </>
       )}
       {aviso && <p className="pt-2 text-xs text-fill-warning">{aviso}</p>}
-      <div aria-hidden="true" className="h-14" />
     </Hoja>
   );
 }
