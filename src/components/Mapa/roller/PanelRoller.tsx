@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
+import { Hoja } from "@/components/Mapa/reportes/HojasReporte";
 import { COLORES, seccionesLeyenda, type Simbolo, type VistaRoller } from "@/lib/mapaRoller/estilo";
 import type { FiltroReportes } from "@/lib/reportes";
 
-const FILTROS: { valor: FiltroReportes; nombre: string }[] = [
+// Qué reportes (gotas) se ven en el mapa: se elige en la tarjeta del botón ☰.
+export const FILTROS_REPORTES: { valor: FiltroReportes; nombre: string }[] = [
   { valor: "todo", nombre: "Todo" },
   { valor: "cuidado", nombre: "Precauciones" },
   { valor: "bueno", nombre: "Buen pavimento" },
@@ -14,101 +17,112 @@ export const VISTAS: { valor: VistaRoller; nombre: string }[] = [
   { valor: "pavimento", nombre: "Pavimento" },
 ];
 
-// Leyenda del Modo Roller sobre el mapa. La vista y el botón para abrirla viven
-// ahora en la tarjeta del botón ☰ (MenuMapaRoller); aquí queda la hoja de la leyenda.
+// Mismo aspecto que la hoja «Filtrar rutas» (PanelRutasComunidad).
+const TITULO = "pb-1.5 pt-3 text-[11px] font-bold uppercase tracking-wider text-text-secondary";
+
+// Leyenda del Modo Roller: explica cada línea y punto del mapa y deja ocultar los que
+// no interesan. Solo eso: qué reportes ver se elige en el ☰ (MenuMapaRoller).
 export function PanelRoller({
   vista,
   ocultas,
   onOcultas,
-  filtroReportes,
-  onFiltroReportes,
   leyendaAbierta,
   onLeyenda,
 }: {
   vista: VistaRoller;
   ocultas: ReadonlySet<Simbolo>;
   onOcultas: (ocultas: ReadonlySet<Simbolo>) => void;
-  filtroReportes: FiltroReportes;
-  onFiltroReportes: (filtro: FiltroReportes) => void;
   leyendaAbierta: boolean;
   onLeyenda: (abierta: boolean) => void;
 }) {
+  const [verInfo, setVerInfo] = useState(false);
+
   function alternar(k: Simbolo) {
     const nuevas = new Set(ocultas);
     if (!nuevas.delete(k)) nuevas.add(k);
     onOcultas(nuevas);
   }
 
+  if (!leyendaAbierta) return null;
   return (
-    <>
-      {leyendaAbierta && (
-        <section className="absolute inset-x-0 bottom-0 z-[1001] max-h-[75%] overflow-y-auto rounded-t-2xl border-t border-border-accent bg-surface-1 px-3 pb-3">
-          <button
-            type="button"
-            aria-expanded
-            onClick={() => onLeyenda(false)}
-            className="sticky top-0 flex w-full items-center justify-between bg-surface-1 py-2 text-xs font-bold text-text-primary"
-          >
-            <span>Leyenda</span>
-            <span>▾</span>
-          </button>
-          <h3 className="pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-text-secondary">Reportes de patinadores</h3>
-          <div role="group" aria-label="Filtro de reportes" className="flex gap-1.5">
-            {FILTROS.map((f) => (
-              <button
-                key={f.valor}
-                type="button"
-                aria-pressed={filtroReportes === f.valor}
-                onClick={() => onFiltroReportes(f.valor)}
-                className={`flex-1 rounded-xl border border-border-accent px-1 py-2 text-xs ${filtroReportes === f.valor ? "bg-surface-2 font-bold text-text-accent" : "text-text-primary"}`}
-              >
-                {f.nombre}
-              </button>
-            ))}
-          </div>
-          <p className="py-1 text-[11px] text-text-secondary">Las gotas son reportes; con borde punteado, sin confirmar.</p>
-          {seccionesLeyenda(vista).map((s) => (
-            <div key={s.titulo}>
-              <h3 className="pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-text-secondary">{s.titulo}</h3>
-              <div className="grid grid-cols-2 gap-1.5">
-                {s.entradas.map(([k, def]) => {
-                  const activa = !ocultas.has(k);
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={activa}
-                      onClick={() => alternar(k)}
-                      className={`flex items-center gap-2 rounded-xl border border-border-accent px-2.5 py-2 text-left text-xs text-text-primary ${activa ? "bg-surface-2" : "opacity-40"}`}
-                    >
+    <Hoja titulo="Leyenda" onCerrar={() => onLeyenda(false)}>
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-base font-bold text-text-primary">Leyenda</h2>
+        <button
+          type="button"
+          aria-label="Más información de la leyenda"
+          aria-expanded={verInfo}
+          onClick={() => setVerInfo((v) => !v)}
+          className="flex h-6 w-6 items-center justify-center rounded-full border border-border-accent text-xs text-text-accent"
+        >
+          i
+        </button>
+      </div>
+      {verInfo && (
+        <p className="mt-1.5 text-[11px] leading-snug text-text-secondary">
+          Las gotas son reportes; con borde punteado, sin confirmar. Orientativo: no indica que una vía sea segura ni apta
+          para patinar. Si un dato no existe en OpenStreetMap se muestra como <b>sin dato</b>, nunca se supone. Los
+          obstáculos son solo los que alguien registró: que no aparezcan no significa que no existan. Toca una vía para ver
+          lo que se sabe de ella.
+        </p>
+      )}
+      {seccionesLeyenda(vista).map((s) => (
+        <div key={s.titulo}>
+          <h3 className={TITULO}>
+            {s.titulo} <span className="font-normal normal-case tracking-normal">· toca para ocultar</span>
+          </h3>
+          <ul>
+            {s.entradas.map(([k, def]) => {
+              const activa = !ocultas.has(k);
+              return (
+                <li key={k} className="border-b border-border last:border-b-0">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={activa}
+                    onClick={() => alternar(k)}
+                    className={`flex min-h-11 w-full items-center gap-3 px-1 py-2 text-left text-[13px] text-text-primary transition active:bg-surface-2 ${activa ? "" : "opacity-45"}`}
+                  >
+                    <span className="flex w-8 shrink-0 justify-center">
                       {def.punto ? (
                         <span
-                          className="mx-1.5 h-3.5 w-3.5 shrink-0 rounded-full border-2"
+                          className="h-3.5 w-3.5 rounded-full border-2"
                           style={{ background: COLORES[k], borderColor: COLORES.borde }}
                         />
                       ) : (
                         <span
-                          className="w-7 shrink-0 border-t-[5px]"
+                          className="w-7 border-t-[5px]"
                           style={{
                             borderTopColor: COLORES[k],
                             borderTopStyle: def.guion ? (k.startsWith("ado") ? "dotted" : "dashed") : "solid",
                           }}
                         />
                       )}
-                      {def.nombre}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          <p className="pt-2 text-[11px] leading-snug text-text-secondary">
-            Orientativo: no indica que una vía sea segura ni apta para patinar. Si un dato no existe en OpenStreetMap se
-            muestra como <b>sin dato</b>, nunca se supone. Los obstáculos son solo los que alguien registró: que no
-            aparezcan no significa que no existan. Toca una vía para ver lo que se sabe de ella.
-          </p>
-        </section>
+                    </span>
+                    <span className="flex-1">{def.nombre}</span>
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs font-extrabold ${activa ? "border-text-accent bg-text-accent text-black" : "border-border-accent"}`}
+                    >
+                      {activa ? "✓" : ""}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      <button type="button" className="mt-3 w-full rounded-xl bg-text-accent py-3 text-sm font-extrabold text-black" onClick={() => onLeyenda(false)}>
+        Listo
+      </button>
+      {ocultas.size > 0 && (
+        <button type="button" className="w-full py-2.5 text-xs text-text-secondary" onClick={() => onOcultas(new Set())}>
+          Mostrar todo
+        </button>
       )}
-    </>
+      {/* La barra de abajo de la app tapa el final de la hoja: deja ese espacio libre. */}
+      <div aria-hidden="true" className="h-14" />
+    </Hoja>
   );
 }

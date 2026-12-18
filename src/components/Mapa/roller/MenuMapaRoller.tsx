@@ -1,12 +1,13 @@
 "use client";
 
 // Botón ☰ del Modo Roller, arriba a la izquierda. Reúne en una tarjeta lo que antes
-// eran cuatro botones sueltos: vista (Tipo de vía / Pavimento), Leyenda y Rutas de la
-// comunidad (con sus filtros). Se cierra al tocar el mapa.
+// eran cuatro botones sueltos: vista (Tipo de vía / Pavimento), Leyenda, qué reportes
+// ver y Rutas de la comunidad (con sus filtros). Se cierra al tocar el mapa.
 import { hayFiltro } from "@/lib/rutasComunidad";
 import type { VistaRoller } from "@/lib/mapaRoller/estilo";
 import type { EstadoRutas } from "@/components/Mapa/rutas/useRutasComunidad";
-import { VISTAS } from "./PanelRoller";
+import type { FiltroReportes } from "@/lib/reportes";
+import { FILTROS_REPORTES, VISTAS } from "./PanelRoller";
 
 const FILA = "flex w-full items-center justify-between rounded-xl px-2.5 py-2.5 text-left text-xs text-text-primary active:bg-surface-2";
 
@@ -16,6 +17,8 @@ export function MenuMapaRoller({
   vista,
   onVista,
   onLeyenda,
+  filtroReportes,
+  onFiltroReportes,
   rutas,
   onFiltros,
 }: {
@@ -24,6 +27,8 @@ export function MenuMapaRoller({
   vista: VistaRoller;
   onVista: (vista: VistaRoller) => void;
   onLeyenda: () => void;
+  filtroReportes: FiltroReportes;
+  onFiltroReportes: (filtro: FiltroReportes) => void;
   // Solo con sesión iniciada: sin ella no hay rutas de la comunidad.
   rutas: EstadoRutas | null;
   onFiltros: () => void;
@@ -58,7 +63,7 @@ export function MenuMapaRoller({
         <div
           role="menu"
           aria-label="Opciones del mapa"
-          className="absolute left-2 top-[calc(3.2rem+env(safe-area-inset-top))] z-[999] w-[15rem] rounded-2xl border-[1.5px] border-border-accent bg-surface-1 p-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
+          className="absolute left-2 top-[calc(3.2rem+env(safe-area-inset-top))] z-[999] w-[17rem] rounded-2xl border-[1.5px] border-border-accent bg-surface-1 p-2 shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
         >
           <div role="group" aria-label="Vista del Modo Roller" className="flex gap-0.5 rounded-full border border-border-accent p-0.5">
             {VISTAS.map((v) => (
@@ -77,7 +82,20 @@ export function MenuMapaRoller({
             <span>Leyenda</span>
             <span className="text-text-accent" aria-hidden="true">▸</span>
           </button>
-          {rutas && (
+          <p className="px-2.5 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-text-secondary">Reportes en el mapa</p>
+          <div role="group" aria-label="Qué reportes ver" className="flex gap-0.5 rounded-full border border-border-accent p-0.5">
+            {FILTROS_REPORTES.map((f) => (
+              <button
+                key={f.valor}
+                type="button"
+                aria-pressed={filtroReportes === f.valor}
+                onClick={() => onFiltroReportes(f.valor)}
+                className={`flex-auto whitespace-nowrap rounded-full px-1.5 py-1.5 text-[11px] ${filtroReportes === f.valor ? "bg-text-accent font-bold text-black" : "text-text-primary"}`}
+              >
+                {f.nombre}
+              </button>
+            ))}
+          </div>          {rutas && (
             <>
               <button type="button" aria-pressed={rutas.activas} className={`${FILA} border-t border-border`} onClick={rutas.alternar}>
                 <span>Rutas de la comunidad</span>
