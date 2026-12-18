@@ -20,6 +20,7 @@ import {
 import { SEG_MUSICA_CARRUSEL, esVideoUrl, textoDuracion } from "@/lib/carrusel";
 import { CANCIONES_HISTORIA } from "@/lib/musicaHistorias";
 import type { EtiquetaPost } from "@/lib/posts";
+import { useEnSegundoPlano } from "@/lib/segundoPlano";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 // Formatos que acepta Instagram: de vertical 3:4 a horizontal 1,91:1.
@@ -57,12 +58,14 @@ function MedioVideo({
   const [conImagen, setConImagen] = useState(false);
   const [reproduciendo, setReproduciendo] = useState(false);
   const [duracion, setDuracion] = useState<number | null>(null);
+  // Con la app en segundo plano el video se detiene; al volver retoma solo, como al abrirse.
+  const enSegundoPlano = useEnSegundoPlano();
 
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
     video.muted = !conSonido;
-    if (activo && visible) {
+    if (activo && visible && !enSegundoPlano) {
       video.play().catch(() => {
         // El sistema no dejó reproducir con sonido sin un toque: sigue en silencio.
         if (!video.muted) return;
@@ -74,7 +77,7 @@ function MedioVideo({
       video.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activo, visible, conSonido]);
+  }, [activo, visible, conSonido, enSegundoPlano]);
 
   function alCargarMetadatos(e: SyntheticEvent<HTMLVideoElement>) {
     const v = e.currentTarget;

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { IconPlayerPause, IconPlayerPlay, IconX } from "@tabler/icons-react";
 import { CANCIONES_HISTORIA, GENEROS_MUSICA, type CancionHistoria, type GeneroMusica } from "@/lib/musicaHistorias";
 import { SelectorInicioMusica } from "@/components/Historias/SelectorInicioMusica";
+import { suscribirseASegundoPlano } from "@/lib/segundoPlano";
 
 // Margen para no disparar el paso de recorte por diferencias mínimas de
 // redondeo entre la duración real del archivo y duracionHistoriaSeg.
@@ -41,6 +42,14 @@ export function SelectorMusicaHistoria({
       audio?.pause();
     };
   }, []);
+  // Al salir de la app la previa se detiene: el botón de la canción deja de marcarse como sonando.
+  useEffect(
+    () =>
+      suscribirseASegundoPlano((enSegundoPlano) => {
+        if (enSegundoPlano) setSonando(null);
+      }),
+    [],
+  );
 
   function alternarPrevia(cancion: CancionHistoria) {
     const audio = audioRef.current;
