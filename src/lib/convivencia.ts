@@ -87,7 +87,41 @@ export const advertenciaVista = (id: number, token: string) =>
 export const denunciarMensaje = (mensajeId: number, motivo: MotivoId, detalle: string | undefined, token: string) =>
   apiPost("/convivencia/denuncias", { mensajeId, motivo, ...(detalle ? { detalle } : {}) }, token);
 
+// Publicaciones, comentarios, historias y perfiles de otras personas.
+export type TipoContenido = "post" | "comentario_post" | "historia" | "comentario_historia" | "perfil";
+
+export const denunciarContenido = (
+  tipo: TipoContenido,
+  contenidoId: number,
+  motivo: MotivoId,
+  detalle: string | undefined,
+  token: string,
+) =>
+  apiPost("/convivencia/denuncias/contenido", { tipo, contenidoId, motivo, ...(detalle ? { detalle } : {}) }, token);
+
+export interface ContenidoDenunciado {
+  tipo: TipoContenido;
+  etiquetaTipo: string;
+  contenidoId: number;
+  autorId: number;
+  autorNombre: string;
+  autorEliminado: boolean;
+  autorSuspendido: boolean;
+  texto: string;
+  adjuntoTipo: string | null;
+  adjuntoUrl: string | null;
+  contenidoExiste: boolean;
+  puedeOcultar: boolean;
+  creadoEn: string;
+  historial: { advertencias: number; suspensiones: number };
+  denuncias: Omit<DenunciaChat, "descartadasAntes">[];
+}
+
 // Solo Admin.
+export const colaContenido = (token: string) =>
+  apiGet<{ pendientes: ContenidoDenunciado[] }>("/convivencia/moderacion-contenido", token);
+export const moderarContenido = (tipo: TipoContenido, contenidoId: number, datos: DatosModeracion, token: string) =>
+  apiPost(`/convivencia/moderacion-contenido/${tipo}/${contenidoId}`, datos, token);
 export const colaConvivencia = (token: string) =>
   apiGet<{ pendientes: MensajeDenunciado[] }>("/convivencia/moderacion", token);
 export const moderarMensaje = (mensajeId: number, datos: DatosModeracion, token: string) =>

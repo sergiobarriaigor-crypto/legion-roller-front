@@ -19,6 +19,7 @@ import { CarruselMedios } from "@/components/CarruselMedios";
 import { EditorCarrusel } from "@/components/EditorCarrusel";
 import { SelectorUbicacion } from "@/components/SelectorUbicacion";
 import { ComentariosPost } from "@/components/Posts/ComentariosPost";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { SelectorCompartirPost } from "@/components/Posts/SelectorCompartirPost";
 import { VideoTrimmer } from "@/components/VideoTrimmer";
 import { Avatar } from "@/components/Avatar";
@@ -185,7 +186,8 @@ export default function PostPage() {
       const pedidoMias = token ? apiGet<number[]>("/posts/mis-reacciones", token) : null;
       // Si falla, el error se muestra al esperarlo más abajo.
       pedidoMias?.catch(() => {});
-      const lista = await apiGet<Post[]>("/posts", null);
+      // Con sesión, el servidor deja fuera lo de personas bloqueadas.
+      const lista = await apiGet<Post[]>("/posts", token);
       setPosts(lista);
       if (pedidoMias) setMisReacciones(await pedidoMias);
       return lista;
@@ -833,6 +835,13 @@ export default function PostPage() {
                     Eliminar
                   </button>
                 )}
+                <MenuContenido
+                  tipo="post"
+                  contenidoId={p.id}
+                  autorId={p.autorId}
+                  autorNombre={p.autorNombre}
+                  onBloqueado={(id) => setPosts((antes) => antes.filter((x) => x.autorId !== id))}
+                />
               </div>
             </div>
 

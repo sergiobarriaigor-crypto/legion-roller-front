@@ -14,6 +14,7 @@ import { tiempoTranscurrido } from "@/lib/tiempo";
 import { primerNombre, separarMencion } from "@/lib/texto";
 import { useSession } from "@/context/SessionContext";
 import { Avatar } from "@/components/Avatar";
+import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
 type Vista = "reacciones" | "comentarios";
@@ -165,6 +166,15 @@ export function PanelSocialHistoria({
                 Eliminar
               </button>
             )}
+            <MenuContenido
+              tipo="comentario_historia"
+              contenidoId={c.id}
+              autorId={c.miembroId}
+              autorNombre={c.nombre}
+              tamano={24}
+              className="border-0 text-white/50"
+              onBloqueado={(id) => setComentarios((prev) => prev?.filter((x) => x.miembroId !== id) ?? prev)}
+            />
           </div>
         </div>
       </div>

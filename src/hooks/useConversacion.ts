@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { idsOcultos } from "@/lib/bloqueos";
 import { obtenerSocket } from "@/lib/socket";
 import {
   listarMensajes,
@@ -107,8 +108,17 @@ export function useConversacion({
     const socket = obtenerSocket(token);
     socket.emit("chat:unirse", sala);
 
+    // Personas bloqueadas (en cualquier sentido): lo que llega en vivo de ellas se
+    // descarta, porque el servidor reparte los mensajes del grupal a toda la sala.
+    const ocultos = new Set<number>();
+    idsOcultos(token).then(
+      (ids) => ids.forEach((id) => ocultos.add(id)),
+      () => {},
+    );
+
     function onMensaje(m: MensajeChat) {
       if (m.sala !== sala) return;
+      if (ocultos.has(m.autorId)) return;
       if (idsConocidosRef.current.has(m.id)) return;
       idsConocidosRef.current.add(m.id);
       setMensajes((prev) => [...prev, m]);
@@ -116,7 +126,7 @@ export function useConversacion({
     }
 
     function onEscribiendo(ev: EventoEscribiendo) {
-      if (ev.sala !== sala || ev.miembroId === propioId) return;
+      if (ev.sala !== sala || ev.miembroId === propioId || ocultos.has(ev.miembroId)) return;
       if (escribiendoTimeoutRef.current) clearTimeout(escribiendoTimeoutRef.current);
       if (ev.escribiendo) {
         setEscribiendo({ miembroId: ev.miembroId, nombre: ev.nombre });

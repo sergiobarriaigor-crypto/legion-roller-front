@@ -155,7 +155,7 @@ export default function AdminPage() {
   const toque = parametros.get("t");
   useEffect(() => {
     if (!ver) return;
-    if (ver === "rutas" || ver === "reportes" || ver === "chat") {
+    if (ver === "rutas" || ver === "reportes" || ver === "chat" || ver === "contenido") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSubTab("moderacion");
       setFiltroModeracion(ver);
@@ -667,7 +667,8 @@ export default function AdminPage() {
         pendientes.rutasPorRevisar +
         pendientes.denunciasRutas +
         pendientes.reportesDenunciados +
-        pendientes.denunciasChat,
+        pendientes.denunciasChat +
+        pendientes.denunciasContenido,
     },
   ];
 
