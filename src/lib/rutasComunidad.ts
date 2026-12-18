@@ -275,6 +275,10 @@ export interface DenunciaRuta {
   contenidoId: number;
   motivo: string;
   ruta?: string;
+  // La ruta la retiró su autor: la denuncia se ve hasta `cierraEn` y luego se cierra sola.
+  retiradaPorAutor?: boolean;
+  retiradaEn?: string | null;
+  cierraEn?: string | null;
   texto: string | null;
   oculto: boolean;
   autorDenunciado: string;
