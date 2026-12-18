@@ -165,9 +165,13 @@ export function ContenidoPrivacidad() {
 
       <SeccionLegal titulo="Cuánto tiempo conservamos tus datos">
         <p>
-          Conservamos tu información mientras tu cuenta esté activa. Si el Admin elimina tu cuenta, o
-          vos solicitás su eliminación, se borran tus datos personales y contenido asociado (con
-          algunas excepciones razonables, como registros necesarios para prevenir abusos). Algunos
+          Conservamos tu información mientras tu cuenta esté activa. Puedes eliminar tu cuenta tú
+          mismo desde Perfil › ⓘ › Eliminar mi cuenta: se borran al tiro tus datos personales, tu
+          ubicación, tus recorridos y tus avisos del teléfono, y tú eliges si también se borran tus
+          publicaciones, comentarios, historias y mensajes (si no, quedan como «Usuario eliminado»,
+          sin tu nombre ni tu foto). Lo mismo ocurre si el Admin elimina tu cuenta, salvo que ahí el
+          contenido queda como «Usuario eliminado». Se conservan solo los registros necesarios para
+          prevenir abusos, como las denuncias de convivencia, sin tus datos de contacto. Algunos
           contenidos con vigencia limitada por diseño (por ejemplo, mensajes de chat o fotos de
           eventos pasados) se eliminan automáticamente pasado ese plazo.
         </p>
@@ -175,8 +179,8 @@ export function ContenidoPrivacidad() {
 
       <SeccionLegal titulo="Tus derechos">
         <p>
-          Podés pedir acceder a tus datos, corregirlos o eliminarlos en cualquier momento, escribiendo
-          a{" "}
+          Puedes eliminar tu cuenta tú mismo desde la app. Para acceder a tus datos o corregirlos, o
+          si no puedes entrar a la app, escribe a{" "}
           <a href={`mailto:${CORREO_CONTACTO}`} className="text-text-accent underline">
             {CORREO_CONTACTO}
           </a>

@@ -102,8 +102,8 @@ export function ContenidoTerminos() {
 
       <SeccionLegal titulo="Eliminar tu cuenta">
         <p>
-          Puedes pedir la eliminación de tu cuenta cuando quieras. En la página «Eliminar cuenta»,
-          disponible en tu perfil, se explica cómo hacerlo y qué se borra.
+          Puedes eliminar tu cuenta cuando quieras desde Perfil › ⓘ › Eliminar mi cuenta, con tu
+          contraseña. La página «Eliminar cuenta» explica qué se borra y qué se conserva.
         </p>
       </SeccionLegal>
 

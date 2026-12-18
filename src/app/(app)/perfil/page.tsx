@@ -600,7 +600,7 @@ export default function PerfilPage() {
             { texto: "Personas bloqueadas", ruta: "/bloqueados", cuenta: numBloqueados },
             { texto: "Términos y normas de convivencia", ruta: "/terminos", cuenta: null },
             { texto: "Política de privacidad", ruta: "/privacidad", cuenta: null },
-            { texto: "Eliminar mi cuenta", ruta: "/eliminar-cuenta", cuenta: null },
+            { texto: "Eliminar mi cuenta", ruta: "/eliminar-mi-cuenta", cuenta: null },
           ].map((e) => (
             <button
               key={e.ruta}
