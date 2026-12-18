@@ -143,12 +143,15 @@ export default function PostPage() {
   // "auto" para poder encogerse, medir scrollHeight y fijarlo) — corre tanto
   // al escribir como al reabrir el compositor, así que si el borrador viene
   // restaurado de otra pestaña, el cuadro ya aparece con el tamaño correcto.
+  // El título hace lo mismo: crece hacia abajo en vez de esconder lo que no cabe en una línea.
+  const tituloRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    const el = resenaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [resena, mostrarCompose]);
+    for (const el of [tituloRef.current, resenaRef.current]) {
+      if (!el) continue;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [titulo, resena, mostrarCompose]);
   const [ubicacion, setUbicacion] = useState<string | undefined>(undefined);
   const [mostrarSelectorUbicacion, setMostrarSelectorUbicacion] = useState(false);
   const [tipoMedia, setTipoMedia] = useState<"foto" | "video" | null>(null);
@@ -661,14 +664,19 @@ export default function PostPage() {
                 )}
               </div>
 
-              <input
-                type="text"
+              <textarea
+                ref={tituloRef}
                 autoComplete="off"
                 {...noAutofillTitulo}
                 placeholder="Ponle un título (opcional)"
                 value={titulo}
-                onChange={(e) => setTitulo(e.target.value)}
-                className="w-full border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
+                onChange={(e) => setTitulo(e.target.value.replace(/[\r\n]+/g, " "))}
+                onKeyDown={(e) => {
+                  // Es un título: Enter no agrega líneas.
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+                rows={1}
+                className="w-full resize-none overflow-hidden break-words border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
               />
               <textarea
                 ref={resenaRef}
