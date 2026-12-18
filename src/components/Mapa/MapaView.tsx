@@ -1852,6 +1852,8 @@ export function MapaView() {
                 setMenuRoller(false);
                 setLeyendaRoller(true);
               }}
+              filtroReportes={filtroReportes}
+              onFiltroReportes={setFiltroReportes}
               rutas={token && sesion?.id != null ? rutasComunidad : null}
               onFiltros={() => {
                 setMenuRoller(false);
@@ -1862,8 +1864,6 @@ export function MapaView() {
               vista={vistaRoller}
               ocultas={ocultasRoller}
               onOcultas={setOcultasRoller}
-              filtroReportes={filtroReportes}
-              onFiltroReportes={setFiltroReportes}
               leyendaAbierta={leyendaRoller}
               onLeyenda={setLeyendaRoller}
             />
