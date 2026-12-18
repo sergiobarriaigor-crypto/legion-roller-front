@@ -21,6 +21,7 @@ import { SEG_MUSICA_CARRUSEL, esVideoUrl, textoDuracion } from "@/lib/carrusel";
 import { CANCIONES_HISTORIA } from "@/lib/musicaHistorias";
 import type { EtiquetaPost } from "@/lib/posts";
 import { useEnSegundoPlano } from "@/lib/segundoPlano";
+import { reclamarSonido, soltarSonido } from "@/lib/sonidoUnico";
 import { urlConPrimerCuadro } from "@/lib/videoMiniatura";
 
 // Formatos que acepta Instagram: de vertical 3:4 a horizontal 1,91:1.
@@ -31,8 +32,6 @@ const ZOOM_MAXIMO = 4;
 const MS_DOBLE_TOQUE = 320;
 const PX_DOBLE_TOQUE = 40;
 
-// La canción que suena ahora: al empezar otra, esta se detiene.
-let musicaActiva: HTMLAudioElement | null = null;
 
 function MedioVideo({
   url,
@@ -66,13 +65,19 @@ function MedioVideo({
     if (!video) return;
     video.muted = !conSonido;
     if (activo && visible && !enSegundoPlano) {
-      video.play().catch(() => {
-        // El sistema no dejó reproducir con sonido sin un toque: sigue en silencio.
-        if (!video.muted) return;
-        video.muted = true;
-        onSonidoBloqueado();
-        video.play().catch(() => {});
-      });
+      video.play().then(
+        () => {
+          // Con sonido: lo que sonaba antes (otro video, otra música) se detiene o se silencia.
+          if (!video.muted) reclamarSonido(video, onSonidoBloqueado);
+        },
+        () => {
+          // El sistema no dejó reproducir con sonido sin un toque: sigue en silencio.
+          if (!video.muted) return;
+          video.muted = true;
+          onSonidoBloqueado();
+          video.play().catch(() => {});
+        },
+      );
     } else {
       video.pause();
     }
@@ -181,7 +186,7 @@ export function CarruselMedios({
     const audio = audioRef.current;
     return () => {
       audio?.pause();
-      if (musicaActiva === audio) musicaActiva = null;
+      if (audio) soltarSonido(audio);
     };
   }, []);
 
@@ -192,17 +197,16 @@ export function CarruselMedios({
       audio.pause();
       return;
     }
-    if (musicaActiva && musicaActiva !== audio) musicaActiva.pause();
+    // Empieza esta canción: lo que sonaba antes (otra música, un video) se detiene.
+    reclamarSonido(audio, () => audio.pause());
     if (audio.currentTime < inicioMusica || audio.currentTime >= inicioMusica + SEG_MUSICA_CARRUSEL) {
       audio.currentTime = inicioMusica;
     }
     setConSonido(false);
-    audio.play().then(
-      () => {
-        musicaActiva = audio;
-      },
-      () => setSonandoMusica(false)
-    );
+    audio.play().catch(() => {
+      soltarSonido(audio);
+      setSonandoMusica(false);
+    });
   }
 
   // Suena un fragmento de la canción y vuelve a empezar desde el segundo elegido.
