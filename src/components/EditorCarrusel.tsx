@@ -791,7 +791,7 @@ export function EditorCarrusel({
             if (e.key === "Enter") e.preventDefault();
           }}
           rows={1}
-          className="w-full resize-none overflow-hidden break-words border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
+          className="w-full shrink-0 resize-none overflow-hidden break-words border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
         />
         <textarea
           ref={resenaRef}
@@ -801,7 +801,7 @@ export function EditorCarrusel({
           value={resena}
           onChange={(e) => setResena(e.target.value)}
           rows={3}
-          className="w-full resize-none overflow-hidden bg-transparent px-0.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+          className="w-full shrink-0 resize-none overflow-hidden bg-transparent px-0.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
         />
         {editando && (
           <p className="text-xs text-text-muted">
