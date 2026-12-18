@@ -173,6 +173,16 @@ export function EditorCarrusel({
   const arrastrando = fantasma?.id ?? null;
   const noAutofillTitulo = useNoAutofill();
   const noAutofillResena = useNoAutofill();
+  // Título y texto crecen hacia abajo con lo que se escribe, en vez de esconder lo que no cabe.
+  const tituloRef = useRef<HTMLTextAreaElement>(null);
+  const resenaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    for (const el of [tituloRef.current, resenaRef.current]) {
+      if (!el) continue;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [titulo, resena]);
   const inputRef = useRef<HTMLInputElement>(null);
   const rejillaRef = useRef<HTMLDivElement>(null);
   const cuerpoRef = useRef<HTMLDivElement>(null);
@@ -769,23 +779,29 @@ export function EditorCarrusel({
           </p>
         )}
 
-        <input
-          type="text"
+        <textarea
+          ref={tituloRef}
           autoComplete="off"
           {...noAutofillTitulo}
           placeholder="Ponle un título"
           value={titulo}
-          onChange={(e) => setTitulo(e.target.value)}
-          className="w-full border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
+          onChange={(e) => setTitulo(e.target.value.replace(/[\r\n]+/g, " "))}
+          onKeyDown={(e) => {
+            // Es un título: Enter no agrega líneas.
+            if (e.key === "Enter") e.preventDefault();
+          }}
+          rows={1}
+          className="w-full resize-none overflow-hidden break-words border-b border-border bg-transparent px-0.5 pb-2 text-xl font-extrabold text-text-primary outline-none placeholder:text-text-muted"
         />
         <textarea
+          ref={resenaRef}
           autoComplete="off"
           {...noAutofillResena}
           placeholder="Cuéntanos tu experiencia..."
           value={resena}
           onChange={(e) => setResena(e.target.value)}
           rows={3}
-          className="w-full resize-none bg-transparent px-0.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+          className="w-full resize-none overflow-hidden bg-transparent px-0.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
         />
         {editando && (
           <p className="text-xs text-text-muted">
