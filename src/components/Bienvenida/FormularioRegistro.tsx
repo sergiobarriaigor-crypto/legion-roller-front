@@ -5,6 +5,9 @@ import { apiPost, ApiError } from "@/lib/api";
 import { ImageUploadCrop } from "@/components/ImageUploadCrop";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { SelectorCiudad } from "./SelectorCiudad";
+import { HojaLegal } from "@/components/Legal/HojaLegal";
+import { ContenidoTerminos } from "@/components/Legal/ContenidoTerminos";
+import { ContenidoPrivacidad } from "@/components/Legal/ContenidoPrivacidad";
 
 interface Props {
   onVolver: () => void;
@@ -119,6 +122,8 @@ export function FormularioRegistro({ onVolver }: Props) {
   const [confirmarClave, setConfirmarClave] = useState("");
   const [mostrarClave, setMostrarClave] = useState(false);
   const [fotoUrl, setFotoUrl] = useState("");
+  const [acepta, setAcepta] = useState(false);
+  const [hojaLegal, setHojaLegal] = useState<"terminos" | "privacidad" | null>(null);
 
   const mesRef = useRef<HTMLInputElement>(null);
   const anioRef = useRef<HTMLInputElement>(null);
@@ -164,7 +169,8 @@ export function FormularioRegistro({ onVolver }: Props) {
     !erroresCampos.correo &&
     !erroresCampos.ciudad &&
     !erroresCampos.clave &&
-    !erroresCampos.confirmarClave;
+    !erroresCampos.confirmarClave &&
+    acepta;
 
   // Lo que todavía falta en el paso 2, para decirlo junto al botón.
   const faltaPaso2: string[] = [];
@@ -173,6 +179,7 @@ export function FormularioRegistro({ onVolver }: Props) {
   if (!claveTieneLongitud(clave)) faltaPaso2.push("8 caracteres en la contraseña");
   if (!claveTieneMayuscula(clave)) faltaPaso2.push("una mayúscula en la contraseña");
   if (erroresCampos.confirmarClave) faltaPaso2.push("repetir la contraseña");
+  if (!acepta) faltaPaso2.push("aceptar los términos");
 
   function irAPaso2() {
     setTocado((prev) => ({ ...prev, nombre: true, fechaNacimiento: true, fotoUrl: true }));
@@ -501,6 +508,37 @@ export function FormularioRegistro({ onVolver }: Props) {
             )}
           </label>
 
+          <div className="flex items-start gap-3 rounded-app border border-border bg-surface-2 px-3 py-3">
+            <input
+              id="acepta-terminos"
+              type="checkbox"
+              checked={acepta}
+              onChange={(e) => setAcepta(e.target.checked)}
+              className="mt-0.5 h-5 w-5 flex-none accent-fill-primary"
+            />
+            <p className="text-[13px] leading-snug text-text-secondary">
+              <label htmlFor="acepta-terminos" className="text-text-primary">
+                He leído y acepto los{" "}
+              </label>
+              <button
+                type="button"
+                onClick={() => setHojaLegal("terminos")}
+                className="text-text-accent underline"
+              >
+                Términos y normas de convivencia
+              </button>{" "}
+              y la{" "}
+              <button
+                type="button"
+                onClick={() => setHojaLegal("privacidad")}
+                className="text-text-accent underline"
+              >
+                Política de privacidad
+              </button>
+              .
+            </p>
+          </div>
+
           {errorFinal && <p className="text-xs text-fill-warning">{errorFinal}</p>}
 
           <div className="flex gap-2">
@@ -525,6 +563,17 @@ export function FormularioRegistro({ onVolver }: Props) {
             </p>
           )}
         </>
+      )}
+
+      {hojaLegal === "terminos" && (
+        <HojaLegal titulo="Términos y normas de convivencia" onCerrar={() => setHojaLegal(null)}>
+          <ContenidoTerminos />
+        </HojaLegal>
+      )}
+      {hojaLegal === "privacidad" && (
+        <HojaLegal titulo="Política de privacidad" onCerrar={() => setHojaLegal(null)}>
+          <ContenidoPrivacidad />
+        </HojaLegal>
       )}
     </form>
   );
