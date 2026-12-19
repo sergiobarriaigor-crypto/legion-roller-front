@@ -1,6 +1,24 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { apiPost, apiDelete } from "./api";
+
+// Plugin local de la app Android (AvisosNativosPlugin.java): solo existe en la
+// versión de la app que arma ella misma los avisos (foto, cuadro de color,
+// agrupado). Las versiones anteriores no lo tienen y responden que no está
+// implementado: ahí el servidor sigue mandando el aviso de siempre.
+interface AvisosNativosPlugin {
+  estado(): Promise<{ version: number }>;
+}
+const AvisosNativos = registerPlugin<AvisosNativosPlugin>("AvisosNativos");
+
+async function appArmaAvisos(): Promise<boolean> {
+  try {
+    const { version } = await AvisosNativos.estado();
+    return version >= 1;
+  } catch {
+    return false;
+  }
+}
 
 // Contraparte nativa de lib/push.ts (Web Push/VAPID). En la app Android
 // empaquetada con Capacitor no existe Service Worker ni PushManager -- el
@@ -74,7 +92,11 @@ export async function suscribirPushNativo(token: string | null, esAdmin = false)
       console.log("[push-nativo] token FCM recibido:", resultado.value.slice(0, 12) + "...");
       localStorage.setItem(CLAVE_ULTIMO_TOKEN, resultado.value);
       try {
-        await apiPost("/notificaciones-push/token-nativo", { token: resultado.value }, token);
+        await apiPost(
+          "/notificaciones-push/token-nativo",
+          { token: resultado.value, avisosNativos: await appArmaAvisos() },
+          token,
+        );
         console.log("[push-nativo] token enviado al backend OK");
       } catch (e) {
         console.error("[push-nativo] fallo enviando token al backend:", e);
