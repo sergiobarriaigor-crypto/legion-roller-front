@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { apiPost, ApiError } from "@/lib/api";
 import { ImageUploadCrop } from "@/components/ImageUploadCrop";
 import { useNoAutofill } from "@/lib/useNoAutofill";
+import { MENSAJE_EDAD_MINIMA, cumpleEdadMinima } from "@/lib/edadMinima";
 import { SelectorCiudad } from "./SelectorCiudad";
 import { HojaLegal } from "@/components/Legal/HojaLegal";
 import { ContenidoTerminos } from "@/components/Legal/ContenidoTerminos";
@@ -141,6 +142,8 @@ export function FormularioRegistro({ onVolver }: Props) {
 
   const fecha = useMemo(() => fechaDesdePartes(dia, mes, anio), [dia, mes, anio]);
   const fechaVacia = !dia && !mes && !anio;
+  // Verde (✓) solo si la fecha existe Y cumple la edad mínima.
+  const fechaOk = !!fecha && cumpleEdadMinima(fecha.iso);
 
   const erroresCampos = useMemo(() => {
     let errorFecha = "";
@@ -149,6 +152,8 @@ export function FormularioRegistro({ onVolver }: Props) {
       else if (!dia || !mes || anio.length !== 4)
         errorFecha = "Completa día, mes y año (el año con 4 números).";
       else errorFecha = "Esa fecha no existe o es futura. Revísala.";
+    } else if (!cumpleEdadMinima(fecha.iso)) {
+      errorFecha = MENSAJE_EDAD_MINIMA;
     }
     return {
       nombre: nombre.trim().length === 0 ? "Ingresa tu nombre o apodo." : "",
@@ -349,7 +354,7 @@ export function FormularioRegistro({ onVolver }: Props) {
                     setDia(v);
                     if (v.length === 2) mesRef.current?.focus();
                   }}
-                  className={`${CLASE_CAMPO} text-center ${bordeCampo(!!fecha)}`}
+                  className={`${CLASE_CAMPO} text-center ${bordeCampo(fechaOk)}`}
                 />
                 <small className="mt-0.5 block text-center text-[11px] text-text-secondary">Día</small>
               </div>
@@ -370,7 +375,7 @@ export function FormularioRegistro({ onVolver }: Props) {
                   onKeyDown={(e) => {
                     if (e.key === "Backspace" && !mes) diaRef.current?.focus();
                   }}
-                  className={`${CLASE_CAMPO} text-center ${bordeCampo(!!fecha)}`}
+                  className={`${CLASE_CAMPO} text-center ${bordeCampo(fechaOk)}`}
                 />
                 <small className="mt-0.5 block text-center text-[11px] text-text-secondary">Mes</small>
               </div>
@@ -387,13 +392,15 @@ export function FormularioRegistro({ onVolver }: Props) {
                   onKeyDown={(e) => {
                     if (e.key === "Backspace" && !anio) mesRef.current?.focus();
                   }}
-                  className={`${CLASE_CAMPO} text-center ${bordeCampo(!!fecha)}`}
+                  className={`${CLASE_CAMPO} text-center ${bordeCampo(fechaOk)}`}
                 />
                 <small className="mt-0.5 block text-center text-[11px] text-text-secondary">Año</small>
               </div>
             </div>
-            {fecha ? (
+            {fecha && fechaOk ? (
               <p className="text-[13px] font-semibold text-fill-success">✓ {fecha.texto}</p>
+            ) : fecha ? (
+              <p className="text-xs text-text-secondary">{fecha.texto}</p>
             ) : (
               <p className="text-xs text-text-secondary">Escribe los números. Ejemplo: 15 · 03 · 1990</p>
             )}

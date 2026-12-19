@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "Política de privacidad de la app Legión Roller: qué datos recopilamos, para qué los usamos y cómo los protegemos.",
 };
 
-const ULTIMA_ACTUALIZACION = "18 de diciembre de 2026";
+const ULTIMA_ACTUALIZACION = "19 de diciembre de 2026";
 
 export default function PoliticaPrivacidadPage() {
   return (

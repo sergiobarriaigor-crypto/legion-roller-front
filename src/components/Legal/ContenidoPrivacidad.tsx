@@ -192,9 +192,17 @@ export function ContenidoPrivacidad() {
 
       <SeccionLegal titulo="Menores de edad">
         <p>
-          Legión Roller es un grupo/club, y algunos de sus integrantes pueden ser menores de edad con
-          el conocimiento de un adulto responsable del grupo. No recopilamos deliberadamente datos de
-          niños fuera de ese contexto de club.
+          Legión Roller no está dirigida a menores de 16 años. Para registrarte pedimos tu fecha de
+          nacimiento y no aceptamos cuentas de personas menores de esa edad. No recopilamos
+          deliberadamente datos de menores de 16 años: si nos enteramos de que una cuenta pertenece
+          a alguien menor de esa edad, la eliminamos junto con sus datos.
+        </p>
+        <p>
+          Si crees que una persona menor de 16 años está usando la app, escríbenos a{" "}
+          <a href={`mailto:${CORREO_CONTACTO}`} className="text-text-accent underline">
+            {CORREO_CONTACTO}
+          </a>
+          .
         </p>
       </SeccionLegal>
 
