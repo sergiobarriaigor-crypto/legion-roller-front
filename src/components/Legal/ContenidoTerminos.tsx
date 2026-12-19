@@ -2,7 +2,7 @@ import { SeccionLegal } from "./SeccionLegal";
 
 const CORREO_CONTACTO = "sergio.barria.igor@gmail.com";
 
-export const ACTUALIZACION_TERMINOS = "18 de diciembre de 2026";
+export const ACTUALIZACION_TERMINOS = "19 de diciembre de 2026";
 
 // Términos y normas de convivencia. Lo usan la página /terminos y la ventana que se abre desde
 // el registro.
@@ -22,7 +22,7 @@ export function ContenidoTerminos() {
         </p>
         <p>
           Tu registro lo revisa y aprueba un administrador. Usa datos reales y una sola cuenta por
-          persona. Si eres menor de edad, debes contar con el conocimiento de un adulto responsable.
+          persona. Debes tener al menos 16 años para usar la app.
         </p>
       </SeccionLegal>
 
