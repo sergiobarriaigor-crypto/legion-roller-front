@@ -19,8 +19,8 @@ import { hayGrabacionActiva, hayRecuperacionEnCurso, obtenerGrabacionActiva } fr
 import { notificarme } from "./push";
 import { suscribirseASegundoPlano } from "./segundoPlano";
 
-// En prueba: solo para administradores. Para abrirlo a todos, devolver siempre true.
-export const conAvisoAhorro = (rol: string | undefined) => rol === "admin";
+// Todos los que tienen cuenta; un visitante no graba rutas.
+export const conAvisoAhorro = (rol: string | undefined) => rol !== undefined && rol !== "visitante";
 
 export interface EstadoAhorro {
   activo: boolean; // el celular tiene el ahorro activado ahora
