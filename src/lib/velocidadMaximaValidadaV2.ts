@@ -1,88 +1,102 @@
-// V2 -- velocidad máxima CREÍBLE de un recorrido, sin pasar por
-// clasificarTramos() (geo.ts, sin tocar) ni por sus capas dt<2s / mediana
-// de racha, ya demostradas incompatibles con movimiento vehicular real
-// (ver diagnóstico ruta 99: velocidadMaximaConPunto() reportaba 84 km/h
-// -- calculado sobre los 50 puntos decimados de misRecorridos(), y aun
-// sobre los 762 puntos completos quedaba en 88.1 -- cuando la velocidad
-// implícita real llegaba a ~143 km/h).
+// Velocidad máxima CREÍBLE de un recorrido: la mayor velocidad SOSTENIDA, no el
+// pico de un único tramo entre dos puntos.
 //
-// Objetivo distinto al de clasificacionTrazadoV2.ts (ese decide qué
-// dibuja el trazado del Video 2D; este solo busca UN número: la mayor
-// velocidad implícita que se pueda dar por real). Por eso el criterio acá
-// es más conservador: un tramo solo cuenta para la máxima si se puede
-// CONFIRMAR positivamente con el punto siguiente -- ni "ambiguo" ni "sin
-// vecino para confirmar" alcanzan (a diferencia del trazado, donde lo
-// ambiguo se deja sin cortar).
+// Por qué no un solo tramo (reporte de usuarios del 28-12-2026, comprobado con
+// 127 recorridos reales): varias grabaciones antiguas guardaron ráfagas de
+// puntos con casi la misma hora (la hora de ENTREGA, no la de la lectura del
+// GPS). Metros reales divididos por milisegundos daban cifras como
+// 676.287 km/h, y el punto siguiente, de la misma ráfaga, las "confirmaba".
 //
-// Mismo patrón A->B->C ya validado en gpsV2/pipeline.ts
-// (procesarCandidatoPendiente) y en clasificacionTrazadoV2.ts: sin techo
-// fijo de velocidad que rechace por sí solo -- se evalúa cada candidato,
-// de mayor a menor velocidad implícita, hasta encontrar uno confirmado:
-//   - Si C converge cerca de A, B fue un rebote -- se descarta, se prueba
-//     el siguiente candidato (evidencia fuerte, prioridad sobre lo
-//     siguiente).
-//   - Si B->C mantiene un ritmo del mismo orden que A->B, es aceleración
-//     real sostenida -- ese candidato es la máxima creíble.
-//   - Si no se cumple ninguna de las dos (ambiguo) o no hay punto C para
-//     confirmar (candidato pegado al final del recorrido), se descarta
-//     igual -- se prueba el siguiente.
+// Criterio actual:
+//   1. Cada ráfaga (puntos dentro de AGRUPAR_SEG) cuenta como un solo punto: el
+//      último, que es el que corresponde a la hora guardada.
+//   2. Se recorren ventanas de al menos TRAMOS_MINIMOS tramos y VENTANA_MIN_SEG
+//      segundos. La velocidad de la ventana es la MEDIANA de sus tramos: un
+//      salto suelto del GPS no puede decidirla.
+//   3. Una ventana por sobre TECHO_KMH no es patinaje y se descarta.
+//
+// Costo conocido y aceptado: un pique muy corto (menos de unos 10 s) sale más
+// bajo que su pico instantáneo.
+//
+// `puntos` nunca se modifica: distancia, trazado y grabación no dependen de esto.
 import { distanciaHaversineKm, type PuntoGps } from "@/lib/geo";
 
-const RADIO_CONVERGENCIA_KM = 0.05; // mismo valor que CONVERGENCIA_RADIO_KM en gpsV2/constantes.ts
-const FACTOR_MANTIENE_RITMO = 0.5; // mismo factor que gpsV2/pipeline.ts (ritmoSiguiente >= ritmoSalto * 0.5)
+const AGRUPAR_SEG = 2; // mismo valor que DT_MINIMO_CONFIABLE_SEG en geo.ts
+const TRAMOS_MINIMOS = 5;
+const VENTANA_MIN_SEG = 12;
+const TECHO_KMH = 115; // mismo valor que KMH_SALTO_SOSPECHOSO en grabacionGps.ts
 
 export interface VelocidadMaximaValidadaV2 {
   kmh: number;
-  indice: number; // indice en `puntos` del extremo B del tramo A->B ganador, -1 si no hay ninguno confirmable
+  indice: number; // índice en `puntos` donde se alcanzó, -1 si no se pudo calcular
   punto: PuntoGps | null;
 }
 
-function kmh(a: PuntoGps, b: PuntoGps): number {
-  const dtSeg = (b.timestamp - a.timestamp) / 1000;
-  if (dtSeg <= 0) return Infinity;
-  return (distanciaHaversineKm(a, b) / dtSeg) * 3600;
+interface Tramo {
+  kmh: number;
+  indice: number; // índice en `puntos` del extremo final del tramo
 }
 
-function convergen(a: PuntoGps, b: PuntoGps): boolean {
-  return distanciaHaversineKm(a, b) <= RADIO_CONVERGENCIA_KM;
-}
-
-// ¿El tramo A->B (A=puntos[i-1], B=puntos[i]) es un movimiento real
-// confirmado por el punto siguiente? Requiere que exista puntos[i+1].
-function esTramoCreible(puntos: PuntoGps[], i: number): boolean {
-  if (i + 1 >= puntos.length) return false; // sin C, no hay como confirmar -- no cuenta
-  const A = puntos[i - 1];
-  const B = puntos[i];
-  const C = puntos[i + 1];
-
-  // Prioridad: volvioAlOrigen se evalúa primero (mismo motivo que en
-  // clasificacionTrazadoV2.ts -- evaluar "mantieneRitmo" antes daría falso
-  // positivo en un rebote real, porque volver de B a C también implica
-  // velocidad alta).
-  if (convergen(A, C)) return false; // rebote confirmado
-
-  const kmhAB = kmh(A, B);
-  const kmhBC = kmh(B, C);
-  return kmhBC >= kmhAB * FACTOR_MANTIENE_RITMO; // sostenido -- creible
-}
-
-// Recorre TODOS los tramos con dt>0, de mayor a menor velocidad implícita,
-// y devuelve el primero que se pueda confirmar como movimiento real. Sin
-// techo de velocidad que rechace nada por sí solo -- cualquier velocidad,
-// por alta que sea, puede ganar si el contexto la confirma.
-export function velocidadMaximaValidadaV2(puntos: PuntoGps[]): VelocidadMaximaValidadaV2 {
-  const candidatos: { i: number; kmh: number }[] = [];
-  for (let i = 1; i < puntos.length; i++) {
-    const dtSeg = (puntos[i].timestamp - puntos[i - 1].timestamp) / 1000;
-    if (dtSeg <= 0) continue; // sin "por segundo" real, no es un dato de velocidad valido
-    candidatos.push({ i, kmh: kmh(puntos[i - 1], puntos[i]) });
-  }
-  candidatos.sort((a, b) => b.kmh - a.kmh);
-
-  for (const candidato of candidatos) {
-    if (esTramoCreible(puntos, candidato.i)) {
-      return { kmh: candidato.kmh, indice: candidato.i, punto: puntos[candidato.i] };
+// Índices (en `puntos`) que quedan después de juntar las ráfagas. El primer
+// punto del recorrido siempre se conserva.
+function agruparRafagas(puntos: PuntoGps[]): number[] {
+  const indices: number[] = [];
+  let inicioGrupoMs = 0;
+  for (let i = 0; i < puntos.length; i++) {
+    const t = puntos[i].timestamp;
+    if (indices.length > 0) {
+      if (t < puntos[indices[indices.length - 1]].timestamp) continue; // hora hacia atrás
+      if (t - inicioGrupoMs < AGRUPAR_SEG * 1000) {
+        if (indices.length > 1) indices[indices.length - 1] = i;
+        continue;
+      }
     }
+    indices.push(i);
+    inicioGrupoMs = t;
   }
-  return { kmh: 0, indice: -1, punto: null };
+  return indices;
+}
+
+function tramoMediano(tramos: Tramo[]): Tramo {
+  const orden = [...tramos].sort((a, b) => a.kmh - b.kmh);
+  return orden[Math.floor((orden.length - 1) / 2)];
+}
+
+export function velocidadMaximaValidadaV2(puntos: PuntoGps[]): VelocidadMaximaValidadaV2 {
+  const indices = agruparRafagas(puntos);
+  const tramos: Tramo[] = [];
+  const segundos: number[] = [];
+  for (let k = 1; k < indices.length; k++) {
+    const a = puntos[indices[k - 1]];
+    const b = puntos[indices[k]];
+    const dtSeg = (b.timestamp - a.timestamp) / 1000;
+    if (dtSeg <= 0) continue;
+    tramos.push({ kmh: (distanciaHaversineKm(a, b) / dtSeg) * 3600, indice: indices[k] });
+    segundos.push(dtSeg);
+  }
+
+  let mejor: Tramo | null = null;
+  const considerar = (ventana: Tramo[]) => {
+    const candidato = tramoMediano(ventana);
+    if (candidato.kmh <= TECHO_KMH && (!mejor || candidato.kmh > mejor.kmh)) mejor = candidato;
+  };
+
+  let huboVentana = false;
+  for (let i = 0; i < tramos.length; i++) {
+    let fin = i;
+    let duracion = 0;
+    while (fin < tramos.length && (fin - i < TRAMOS_MINIMOS || duracion < VENTANA_MIN_SEG)) {
+      duracion += segundos[fin];
+      fin++;
+    }
+    if (fin - i < TRAMOS_MINIMOS || duracion < VENTANA_MIN_SEG) break;
+    huboVentana = true;
+    considerar(tramos.slice(i, fin));
+  }
+  // Recorrido demasiado corto para una ventana completa: vale todo lo que hay.
+  if (!huboVentana && tramos.length > 0) considerar(tramos);
+
+  const ganador = mejor as Tramo | null;
+  if (!ganador) return { kmh: 0, indice: -1, punto: null };
+  return { kmh: ganador.kmh, indice: ganador.indice, punto: puntos[ganador.indice] };
 }
