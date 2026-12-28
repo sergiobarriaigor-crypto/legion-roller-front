@@ -63,6 +63,9 @@ import { PatinadoresActivosPanel } from "@/components/Mapa/PatinadoresActivosPan
 import { MisRutasPanel } from "@/components/Mapa/MisRutasPanel";
 import { ControlDescanso } from "@/components/Mapa/ControlDescanso";
 import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
+import { CintaAhorroEnergia, VentanaAhorroEnergia } from "@/components/Mapa/AvisoAhorroEnergia";
+import { cancelarRevisionPrevia, conAvisoAhorro, revisarAhorroAntesDeGrabar } from "@/lib/ahorroEnergia";
+import { suscribirseASegundoPlano } from "@/lib/segundoPlano";
 import { PanelMapaAmpliado } from "@/components/Mapa/PanelMapaAmpliado";
 import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
@@ -780,6 +783,7 @@ export function MapaView() {
       return;
     }
 
+    cancelarRevisionPrevia();
     iniciarGrabacionGps(modo, mapeadoRef.current, () =>
       setErrorGeo("No se pudo obtener tu ubicación (revisa los permisos)."),
     );
@@ -879,6 +883,17 @@ export function MapaView() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modo]);
+
+  // Sin una ruta en curso, averigua si el celular tiene el ahorro de energía
+  // activado, para avisar apenas se empiece a grabar (ver lib/ahorroEnergia.ts).
+  const avisaAhorro = conAvisoAhorro(sesion?.rol);
+  useEffect(() => {
+    if (modo || guardando || !avisaAhorro) return;
+    void revisarAhorroAntesDeGrabar();
+    return suscribirseASegundoPlano((oculta) => {
+      if (!oculta) void revisarAhorroAntesDeGrabar();
+    });
+  }, [modo, guardando, avisaAhorro]);
 
   // Ver quién más está patinando ahora (polling cada 15s).
   useEffect(() => {
@@ -1048,6 +1063,7 @@ export function MapaView() {
     // idempotente, así que cuando el efecto de [modo] corra después con este
     // mismo modo ya asignado, su propio llamado no hace nada de más.
     reiniciarDescansos();
+    cancelarRevisionPrevia();
     iniciarGrabacionGps(nuevoModo, false, () =>
       setErrorGeo("No se pudo obtener tu ubicación (revisa los permisos)."),
     );
@@ -1999,6 +2015,12 @@ export function MapaView() {
           </button>
         </div>
 
+        {pantallaCompleta && modo && (
+          <CintaAhorroEnergia
+            className={`absolute right-12 top-[calc(0.5rem+env(safe-area-inset-top))] z-[998] bg-page-bg/90 ${capaMapa === "roller" ? "left-14" : "left-2"}`}
+          />
+        )}
+
         {pantallaCompleta && (
           <PanelMapaAmpliado key={modo ?? "sin-modo"} km={modo ? distanciaActualKm : null}>
             {mensaje && (
@@ -2042,6 +2064,8 @@ export function MapaView() {
           </PanelMapaAmpliado>
         )}
       </div>
+
+      {!pantallaCompleta && modo && <CintaAhorroEnergia className="bg-bg-accent" />}
 
       {!pantallaCompleta && emergenciasActivas.length > 0 && (
         <div className="card -mx-4 border-fill-warning bg-red-700/10 px-3 py-3 text-xs text-fill-warning">
@@ -2324,6 +2348,9 @@ export function MapaView() {
           </div>
         </div>
       )}
+
+      {/* Después de las preguntas del recorrido, nunca encima de ellas. */}
+      {modo && !mostrarPreguntaMapeo && candidatasRodada.length === 0 && <VentanaAhorroEnergia />}
 
       {candidatasRodada.length === 1 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">

@@ -12,6 +12,7 @@ import { CintaVideoRecorrido } from "@/components/CintaVideoRecorrido";
 import { PausarMediosAlSalir } from "@/components/PausarMediosAlSalir";
 import { EmergenciaBanner } from "@/components/EmergenciaBanner";
 import { SwipeNavigator } from "@/components/SwipeNavigator";
+import { VigilanteAhorroEnergia } from "@/components/VigilanteAhorroEnergia";
 import { useSession } from "@/context/SessionContext";
 import { BorradorPostProvider } from "@/context/BorradorPostContext";
 import { ChatHeaderProvider } from "@/context/ChatHeaderContext";
@@ -143,6 +144,7 @@ export default function AppGroupLayout({
         {sesion.rol !== "visitante" && <AvisosFinRecorrido />}
         <AvisoSalirApp />
         {sesion.rol !== "visitante" && <AbrirAviso />}
+        {sesion.rol !== "visitante" && <VigilanteAhorroEnergia />}
         <PausarMediosAlSalir />
         {sesion.rol !== "visitante" && <AvisoAdvertencia />}
       </div>
