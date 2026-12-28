@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { apiPost, apiDelete } from "./api";
 
@@ -72,6 +72,9 @@ export function estaSuscritoNativo(): boolean {
   return Capacitor.isNativePlatform() && localStorage.getItem(CLAVE_ULTIMO_TOKEN) !== null;
 }
 
+// Oyentes del registro en curso (ver suscribirPushNativo).
+let oyentesRegistro: PluginListenerHandle[] = [];
+
 export async function suscribirPushNativo(token: string | null, esAdmin = false): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false;
 
@@ -84,8 +87,15 @@ export async function suscribirPushNativo(token: string | null, esAdmin = false)
   // Si esta función ya se llamó antes en esta misma sesión de la app (p.
   // ej. el usuario tocó la campanita más de una vez), hay que sacar los
   // oyentes viejos antes de agregar los nuevos -- si no, cada "registration"
-  // futuro dispara todos los oyentes acumulados a la vez.
-  await PushNotifications.removeAllListeners();
+  // futuro dispara todos los oyentes acumulados a la vez. Solo los propios:
+  // removeAllListeners() también borraría el que abre el aviso al tocarlo
+  // (components/AbrirAviso.tsx).
+  const viejos = oyentesRegistro;
+  oyentesRegistro = [];
+  await Promise.all(viejos.map((oyente) => oyente.remove()));
+  const recordar = (oyente: PluginListenerHandle) => {
+    oyentesRegistro.push(oyente);
+  };
 
   return new Promise((resolve) => {
     PushNotifications.addListener("registration", async (resultado) => {
@@ -102,11 +112,11 @@ export async function suscribirPushNativo(token: string | null, esAdmin = false)
         console.error("[push-nativo] fallo enviando token al backend:", e);
       }
       resolve(true);
-    });
+    }).then(recordar);
     PushNotifications.addListener("registrationError", (error) => {
       console.error("[push-nativo] registrationError:", JSON.stringify(error));
       resolve(false);
-    });
+    }).then(recordar);
     console.log("[push-nativo] llamando PushNotifications.register()");
     PushNotifications.register();
   });

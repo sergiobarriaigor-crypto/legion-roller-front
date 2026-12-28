@@ -214,7 +214,7 @@ export default function PostPage() {
     if (!postIdParam) return;
     const comentarioIdParam = searchParams.get("comentario");
     const reaccionesParam = searchParams.get("reacciones");
-    const clave = `${postIdParam}:${comentarioIdParam ?? ""}:${reaccionesParam ?? ""}`;
+    const clave = `${postIdParam}:${comentarioIdParam ?? ""}:${reaccionesParam ?? ""}:${searchParams.get("t") ?? ""}`;
     if (ultimoDeepLinkRef.current === clave) return;
     ultimoDeepLinkRef.current = clave;
 

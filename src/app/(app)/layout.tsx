@@ -6,6 +6,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { BottomNav } from "@/components/BottomNav";
 import { AvisosFinRecorrido } from "@/components/AvisosFinRecorrido";
 import { AvisoAdvertencia } from "@/components/AvisoAdvertencia";
+import { AbrirAviso } from "@/components/AbrirAviso";
 import { AvisoSalirApp } from "@/components/AvisoSalirApp";
 import { CintaVideoRecorrido } from "@/components/CintaVideoRecorrido";
 import { PausarMediosAlSalir } from "@/components/PausarMediosAlSalir";
@@ -141,6 +142,7 @@ export default function AppGroupLayout({
         {!enConversacionChat && <BottomNav />}
         {sesion.rol !== "visitante" && <AvisosFinRecorrido />}
         <AvisoSalirApp />
+        {sesion.rol !== "visitante" && <AbrirAviso />}
         <PausarMediosAlSalir />
         {sesion.rol !== "visitante" && <AvisoAdvertencia />}
       </div>

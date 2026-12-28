@@ -209,7 +209,7 @@ export default function ImpulsaPage() {
     const emprendedorIdParam = searchParams.get("emprendedor");
     if (!emprendedorIdParam) return;
     const resenaIdParam = searchParams.get("resena");
-    const clave = `${emprendedorIdParam}:${resenaIdParam ?? ""}`;
+    const clave = `${emprendedorIdParam}:${resenaIdParam ?? ""}:${searchParams.get("t") ?? ""}`;
     if (ultimoDeepLinkRef.current === clave) return;
     ultimoDeepLinkRef.current = clave;
 

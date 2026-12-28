@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { IconHeart, IconHeartFilled } from "@tabler/icons-react";
 import { useSession } from "@/context/SessionContext";
 import { apiGet, apiPost, ApiError } from "@/lib/api";
@@ -52,6 +53,8 @@ function textoVencimiento(p: Publicacion): string | null {
 export default function ComunidadPage() {
   const { sesion } = useSession();
   const token = sesion?.token ?? null;
+  const searchParams = useSearchParams();
+  const irAPublicacionRef = useRef<number | null>(null);
   const puedeInteractuar = sesion?.rol === "usuario" || sesion?.rol === "admin";
   const [publicaciones, setPublicaciones, yaVista] = useRecordado<Publicacion[]>(
     "comunidad",
@@ -111,6 +114,33 @@ export default function ComunidadPage() {
     cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  function irAPublicacionPendiente() {
+    const id = irAPublicacionRef.current;
+    if (id === null) return;
+    const el = document.getElementById(`publicacion-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    irAPublicacionRef.current = null;
+  }
+
+  // Se llegó tocando un aviso (ver AbrirAviso.tsx): trae lo nuevo y baja hasta
+  // la publicación anunciada. Sin número, queda al inicio, donde está la más
+  // reciente.
+  useEffect(() => {
+    const id = Number(searchParams.get("publicacion"));
+    if (!id && !searchParams.get("t")) return;
+    irAPublicacionRef.current = id || null;
+    if (!id) window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // Cuando la publicación pendiente ya está dibujada, baja hasta ella.
+  useEffect(() => {
+    irAPublicacionPendiente();
+  }, [publicaciones, cargando]);
 
   async function reaccionar(publicacionId: number) {
     if (!token) return;
@@ -198,7 +228,8 @@ export default function ComunidadPage() {
         return (
           <div
             key={p.id}
-            className={`card -mx-4 flex flex-col gap-2 px-3 py-4 ${esAlerta ? "border-fill-warning" : ""}`}
+            id={`publicacion-${p.id}`}
+            className={`card -mx-4 flex scroll-mt-4 flex-col gap-2 px-3 py-4 ${esAlerta ? "border-fill-warning" : ""}`}
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wide text-text-accent">

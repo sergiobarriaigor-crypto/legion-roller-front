@@ -75,7 +75,7 @@ export function BarraHistorias() {
     if (!historiaIdParam) return;
     const comentarioIdParam = searchParams.get("comentario");
     const reaccionesParam = searchParams.get("reacciones");
-    const clave = `${historiaIdParam}:${comentarioIdParam ?? ""}:${reaccionesParam ?? ""}`;
+    const clave = `${historiaIdParam}:${comentarioIdParam ?? ""}:${reaccionesParam ?? ""}:${searchParams.get("t") ?? ""}`;
     if (ultimoDeepLinkRef.current === clave) return;
     ultimoDeepLinkRef.current = clave;
 
