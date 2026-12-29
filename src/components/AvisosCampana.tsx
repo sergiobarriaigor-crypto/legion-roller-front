@@ -1,27 +1,35 @@
 "use client";
 
-// Avisos de la campana que no son sociales: video 3D listo, actividades, rutas
+// Avisos de la campana que no son sociales: publicaciones nuevas, video 3D listo, actividades, rutas
 // revisadas y, para el administrador, lo que espera su revisión. Todo sale de
 // consultas que la app ya usaba; qué se vio se recuerda en este teléfono.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
+  IconAlertTriangle,
   IconBuildingStore,
   IconCalendarEvent,
   IconCalendarOff,
   IconClock,
   IconFlag,
   IconMovie,
+  IconPhoto,
   IconRoute,
+  IconShield,
+  IconSpeakerphone,
+  IconStar,
   IconUserPlus,
 } from "@tabler/icons-react";
 import { Avatar } from "@/components/Avatar";
 import { apiGet, ApiError } from "@/lib/api";
+import { estadoInicial, marcarVista, publicacionesNuevas, type PublicacionesVistas } from "@/lib/avisosPublicaciones";
 import { listarMesCalendario, type ItemCalendario } from "@/lib/calendario";
 import { estadoFlyoverPorId } from "@/lib/flyover";
+import { ETIQUETA_TIPO, type Publicacion, type TipoPublicacion } from "@/lib/publicaciones";
 import { colaModeracion } from "@/lib/reportes";
 import { colaRutas, misPublicaciones, type EstadoRuta, type PublicacionMia } from "@/lib/rutasComunidad";
+import { tiempoTranscurrido } from "@/lib/tiempo";
 import { EVENTO_VIDEOS_PEDIDOS, olvidarVideoPedido, videosPedidos } from "@/lib/videosPedidos";
 
 // MisRutasPanel usa Leaflet (necesita el navegador), igual que en BottomNav.
@@ -36,6 +44,7 @@ type Destino =
   | { tipo: "video"; videoId: number; recorridoId: number }
   | { tipo: "agenda"; clave: string; fecha: string }
   | { tipo: "ruta"; rutaId: number; estado: EstadoRuta }
+  | { tipo: "publicacion"; publicacionId: number }
   | { tipo: "admin"; ver: "registro" | "impulsa" | "rutas" | "reportes" };
 
 export interface Aviso {
@@ -66,7 +75,8 @@ export const PRIORIDAD = {
   video: 5,
   ruta: 6,
   manana: 7,
-  social: 8,
+  publicacion: 8,
+  social: 9,
 };
 
 function leer<T>(clave: string, porDefecto: T): T {
@@ -88,6 +98,7 @@ function escribir(clave: string, valor: unknown) {
 
 const claveVistos = (miembroId: number) => `legion-roller:avisos-vistos:${miembroId}`;
 const claveRutas = (miembroId: number) => `legion-roller:rutas-vistas:${miembroId}`;
+const clavePublicaciones = (miembroId: number) => `legion-roller:publicaciones-vistas:${miembroId}`;
 
 function fechaLocal(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -177,6 +188,41 @@ function avisosDeRutas(rutas: PublicacionMia[], miembroId: number): Aviso[] {
   });
 }
 
+// Mismos colores que el aviso que llega al celular (publicaciones.service.ts).
+const MARCA_PUBLICACION: Record<TipoPublicacion, [typeof IconMovie, string]> = {
+  comunicado: [IconSpeakerphone, DORADO],
+  rodada: [IconRoute, VERDE],
+  evento: [IconCalendarEvent, MORADO],
+  resumen: [IconPhoto, DORADO],
+  alerta: [IconAlertTriangle, ROJO],
+  estado_rutas: [IconRoute, AZUL],
+  anuncio: [IconStar, MORADO],
+  consejo: [IconShield, AZUL],
+};
+
+function avisosDePublicaciones(lista: Publicacion[], miembroId: number): Aviso[] {
+  let estado = leer<PublicacionesVistas | null>(clavePublicaciones(miembroId), null);
+  if (!estado) {
+    estado = estadoInicial(lista);
+    escribir(clavePublicaciones(miembroId), estado);
+  }
+  return publicacionesNuevas(lista, estado).map((p) => {
+    const tipo = p.tipo as TipoPublicacion;
+    const [Icono, color] = MARCA_PUBLICACION[tipo] ?? [IconSpeakerphone, DORADO];
+    const cuando = p.fecha ? `${diaCorto(p.fecha)}${p.hora ? ` · ${p.hora}` : ""}` : tiempoTranscurrido(p.createdAt);
+    return {
+      clave: `publicacion:${p.id}`,
+      Icono,
+      color,
+      titulo: ETIQUETA_TIPO[tipo] ?? "Nueva publicación",
+      detalle: `${p.titulo} · ${cuando}`,
+      cantidad: 1,
+      prioridad: PRIORIDAD.publicacion,
+      destino: { tipo: "publicacion" as const, publicacionId: p.id },
+    };
+  });
+}
+
 async function avisosDeVideos(token: string): Promise<Aviso[]> {
   const avisos: Aviso[] = [];
   for (const id of videosPedidos()) {
@@ -238,6 +284,7 @@ export function useAvisos(token: string | null, miembroId: number | null, esAdmi
   const [videos, setVideos] = useState<Aviso[]>([]);
   const [agenda, setAgenda] = useState<Aviso[]>([]);
   const [rutas, setRutas] = useState<Aviso[]>([]);
+  const [publicaciones, setPublicaciones] = useState<Aviso[]>([]);
   const [admin, setAdmin] = useState<Aviso[]>([]);
   const habilitado = !!token && miembroId !== null && activo;
 
@@ -259,6 +306,10 @@ export function useAvisos(token: string | null, miembroId: number | null, esAdmi
       () => {},
     );
     misPublicaciones(token).then((r) => setRutas(avisosDeRutas(r.rutas, miembroId)), () => {});
+    apiGet<Publicacion[]>("/publicaciones", token).then(
+      (l) => setPublicaciones(avisosDePublicaciones(l, miembroId)),
+      () => {},
+    );
     if (esAdmin) avisosDeAdmin(token).then(setAdmin, () => {});
   }, [token, miembroId, esAdmin, habilitado]);
 
@@ -290,10 +341,14 @@ export function useAvisos(token: string | null, miembroId: number | null, esAdmi
       setRutas((l) => l.filter((a) => a.clave !== clave));
       const guardado = leer<Record<string, EstadoRuta>>(claveRutas(miembroId), {});
       escribir(claveRutas(miembroId), { ...guardado, [destino.rutaId]: destino.estado });
+    } else if (destino.tipo === "publicacion") {
+      setPublicaciones((l) => l.filter((a) => a.clave !== clave));
+      const estado = leer<PublicacionesVistas | null>(clavePublicaciones(miembroId), null);
+      if (estado) escribir(clavePublicaciones(miembroId), marcarVista(estado, destino.publicacionId));
     }
   }
 
-  const personales = habilitado ? [...videos, ...agenda, ...rutas] : [];
+  const personales = habilitado ? [...videos, ...agenda, ...rutas, ...publicaciones] : [];
   const deAdmin = habilitado && esAdmin ? admin : [];
   return {
     personales,
@@ -425,6 +480,7 @@ export function useAbrirAviso(token: string | null, avisos: Avisos) {
     else if (destino.tipo === "ruta") setVentana({ recorridoId: null });
     // `t` cambia en cada toque para que la pantalla vuelva a reaccionar.
     else if (destino.tipo === "agenda") router.push(`/perfil?calendario=1&dia=${destino.fecha}&t=${Date.now()}`);
+    else if (destino.tipo === "publicacion") router.push(`/comunidad?publicacion=${destino.publicacionId}&t=${Date.now()}`);
     else router.push(`/admin?ver=${destino.ver}&t=${Date.now()}`);
   }
 
