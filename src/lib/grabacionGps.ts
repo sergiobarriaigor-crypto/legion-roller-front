@@ -122,6 +122,9 @@ let puntoPendienteConfirmar: PuntoGps | null = null;
 // (MapaView) puede estar montada mirando esto a la vez -- no hace falta un
 // pub/sub completo para este caso.
 let callbackPosicionActual: ((pos: PosicionSimple) => void) | null = null;
+// Quienes solo leen cada posición sin depender de la pantalla del mapa (ver
+// emisorPosicion.ts). Si uno falla, la grabación sigue igual.
+const lectoresPosicion = new Set<(pos: PosicionSimple) => void>();
 
 // --- FASE 4.2B -- recuperación de sesión tras crash/reapertura ----------
 // Sesiones clasificadas CERRADA_RECUPERABLE/ORPHAN_RECUPERABLE que
@@ -532,6 +535,13 @@ export function alRecibirPosicion(pos: PosicionSimple): void {
   callbackPosicionActual?.(pos);
   // GPS-06: copia de la lectura para el contador de descanso (solo observa).
   observarLecturaDescanso(pos);
+  lectoresPosicion.forEach((leer) => {
+    try {
+      leer(pos);
+    } catch (err) {
+      log(`lector de posición: fallo -- ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 }
 
 // --- FASE 4.2B -- reconstrucción + reattach de la sesión ACTIVA_NATIVA --
@@ -976,4 +986,13 @@ export function obtenerGrabacionActiva(): EstadoGrabacionGps | null {
 // escucha, nunca crea ni destruye el watcher en sí.
 export function registrarCallbackPosicion(cb: ((pos: PosicionSimple) => void) | null): void {
   callbackPosicionActual = cb;
+}
+
+// Solo lectura: recibe una copia de cada posición mientras se graba, haya o no
+// una pantalla abierta. Devuelve cómo dejar de recibirlas.
+export function suscribirPosicion(leer: (pos: PosicionSimple) => void): () => void {
+  lectoresPosicion.add(leer);
+  return () => {
+    lectoresPosicion.delete(leer);
+  };
 }

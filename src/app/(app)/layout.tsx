@@ -10,6 +10,7 @@ import { AbrirAviso } from "@/components/AbrirAviso";
 import { AvisoSalirApp } from "@/components/AvisoSalirApp";
 import { CintaVideoRecorrido } from "@/components/CintaVideoRecorrido";
 import { PausarMediosAlSalir } from "@/components/PausarMediosAlSalir";
+import { EmisorPosicion } from "@/components/EmisorPosicion";
 import { EmergenciaBanner } from "@/components/EmergenciaBanner";
 import { SwipeNavigator } from "@/components/SwipeNavigator";
 import { VigilanteAhorroEnergia } from "@/components/VigilanteAhorroEnergia";
@@ -145,6 +146,7 @@ export default function AppGroupLayout({
         <AvisoSalirApp />
         {sesion.rol !== "visitante" && <AbrirAviso />}
         {sesion.rol !== "visitante" && <VigilanteAhorroEnergia />}
+        {sesion.rol !== "visitante" && <EmisorPosicion />}
         <PausarMediosAlSalir />
         {sesion.rol !== "visitante" && <AvisoAdvertencia />}
       </div>

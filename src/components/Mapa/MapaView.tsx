@@ -167,16 +167,6 @@ const MAX_RUTAS_MAPEADAS = 10;
 // Mismo patrón de tap-vs-hold que el botón central del bottom-nav.
 const HOLD_MS_CENTRAR = 1500;
 
-// Envío de la posición propia mientras hay movimiento real: antes de esto
-// solo existía el heartbeat de 20s (más abajo), así que quien te veía en el
-// mapa notaba tu posición con hasta 20s de retraso sin importar qué tan
-// rápido te movieras. Con este umbral, mientras patinás de verdad, tu
-// posición llega a los demás casi en el momento -- el heartbeat de 20s sigue
-// existiendo tal cual, para el caso de quedarse quieto (acá nunca se
-// dispara porque la distancia no cambia).
-const INTERVALO_MIN_ENVIO_MS = 3000;
-const DISTANCIA_MIN_ENVIO_KM = 0.01; // ~10m
-
 // Capas de mapa disponibles (botón inferior izquierdo): estándar (OpenStreetMap,
 // ya usado en el resto de la app) y satélite (Esri World Imagery, gratis y sin
 // API key, igual que OpenStreetMap).
@@ -476,7 +466,6 @@ export function MapaView() {
   const [enviandoReconocimiento, setEnviandoReconocimiento] = useState(false);
   const [reconocimientoEnviado, setReconocimientoEnviado] = useState(false);
 
-  const posicionRef = useRef<{ lat: number; lon: number } | null>(null);
   const grabandoRef = useRef(false);
   const inicioGrabacionRef = useRef<number>(0);
   const mapRef = useRef<L.Map | null>(null);
@@ -508,12 +497,6 @@ export function MapaView() {
   // ocurre en este archivo, ver grabacionGps.ts.
   const puntosGrabadosRef = useRef<PuntoGps[]>([]);
   const tokenRef = useRef<string | null>(null);
-  const necesitaEnvioInicialRef = useRef(false);
-  // Envío de la posición propia mientras hay movimiento real (ver comentario
-  // junto a INTERVALO_MIN_ENVIO_MS más abajo) -- independiente del heartbeat
-  // de 20s que ya existe (ese solo evita que expire UbicacionActiva).
-  const ultimoEnvioEnRef = useRef(0);
-  const ultimaPosEnviadaRef = useRef<{ lat: number; lon: number } | null>(null);
   const ultimaPosSignificativaRef = useRef<PuntoGps | null>(null);
   const necesitaCentrarInicialRef = useRef(false);
   // Marca desde cuándo viene un desplazamiento sostenido, para retomar el
@@ -769,9 +752,6 @@ export function MapaView() {
     if (!modo) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setPosicion(null);
-      posicionRef.current = null;
-      ultimoEnvioEnRef.current = 0;
-      ultimaPosEnviadaRef.current = null;
       marcarSiguiendo(false);
       return;
     }
@@ -783,7 +763,6 @@ export function MapaView() {
 
     const manejarPosicion = (pos: PosicionSimple) => {
       const punto = { lat: pos.lat, lon: pos.lon };
-      posicionRef.current = punto;
       setPosicion(punto);
       ultimaPosicionConocida = punto;
       setErrorGeo("");
@@ -796,30 +775,6 @@ export function MapaView() {
       if (estadoActual && estadoActual.puntos !== puntosGrabadosRef.current) {
         puntosGrabadosRef.current = estadoActual.puntos;
         setPuntosGrabados(estadoActual.puntos);
-      }
-
-      if (necesitaEnvioInicialRef.current && tokenRef.current) {
-        necesitaEnvioInicialRef.current = false;
-        apiPost("/mapa/patinando", { ...punto, modo: modoRef.current }, tokenRef.current).catch(() => {});
-        ultimoEnvioEnRef.current = Date.now();
-        ultimaPosEnviadaRef.current = punto;
-      } else if (tokenRef.current) {
-        // Ver INTERVALO_MIN_ENVIO_MS/DISTANCIA_MIN_ENVIO_KM más arriba: esto
-        // es lo que baja la latencia real de "los demás me ven moverme" --
-        // el heartbeat de 20s de abajo sigue existiendo aparte, sin tocar.
-        const ahora = Date.now();
-        const pasoTiempoMinimo = ahora - ultimoEnvioEnRef.current >= INTERVALO_MIN_ENVIO_MS;
-        const distanciaKm = ultimaPosEnviadaRef.current
-          ? distanciaHaversineKm(
-              { ...ultimaPosEnviadaRef.current, timestamp: 0 },
-              { ...punto, timestamp: 0 },
-            )
-          : Infinity;
-        if (pasoTiempoMinimo && distanciaKm >= DISTANCIA_MIN_ENVIO_KM) {
-          ultimoEnvioEnRef.current = ahora;
-          ultimaPosEnviadaRef.current = punto;
-          apiPost("/mapa/patinando", { ...punto, modo: modoRef.current }, tokenRef.current).catch(() => {});
-        }
       }
 
       if (necesitaRevisarRodadaRef.current && tokenRef.current) {
@@ -909,7 +864,6 @@ export function MapaView() {
           if (mia && !modoRef.current) {
             setModo(mia.modo as Modo);
             setPosicion({ lat: mia.lat, lon: mia.lon });
-            posicionRef.current = { lat: mia.lat, lon: mia.lon };
             ultimaPosicionConocida = { lat: mia.lat, lon: mia.lon };
             siguiendoRef.current = siguiendoAlRemontar;
             // Solo recentra si el usuario estaba en modo seguimiento antes de
@@ -955,7 +909,18 @@ export function MapaView() {
     // socket, o alguien que expiró en el backend sin avisar), por eso el
     // intervalo se alargó bastante respecto al valor original (15s).
     const intervalo = setInterval(cargarOtros, 45000);
-    return () => clearInterval(intervalo);
+    // Al volver a la app o recuperar la conexión, al instante: mientras tanto
+    // se perdieron los avisos en vivo.
+    const dejarDeMirar = suscribirseASegundoPlano((oculta) => {
+      if (!oculta) void cargarOtros();
+    });
+    const socket = obtenerSocket(token);
+    socket.on("connect", cargarOtros);
+    return () => {
+      clearInterval(intervalo);
+      dejarDeMirar();
+      socket.off("connect", cargarOtros);
+    };
   }, [token, sesion?.id]);
 
   // Sincronización en vivo de "otros" por WebSocket -- baja la latencia de
@@ -1000,19 +965,6 @@ export function MapaView() {
     };
   }, [token, sesion?.id]);
 
-  // Mientras haya un modo activo, reenvía la ubicación cada 20s para no expirar (HORAS_VIGENCIA_PATINANDO).
-  useEffect(() => {
-    if (!modo || !token) return;
-
-    const intervalo = setInterval(() => {
-      if (posicionRef.current) {
-        apiPost("/mapa/patinando", { ...posicionRef.current, modo }, token).catch(() => {});
-      }
-    }, 20000);
-
-    return () => clearInterval(intervalo);
-  }, [modo, token]);
-
   // Solo lectura: no toca la grabación. Si la consulta falla, simplemente no se
   // muestra el aviso (la pregunta funciona igual que siempre).
   useEffect(() => {
@@ -1039,7 +991,6 @@ export function MapaView() {
     if (hayRecuperacionEnCurso() || guardandoRecorrido()) return;
     setMensaje("");
     setLimiteRutasAlcanzado(false);
-    necesitaEnvioInicialRef.current = true;
     necesitaCentrarInicialRef.current = true;
     ultimaPosSignificativaRef.current = null;
     cerrarResumen();
