@@ -18,9 +18,6 @@ const MS_SIN_MOVERSE = 20_000;
 // Un envío colgado deja de bloquear a los siguientes pasado este tiempo.
 const MS_ENVIO_COLGADO = 12_000;
 
-// Por ahora solo administradores, para probarlo en un celular real.
-export const emiteEnTodaLaApp = (rol: string | undefined) => rol === "admin";
-
 type Punto = { lat: number; lon: number };
 
 async function enviar(cuerpo: Punto & { modo: string }, token: string, porAndroid: boolean): Promise<void> {
