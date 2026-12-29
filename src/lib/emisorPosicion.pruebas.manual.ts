@@ -25,6 +25,10 @@ const documento = {
   removeEventListener: () => {},
 };
 definir("document", documento);
+// Como en producción: la dirección del servidor empieza en "//".
+process.env.NEXT_PUBLIC_API_URL = "//servidor.prueba";
+definir("location", { href: "https://app.prueba/comunidad" });
+let direcciones: string[] = [];
 
 let reloj = 1_800_000_000_000;
 Date.now = () => reloj;
@@ -38,6 +42,7 @@ let porAndroid = 0;
 let responder = true;
 definir("fetch", async (url: string, op: RequestInit) => {
   assert.ok(url.endsWith("/mapa/patinando"));
+  direcciones.push(url);
   assert.equal(new Headers(op.headers).get("authorization"), "Bearer ficha");
   envios.push(JSON.parse(String(op.body)));
   if (!responder) return new Promise(() => {});
@@ -117,7 +122,10 @@ async function main(): Promise<void> {
   assert.equal(Number(porAndroid), 0);
   cambiarPantalla("hidden");
   envios = [];
+  direcciones = [];
   await andar(9, 18);
+  // Android no sabe completar "//": sin "https:" el envío falla en el celular.
+  assert.ok(direcciones.every((d) => d.startsWith("https://servidor.prueba/")), direcciones[0]);
   assert.ok(envios.length === 3 && porAndroid === 3, `${envios.length}/${porAndroid}`);
   cambiarPantalla("visible");
   await andar(9, 18);

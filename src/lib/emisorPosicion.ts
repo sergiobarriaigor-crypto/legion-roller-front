@@ -27,7 +27,9 @@ async function enviar(cuerpo: Punto & { modo: string }, token: string, porAndroi
   // En segundo plano el celular frena los envíos de la parte web.
   if (porAndroid && Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("CapacitorHttp")) {
     await CapacitorHttp.post({
-      url: `${API_URL}${RUTA}`,
+      // Android exige "https:"; la dirección publicada empieza en "//" y solo
+      // el navegador la completa solo.
+      url: new URL(`${API_URL}${RUTA}`, globalThis.location?.href).toString(),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       data: cuerpo,
       connectTimeout: 10_000,
