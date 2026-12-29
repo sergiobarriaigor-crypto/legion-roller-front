@@ -106,6 +106,7 @@ export function misAsistenciasEvento(token: string) {
 
 export interface RodadaProxima {
   id: number;
+  tipo?: string;
   titulo: string;
   puntoLat: number | null;
   puntoLon: number | null;
@@ -114,7 +115,7 @@ export interface RodadaProxima {
 }
 
 // Para la campana: null si no hay ninguna rodada con RSVP sí/tal vez que
-// arranque dentro de los próximos 30 minutos.
+// arranque dentro de la próxima hora.
 export function proximaRodada(token: string | null) {
   return apiGet<RodadaProxima | null>("/publicaciones/proxima-rodada", token);
 }

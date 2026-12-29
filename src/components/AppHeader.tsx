@@ -64,6 +64,8 @@ import {
   type FilaCampana,
 } from "@/components/AvisosCampana";
 
+const NOMBRE_PROXIMA: Record<string, string> = { rodada: "rodada", evento: "evento", anuncio: "actividad" };
+
 export function AppHeader() {
   const { sesion } = useSession();
   const router = useRouter();
@@ -291,7 +293,7 @@ export function AppHeader() {
     return () => clearInterval(intervalo);
   }, [token, sesion?.rol]);
 
-  // Rodada con RSVP sí/tal vez que arranca en los próximos 30 minutos — a
+  // Rodada, evento o anuncio con RSVP sí/tal vez que arranca en la próxima hora — a
   // diferencia del push del sistema (que se manda una sola vez), esto se
   // recalcula en cada consulta y desaparece solo cuando la rodada empieza.
   useEffect(() => {
@@ -413,7 +415,7 @@ export function AppHeader() {
         `/mapa?lat=${rodadaProxima.puntoLat}&lon=${rodadaProxima.puntoLon}&t=${Date.now()}`,
       );
     } else {
-      router.push("/mapa");
+      router.push(`/comunidad?publicacion=${rodadaProxima.id}&t=${Date.now()}`);
     }
   }
 
@@ -485,8 +487,8 @@ export function AppHeader() {
             clave: "rodada",
             prioridad: PRIORIDAD.rodada,
             marca: <MarcaIcono Icono={IconMapPin} color={ROJO} />,
-            titulo: `Tu rodada empieza en ${rodadaProxima.minutosFaltan} min`,
-            detalle: `${rodadaProxima.titulo} · Toca para ver el punto`,
+            titulo: `Tu ${NOMBRE_PROXIMA[rodadaProxima.tipo ?? "rodada"] ?? "actividad"} empieza en ${rodadaProxima.minutosFaltan} min`,
+            detalle: `${rodadaProxima.titulo} · ${rodadaProxima.puntoLat !== null ? "Toca para ver el punto" : "Toca para verla"}`,
             onClick: irARodadaProxima,
           },
         ]

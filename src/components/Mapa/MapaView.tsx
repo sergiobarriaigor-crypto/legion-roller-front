@@ -245,7 +245,7 @@ function textoEstadoEmergencia(e: EmergenciaActiva) {
 
 // Punto de partida de una rodada/evento (mismo dorado que el selector de mapa
 // del Admin), visible en el Mapa solo para quien respondió "Voy"/"Tal vez",
-// desde 30 min antes hasta la hora exacta de inicio.
+// desde 1 hora antes hasta la hora exacta de inicio.
 const iconoPuntoPartida = L.divIcon({
   className: "",
   html: HTML_PUNTO_PARTIDA,

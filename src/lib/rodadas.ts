@@ -1,6 +1,8 @@
 // Constantes de negocio de la sección 11 del PDF.
 export const MINUTOS_VENTANA_ANTES = 30; // desde cuándo se muestra el aviso, antes de la rodada
 export const HORAS_CIERRE_AUTOMATICO_RODADA = 3;
+// El punto de partida aparece en el mapa junto con el recordatorio.
+export const MINUTOS_PUNTO_PARTIDA = 60;
 
 export function combinarFechaHora(fecha: string | null, hora: string | null): Date | null {
   if (!fecha) return null;
@@ -30,11 +32,11 @@ export function minutosHasta(fechaHora: Date): number {
   return Math.max(0, Math.round((fechaHora.getTime() - Date.now()) / 60000));
 }
 
-// true solo entre 30 min antes y la hora exacta de inicio — usado para mostrar
+// true solo entre 1 hora antes y la hora exacta de inicio — usado para mostrar
 // el punto de partida en el Mapa (sincronizado con el recordatorio push),
 // a diferencia de rodadaEnVentana que sigue vigente 3h después de iniciada.
 export function puntoPartidaVisible(fechaHora: Date): boolean {
-  const inicio = fechaHora.getTime() - MINUTOS_VENTANA_ANTES * 60 * 1000;
+  const inicio = fechaHora.getTime() - MINUTOS_PUNTO_PARTIDA * 60 * 1000;
   const ahora = Date.now();
   return ahora >= inicio && ahora < fechaHora.getTime();
 }
