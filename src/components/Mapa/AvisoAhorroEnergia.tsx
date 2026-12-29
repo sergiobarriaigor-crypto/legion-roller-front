@@ -4,7 +4,13 @@
 // app lo detecta sola: al apagarlo, la ventana y la cinta desaparecen.
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { BotonRecorrido } from "@/components/Mapa/BotonRecorrido";
-import { seguirConAhorro, useAhorroEnergia, verPasosAhorro } from "@/lib/ahorroEnergia";
+import {
+  abrirAjustesAhorro,
+  puedeAbrirAjustesAhorro,
+  seguirConAhorro,
+  useAhorroEnergia,
+  verPasosAhorro,
+} from "@/lib/ahorroEnergia";
 
 function Paso({ numero, children }: { numero: number; children: React.ReactNode }) {
   return (
@@ -51,6 +57,11 @@ export function VentanaAhorroEnergia() {
           <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-text-accent" />
           Este aviso se cierra solo cuando lo apagues.
         </p>
+        {puedeAbrirAjustesAhorro() && (
+          <BotonRecorrido variante="principal" onClick={() => void abrirAjustesAhorro()}>
+            Ir a configuración
+          </BotonRecorrido>
+        )}
         <BotonRecorrido variante="secundario" onClick={seguirConAhorro}>
           Seguir así
         </BotonRecorrido>

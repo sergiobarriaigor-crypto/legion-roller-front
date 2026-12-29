@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./atribucion.css";
@@ -70,6 +70,7 @@ import { PanelMapaAmpliado } from "@/components/Mapa/PanelMapaAmpliado";
 import { descansosParaGuardar, reiniciarDescansos } from "@/lib/descanso";
 import { ChatFlotante } from "@/components/Mapa/ChatFlotante";
 import { MarcadorAnimado } from "@/components/Mapa/MarcadorAnimado";
+import { agruparPatinadores } from "@/lib/agruparPatinadores";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 import { CapaRoller } from "@/components/Mapa/roller/CapaRoller";
 import { AtribucionMapa } from "@/components/Mapa/AtribucionMapa";
@@ -262,11 +263,6 @@ const iconoPuntoPartida = L.divIcon({
   iconAnchor: [11, 11],
 });
 
-// Bajo este umbral, dos patinadores se consideran "el mismo punto" del mapa
-// (~15 metros — el ancho de una plaza chica) y se agrupan en un solo marcador
-// con insignia "+N" en vez de quedar superpuestos e inidentificables.
-const UMBRAL_CLUSTER_KM = 0.015;
-
 // Avatar circular (foto o inicial) con burbuja de estado opcional y un borde con
 // brillo (glow) según el modo del miembro, para verse en el mapa mientras
 // comparte su ubicación. El HTML en sí (compartido con el modo 3D) vive en
@@ -331,23 +327,11 @@ function PopupOtroMiembro({
   );
 }
 
-// Agrupa a los que están a menos de UMBRAL_CLUSTER_KM entre sí (comparando
-// siempre contra el primero de cada grupo — alcanza para la cantidad de
-// patinadores activos a la vez, no hace falta un algoritmo de clustering real).
-function agruparPorCercania(miembros: OtroMiembro[]): OtroMiembro[][] {
-  const grupos: OtroMiembro[][] = [];
-  for (const miembro of miembros) {
-    const grupo = grupos.find(
-      (g) =>
-        distanciaHaversineKm(
-          { lat: g[0].lat, lon: g[0].lon, timestamp: 0 },
-          { lat: miembro.lat, lon: miembro.lon, timestamp: 0 },
-        ) < UMBRAL_CLUSTER_KM,
-    );
-    if (grupo) grupo.push(miembro);
-    else grupos.push([miembro]);
-  }
-  return grupos;
+// Avisa el zoom del mapa: de él depende quiénes se ven encimados.
+function ZoomDelMapa({ onZoom }: { onZoom: (zoom: number) => void }) {
+  const map = useMapEvents({ zoomend: () => onZoom(map.getZoom()) });
+  useEffect(() => onZoom(map.getZoom()), [map, onZoom]);
+  return null;
 }
 
 // Fila dentro de la lista de un cluster (mismo contenido que PopupOtroMiembro,
@@ -497,13 +481,22 @@ export function MapaView() {
   const inicioGrabacionRef = useRef<number>(0);
   const mapRef = useRef<L.Map | null>(null);
 
-  const gruposOtros = useMemo(() => agruparPorCercania(otros), [otros]);
   // Emergencias SOS activas ahora mismo, por miembroId -- se usa para hacer
   // parpadear en rojo el avatar de ese miembro (si se lo ve en el mapa) y
   // mostrar el motivo en vez del estado normal.
   const emergenciaPorMiembro = useMemo(
     () => new Map(emergenciasActivas.map((e) => [e.miembroId, e])),
     [emergenciasActivas],
+  );
+  const [zoomMapa, setZoomMapa] = useState<number | undefined>(undefined);
+  // Quien tiene un SOS activo nunca queda dentro de un grupo. La vista 3D sigue
+  // juntando solo a los que están en el mismo punto.
+  const gruposOtros = useMemo(
+    () =>
+      capaMapa === "3d"
+        ? agruparPatinadores(otros)
+        : agruparPatinadores(otros, zoomMapa, (id) => emergenciaPorMiembro.has(id)),
+    [otros, zoomMapa, capaMapa, emergenciaPorMiembro],
   );
 
   // Espejos en refs de estado/token, para poder leerlos desde callbacks de
@@ -957,7 +950,7 @@ export function MapaView() {
 
     cargarOtros();
     // La sincronización en vivo ahora la hace el socket (ver el próximo
-    // useEffect, evento "mapa:ubicacion"/"mapa:detener") -- este polling
+    // useEffect, evento "mapa:ubicaciones"/"mapa:detener") -- este polling
     // queda solo como respaldo de reconciliación (una desconexión breve del
     // socket, o alguien que expiró en el backend sin avisar), por eso el
     // intervalo se alargó bastante respecto al valor original (15s).
@@ -972,24 +965,36 @@ export function MapaView() {
     if (!token) return;
     const socket = obtenerSocket(token);
 
-    function alRecibirUbicacion(actualizado: OtroMiembro) {
-      if (actualizado.miembroId === sesion?.id) return;
+    // El servidor junta las posiciones de todos en un paquete: se aplican de
+    // una vez, para dibujar el mapa una sola vez por paquete.
+    function alRecibirUbicaciones(lista: OtroMiembro[]) {
+      const nuevas = new Map(
+        lista.filter((m) => m.miembroId !== sesion?.id).map((m) => [m.miembroId, m]),
+      );
+      if (nuevas.size === 0) return;
       setOtros((prev) => {
-        const index = prev.findIndex((m) => m.miembroId === actualizado.miembroId);
-        if (index === -1) return [...prev, actualizado];
-        const copia = [...prev];
-        copia[index] = actualizado;
-        return copia;
+        const conocidos = new Set(prev.map((m) => m.miembroId));
+        return [
+          ...prev.map((m) => nuevas.get(m.miembroId) ?? m),
+          ...[...nuevas.values()].filter((m) => !conocidos.has(m.miembroId)),
+        ];
       });
+    }
+
+    // Servidor anterior: una posición por aviso.
+    function alRecibirUbicacion(actualizado: OtroMiembro) {
+      alRecibirUbicaciones([actualizado]);
     }
 
     function alRecibirDetencion({ miembroId }: { miembroId: number }) {
       setOtros((prev) => prev.filter((m) => m.miembroId !== miembroId));
     }
 
+    socket.on("mapa:ubicaciones", alRecibirUbicaciones);
     socket.on("mapa:ubicacion", alRecibirUbicacion);
     socket.on("mapa:detener", alRecibirDetencion);
     return () => {
+      socket.off("mapa:ubicaciones", alRecibirUbicaciones);
       socket.off("mapa:ubicacion", alRecibirUbicacion);
       socket.off("mapa:detener", alRecibirDetencion);
     };
@@ -1705,6 +1710,7 @@ export function MapaView() {
           zoomControl={false}
           style={{ height: "100%", width: "100%" }}
         >
+          <ZoomDelMapa onZoom={setZoomMapa} />
           {capaMapa === "roller" ? (
             <CapaRoller vista={vistaRoller} ocultas={ocultasRoller} onFallo={alFallarRoller} />
           ) : (
@@ -1767,6 +1773,7 @@ export function MapaView() {
                   emergencia: !!emergenciaGrupo,
                 })}
                 eventHandlers={extra > 0 ? { click: () => setClusterAbierto(grupo) } : undefined}
+                zIndexOffset={emergenciaGrupo ? 1000 : undefined}
               >
                 {extra === 0 && (
                   <Popup className="popup-patinador" closeButton={false} offset={[0, -14]}>
@@ -2290,9 +2297,9 @@ export function MapaView() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-sm font-semibold text-text-accent">
-              {clusterAbierto.length} patinadores en este punto
+              {clusterAbierto.length} patinadores en esta zona
             </h2>
-            <div className="flex flex-col gap-2">
+            <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
               {clusterAbierto.map((m) => (
                 <FilaMiembroCluster
                   key={m.miembroId}

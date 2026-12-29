@@ -8,7 +8,7 @@
 // latido, ver gpsV2/diagnosticoNativo.ts). No toca el GPS, la grabación ni sus
 // filtros. En la web y en iPhone ese dato no existe: nunca se muestra nada.
 import { useSyncExternalStore } from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import {
   detenerHeartbeatNativo,
   obtenerDiagnosticoNativo,
@@ -113,6 +113,25 @@ export async function revisarAhorroAntesDeGrabar(): Promise<void> {
   }
 }
 
+// --- Ir a la configuración ---------------------------------------------------
+// Solo la trae la app desde la versión que incluye AjustesEnergiaPlugin.java;
+// en las anteriores el botón no se muestra.
+const AjustesEnergia = registerPlugin<{ abrirAhorro(): Promise<void> }>("AjustesEnergia");
+const MS_EN_AJUSTES = 60_000;
+let ajustesAbiertosEn = 0;
+
+export const puedeAbrirAjustesAhorro = () =>
+  Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("AjustesEnergia");
+
+export async function abrirAjustesAhorro(): Promise<void> {
+  ajustesAbiertosEn = Date.now(); // sale de la app a apagarlo: que no suene el aviso
+  try {
+    await AjustesEnergia.abrirAhorro();
+  } catch {
+    ajustesAbiertosEn = 0; // no se abrió: quedan los pasos escritos
+  }
+}
+
 // --- Durante la grabación ----------------------------------------------------
 const MS_LATIDO = 1_000;
 const MS_ARRANQUE = 30_000;
@@ -146,6 +165,7 @@ export function vigilarAhorroEnergia(token: string | null): () => void {
   // Notificación con sonido, una vez por ruta, solo si no está mirando la app.
   async function avisar(ahora: number) {
     if (!token || !confirmado || !estado.activo || estado.aceptado || avisado || avisando) return;
+    if (ahora - ajustesAbiertosEn < MS_EN_AJUSTES) return;
     if (ocultaDesde === null || ahora - ocultaDesde < MS_TRAS_SALIR || ahora < proximoAviso) return;
     avisando = true;
     const deRuta = ruta;

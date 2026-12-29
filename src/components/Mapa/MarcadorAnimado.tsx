@@ -17,11 +17,13 @@ export function MarcadorAnimado({
   position,
   icon,
   eventHandlers,
+  zIndexOffset,
   children,
 }: {
   position: [number, number];
   icon: L.Icon | L.DivIcon;
   eventHandlers?: L.LeafletEventHandlerFnMap;
+  zIndexOffset?: number;
   children?: React.ReactNode;
 }) {
   const markerRef = useRef<L.Marker>(null);
@@ -68,7 +70,7 @@ export function MarcadorAnimado({
   }, [position[0], position[1]]);
 
   return (
-    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers}>
+    <Marker ref={markerRef} position={position} icon={icon} eventHandlers={eventHandlers} zIndexOffset={zIndexOffset}>
       {children}
     </Marker>
   );
