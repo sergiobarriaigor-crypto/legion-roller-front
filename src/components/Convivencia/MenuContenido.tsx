@@ -43,10 +43,10 @@ export function MenuContenido({
   alCambiarAbierto,
 }: Props) {
   const { sesion } = useSession();
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<{ top: number; right: number } | null>(null);
   const [hoja, setHoja] = useState<"denunciar" | "bloquear" | null>(null);
 
-  const abierto = menu || hoja !== null;
+  const abierto = menu !== null || hoja !== null;
   useEffect(() => {
     alCambiarAbierto?.(abierto);
     // Al cerrarse o desmontarse, nunca queda nada pausado por culpa de este menú.
@@ -61,7 +61,8 @@ export function MenuContenido({
 
   function abrirMenu(e: React.MouseEvent<HTMLButtonElement>) {
     e.stopPropagation();
-    setMenu(true);
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
   }
 
   return (
@@ -77,41 +78,40 @@ export function MenuContenido({
         <IconDots size={18} />
       </button>
 
-      {/* Hoja que sube desde abajo; se cierra tocando fuera. */}
       {menu &&
         createPortal(
-          <Aislar><div className="fixed inset-0 z-50 flex items-end bg-black/70" data-no-swipe onClick={() => setMenu(false)}>
+          <Aislar><div className="fixed inset-0 z-50" data-no-swipe onClick={() => setMenu(null)}>
             <div
               role="menu"
-              className="mx-auto w-full max-w-md rounded-t-2xl bg-surface-2 pb-[calc(20px+env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]"
+              style={{ top: menu.top, right: menu.right }}
+              className="absolute w-[170px] overflow-hidden rounded-app border border-border bg-surface-2 shadow-[0_10px_30px_rgba(0,0,0,0.6)]"
               onClick={(e) => e.stopPropagation()}
             >
-              <div aria-hidden className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/30" />
-              <button
-                type="button"
-                role="menuitem"
-                aria-label={`Bloquear a ${autorNombre}`}
-                onClick={() => {
-                  setMenu(false);
-                  setHoja("bloquear");
-                }}
-                className="flex w-full items-center gap-3.5 px-5 py-4 text-left text-base text-red-400"
-              >
-                <IconBan size={22} className="shrink-0" />
-                Bloquear
-              </button>
               <button
                 type="button"
                 role="menuitem"
                 aria-label={textos.accion}
                 onClick={() => {
-                  setMenu(false);
+                  setMenu(null);
                   setHoja("denunciar");
                 }}
-                className="flex w-full items-center gap-3.5 px-5 py-4 text-left text-base text-red-400"
+                className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left text-sm text-text-primary"
               >
-                <IconFlag size={22} className="shrink-0" />
+                <IconFlag size={18} className="shrink-0 text-red-400" />
                 Denunciar
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                aria-label={`Bloquear a ${autorNombre}`}
+                onClick={() => {
+                  setMenu(null);
+                  setHoja("bloquear");
+                }}
+                className="flex w-full items-center gap-2.5 border-t border-border px-3.5 py-3 text-left text-sm text-text-primary"
+              >
+                <IconBan size={18} className="shrink-0 text-red-400" />
+                Bloquear
               </button>
             </div>
           </div></Aislar>,
