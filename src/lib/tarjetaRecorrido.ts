@@ -164,18 +164,19 @@ export const OPCIONES_TARJETA_DEFECTO: OpcionesTarjetaRecorrido = {
 // Story 9:16 (800x1422): mismo diseño que LAYOUT_DEFECTO pero más alto -- el
 // mapa gana todo el espacio extra. El mapa se genera con este mismo alto
 // (ver generarTarjetaConOpciones), así que el trazo calza exacto.
+// El logo parte bajo la franja donde Historias pone el nombre del autor.
 const LAYOUT_STORY: LayoutTarjeta = {
   alto: 1422,
   padding: PADDING,
-  mapaY: 343,
-  mapaAlto: 747,
-  cajaRecorridoY: 258,
-  cajaRecorridoAlto: 907,
+  mapaY: 433,
+  mapaAlto: 657,
+  cajaRecorridoY: 348,
+  cajaRecorridoAlto: 817,
   cajaStatsY: 1195,
   cajaStatsAlto: 180,
-  tamLogo: 150,
-  logoY: 40,
-  fechaY: 226,
+  tamLogo: 130,
+  logoY: 166,
+  fechaY: 316,
 };
 
 // Cuadrado 1:1 (800x800): logo más chico y cajas de estadísticas más bajas
