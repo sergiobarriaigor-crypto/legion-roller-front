@@ -34,6 +34,7 @@ import type { Post } from "@/lib/posts";
 import { ImageUploadCrop, type ImageUploadCropHandle } from "@/components/ImageUploadCrop";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
 import { AccesosPerfil } from "@/components/Perfil/AccesosPerfil";
+import { BuscarPatinadores } from "@/components/Perfil/BuscarPatinadores";
 import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 import { Avatar } from "@/components/Avatar";
 import { CalendarioPanel } from "@/components/Calendario/CalendarioPanel";
@@ -297,6 +298,8 @@ export default function PerfilPage() {
           </button>
         </div>
       )}
+
+      {sesion?.id && <BuscarPatinadores token={token} miId={sesion.id} />}
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-4">
