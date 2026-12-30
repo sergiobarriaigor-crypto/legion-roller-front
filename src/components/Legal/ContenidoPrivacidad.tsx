@@ -30,7 +30,10 @@ export function ContenidoPrivacidad() {
         <p>
           <strong className="text-text-primary">Datos de tu cuenta:</strong> nombre, correo
           electrónico, fecha de nacimiento y contraseña (guardada siempre cifrada, nunca en texto
-          plano) al registrarte. Opcionalmente, una foto de perfil.
+          plano) al registrarte. Opcionalmente, una foto de perfil, un apodo, una presentación, tus
+          redes o página web y el enlace a tu canción favorita; todo lo opcional que pongas en tu
+          perfil lo ven los demás integrantes, y puedes cambiarlo o quitarlo en Perfil › Editar
+          perfil.
         </p>
         <p>
           <strong className="text-text-primary">Ubicación (GPS):</strong> cuando activás el modo
@@ -146,6 +149,12 @@ export function ContenidoPrivacidad() {
           <li>
             <strong className="text-text-primary">Vercel y Railway</strong>, como proveedores de
             hosting donde corren la app y el servidor.
+          </li>
+          <li>
+            <strong className="text-text-primary">Spotify, YouTube u otra plataforma de música</strong>:
+            si guardas el enlace de una canción, nuestro servidor le pide el nombre a esa plataforma
+            enviándole solo el enlace. Al tocar la canción o una red social de un perfil sales de la
+            app a ese servicio.
           </li>
         </ul>
         <p>

@@ -52,6 +52,15 @@ export function leerSesionGuardada(): Sesion | null {
   }
 }
 
+// Cambió su nombre: se actualiza sin alargar ni acortar la sesión.
+export function guardarNombreSesion(nombre: string): Sesion | null {
+  const sesion = leerSesionGuardada();
+  if (!sesion) return null;
+  const nueva = { ...sesion, nombre };
+  localStorage.setItem(CLAVE_SESION, JSON.stringify(nueva));
+  return nueva;
+}
+
 export function cerrarSesion() {
   localStorage.removeItem(CLAVE_SESION);
 }

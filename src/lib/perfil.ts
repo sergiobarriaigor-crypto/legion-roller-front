@@ -37,6 +37,53 @@ export interface MiPerfil {
   estado: EstadoPerfil | null;
   modoOculto: boolean;
   reconocimientos: Reconocimiento[];
+  apodo?: string | null;
+  presentacion?: string | null;
+  enlaces?: EnlacePerfil[];
+  musica?: MusicaPerfil | null;
+  // Fecha desde la que puede volver a cambiar de nombre; null si ya puede.
+  nombreEditableDesde?: string | null;
+}
+
+export type TipoEnlace = "instagram" | "facebook" | "youtube" | "tiktok" | "web";
+
+export interface EnlacePerfil {
+  tipo: TipoEnlace;
+  url: string;
+}
+
+export interface MusicaPerfil {
+  url: string;
+  titulo: string | null;
+  plataforma: string;
+}
+
+export function editarPerfil(
+  datos: {
+    nombre: string;
+    apodo: string;
+    presentacion: string;
+    enlaces: { tipo: TipoEnlace; valor: string }[];
+    musicaUrl: string;
+  },
+  token: string | null,
+) {
+  return apiPut<PerfilPublico>("/perfil/editar", datos, token);
+}
+
+export function vistaMusica(url: string, token: string | null) {
+  return apiGet<MusicaPerfil>(`/perfil/musica?url=${encodeURIComponent(url)}`, token);
+}
+
+// «Apodo: Kitty · Puerto Montt», la línea bajo el nombre.
+export function lineaBajoNombre(perfil: { apodo?: string | null; ciudad: string | null; rol: string }) {
+  return [
+    perfil.apodo ? `Apodo: ${perfil.apodo}` : null,
+    perfil.ciudad ?? "Sin ciudad",
+    perfil.rol === "admin" ? "admin" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // Modo oculto: mientras está activo, el avatar no aparece en el mapa de los
@@ -61,6 +108,10 @@ export interface PerfilPublico {
   mejorDistanciaRuta: number;
   tecnicas: string[];
   estado: EstadoPerfil | null;
+  apodo?: string | null;
+  presentacion?: string | null;
+  enlaces?: EnlacePerfil[];
+  musica?: MusicaPerfil | null;
 }
 
 export function perfilPublico(miembroId: number, token: string | null) {

@@ -26,6 +26,7 @@ import {
   CATALOGO_TECNICAS,
   HITOS_DISTANCIA_KM,
   formatearDuracionCorta,
+  lineaBajoNombre,
   setModoOculto,
   type MiPerfil,
 } from "@/lib/perfil";
@@ -35,6 +36,7 @@ import { ImageUploadCrop, type ImageUploadCropHandle } from "@/components/ImageU
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
 import { AccesosPerfil } from "@/components/Perfil/AccesosPerfil";
 import { BuscarPatinadores } from "@/components/Perfil/BuscarPatinadores";
+import { TarjetaPerfil } from "@/components/Perfil/TarjetaPerfil";
 import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
 import { Avatar } from "@/components/Avatar";
 import { CalendarioPanel } from "@/components/Calendario/CalendarioPanel";
@@ -338,13 +340,23 @@ export default function PerfilPage() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
-            <p className="text-sm text-text-secondary">
-              {perfil.ciudad ?? "Sin ciudad"} · {perfil.rol}
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
+          <p className="text-sm text-text-secondary">{lineaBajoNombre(perfil)}</p>
+        </div>
+
+        {perfil.presentacion && (
+          <p className="whitespace-pre-line break-words text-sm text-text-primary">{perfil.presentacion}</p>
+        )}
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => router.push("/perfil/editar")}
+            className="card h-9 min-w-0 flex-1 truncate text-sm font-semibold text-text-primary"
+          >
+            Editar perfil
+          </button>
           <AccesosPerfil
             oculto={perfil.modoOculto}
             eventosHoy={eventosHoyCalendario}
@@ -352,6 +364,8 @@ export default function PerfilPage() {
             onAbrirCalendario={() => setMostrarCalendario(true)}
           />
         </div>
+
+        <TarjetaPerfil musica={perfil.musica} enlaces={perfil.enlaces} />
 
         {editandoEstado ? (
           <form onSubmit={publicarEstado} className="flex gap-2">

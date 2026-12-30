@@ -10,6 +10,7 @@ import { cerrarSesion } from "@/lib/session";
 
 const SE_BORRA_SIEMPRE = [
   "Tu nombre, foto, correo, teléfono, ciudad y fecha de nacimiento.",
+  "Tu apodo, presentación, redes y canción favorita.",
   "Tu ubicación en vivo, tus recorridos grabados y tus alertas SOS.",
   "Los avisos del teléfono y tu solicitud de registro.",
   "Tu negocio de Impulsa, tu galería y tu agenda.",

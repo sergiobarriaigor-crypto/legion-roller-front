@@ -24,11 +24,13 @@ import {
   CATALOGO_TECNICAS,
   HITOS_DISTANCIA_KM,
   formatearDuracionCorta,
+  lineaBajoNombre,
   perfilPublico,
   type PerfilPublico,
 } from "@/lib/perfil";
 import { GaleriaPerfil } from "@/components/Perfil/GaleriaPerfil";
 import { FotoPerfilHistorias } from "@/components/Perfil/FotoPerfilHistorias";
+import { TarjetaPerfil } from "@/components/Perfil/TarjetaPerfil";
 import { MenuContenido } from "@/components/Convivencia/MenuContenido";
 
 // Vista de solo lectura del perfil de OTRO miembro — se abre desde el chat, el
@@ -149,9 +151,7 @@ export default function PerfilPublicoPage() {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="truncate text-base font-semibold text-text-primary">{perfil.nombre}</h1>
-            <p className="text-sm text-text-secondary">
-              {perfil.ciudad ?? "Sin ciudad"} · {perfil.rol}
-            </p>
+            <p className="text-sm text-text-secondary">{lineaBajoNombre(perfil)}</p>
           </div>
           {/* A un administrador no se le denuncia ni bloquea desde aquí (para eso están los moderadores). */}
           {perfil.rol !== "admin" && (
@@ -165,6 +165,10 @@ export default function PerfilPublicoPage() {
           )}
         </div>
 
+        {perfil.presentacion && (
+          <p className="whitespace-pre-line break-words text-sm text-text-primary">{perfil.presentacion}</p>
+        )}
+
         {sesion?.id && (
           <button
             type="button"
@@ -175,6 +179,8 @@ export default function PerfilPublicoPage() {
             Enviar mensaje
           </button>
         )}
+
+        <TarjetaPerfil musica={perfil.musica} enlaces={perfil.enlaces} />
 
         {perfil.estado && (
           <div className="rounded-full border border-border bg-surface-2 px-4 py-2">

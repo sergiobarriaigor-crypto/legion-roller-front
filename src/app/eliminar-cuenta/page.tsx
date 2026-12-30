@@ -65,7 +65,7 @@ export default function EliminarCuentaPage() {
         <ul className="space-y-3">
           <li>
             <Etiqueta>Se borra</Etiqueta>
-            Tu nombre, foto, correo, teléfono, ciudad y fecha de nacimiento; tu ubicación en vivo, tus recorridos
+            Tu nombre, foto, correo, teléfono, ciudad y fecha de nacimiento; tu apodo, presentación, redes y canción favorita; tu ubicación en vivo, tus recorridos
             grabados y tus alertas SOS; los avisos del teléfono, tu solicitud de registro, tu negocio de Impulsa,
             tu galería, tu agenda y tus reacciones. Tu contraseña queda inutilizada. Después de eliminar la cuenta
             puedes volver a registrarte con el mismo correo, como una cuenta nueva.

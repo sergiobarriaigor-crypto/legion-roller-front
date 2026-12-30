@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   cerrarSesion,
+  guardarNombreSesion,
   guardarSesion,
   leerSesionGuardada,
   type Rol,
@@ -20,6 +21,7 @@ interface SessionContextValue {
   cargando: boolean;
   login: (datos: { id: number | null; nombre: string; rol: Rol; token: string | null }) => void;
   logout: () => void;
+  actualizarNombre: (nombre: string) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -42,8 +44,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSesion(null);
   }
 
+  function actualizarNombre(nombre: string) {
+    setSesion(guardarNombreSesion(nombre));
+  }
+
   return (
-    <SessionContext.Provider value={{ sesion, cargando, login, logout }}>
+    <SessionContext.Provider value={{ sesion, cargando, login, logout, actualizarNombre }}>
       {children}
     </SessionContext.Provider>
   );
