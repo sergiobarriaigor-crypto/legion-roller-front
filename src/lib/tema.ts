@@ -3,7 +3,6 @@
 // globals.css (html[data-tema="claro"]) y app/layout.tsx aplica la elección
 // antes del primer dibujo, con la misma clave de abajo.
 import { useSyncExternalStore } from "react";
-import { Capacitor, SystemBars, SystemBarsStyle } from "@capacitor/core";
 
 export type Tema = "oscuro" | "claro";
 
@@ -21,13 +20,6 @@ function suscribir(oyente: () => void) {
   };
 }
 
-/** En la app, la hora y la batería deben contrastar con el fondo elegido. */
-export function ajustarBarrasDelTelefono(tema: Tema) {
-  if (!Capacitor.isNativePlatform()) return;
-  SystemBars.setStyle({
-    style: tema === "claro" ? SystemBarsStyle.Light : SystemBarsStyle.Dark,
-  }).catch(() => {});
-}
 
 export function cambiarTema() {
   const nuevo: Tema = leerTema() === "claro" ? "oscuro" : "claro";
@@ -38,6 +30,8 @@ export function cambiarTema() {
   } catch {
     // Sin almacenamiento el cambio vale hasta cerrar la app.
   }
+  // Las franjas de la hora y de los botones de Android las pinta la app
+  // instalada y siguen azules: sus iconos se dejan claros (capacitor.config).
   oyentes.forEach((oyente) => oyente());
 }
 

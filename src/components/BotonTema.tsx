@@ -1,16 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
 import { IconMoon, IconSun } from "@tabler/icons-react";
-import { ajustarBarrasDelTelefono, cambiarTema, useTema } from "@/lib/tema";
+import { cambiarTema, useTema } from "@/lib/tema";
 
 export function BotonTema() {
-  const tema = useTema();
-  const claro = tema === "claro";
-
-  useEffect(() => {
-    ajustarBarrasDelTelefono(tema);
-  }, [tema]);
+  const claro = useTema() === "claro";
 
   return (
     <button
