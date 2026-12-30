@@ -16,7 +16,7 @@ import type { EcoEnHistoria, GrupoHistorias } from "@/lib/historias";
 import {
   eliminarEcoHistoria,
   marcarVistaHistoria,
-  parsearEstiloTexto,
+  parsearEstiloTexto, MARCA_HISTORIA_DE_RUTA,
   parsearFotosSticker,
   toggleReaccionHistoria,
   MARCO_FOTO_STICKER_DEFECTO,
@@ -52,6 +52,10 @@ const MAX_ECOS_VISIBLES = 4;
 // video se centra dentro de un área que ya descuenta este espacio (en vez de
 // ocupar los 100% del alto), así el contenido nunca queda tapado por la barra.
 const ALTURA_ZONA_SEGURA_PX = 110;
+// Alto de la cabecera (barras, autor y, si hay, lugar). Los videos de una ruta
+// se muestran debajo para que no tape sus datos.
+const ALTURA_CABECERA_PX = 60;
+const ALTURA_CABECERA_CON_LUGAR_PX = 88;
 
 interface BurbujaFlotante {
   id: string;
@@ -485,6 +489,9 @@ export function VisorHistorias({
     if (e.clientY - startYRef.current > UMBRAL_SWIPE_CIERRE_PX) onClose();
   }
 
+  const videoBajoCabecera =
+    historia.tipo === "video" && historia.textoEstilo === MARCA_HISTORIA_DE_RUTA && !historia.compartida;
+
   return (
     // Ocupa el 100% del viewport sin ningún max-width: un límite de ancho acá
     // dejaba franjas negras en los costados en celulares donde el ancho real
@@ -570,8 +577,20 @@ export function VisorHistorias({
 
       <div
         className="relative z-0 flex h-full w-full items-center justify-center"
-        style={{ paddingBottom: ALTURA_ZONA_SEGURA_PX }}
+        style={{
+          paddingBottom: ALTURA_ZONA_SEGURA_PX,
+          paddingTop: videoBajoCabecera
+            ? historia.ubicacion
+              ? ALTURA_CABECERA_CON_LUGAR_PX
+              : ALTURA_CABECERA_PX
+            : 0,
+        }}
       >
+        {videoBajoCabecera && historia.ubicacion && (
+          <div className="absolute left-3 top-14 rounded-full bg-black/50 px-3 py-1 text-xs text-white">
+            {historia.ubicacion}
+          </div>
+        )}
         {/* Historias republicadas ("Compartido por..."): en vez del clásico
             fondo difuminado, se arma un estilo propio — difuminado + marca de
             agua del logo al 7% + resplandor dorado detrás, tarjeta flotante
@@ -612,7 +631,9 @@ export function VisorHistorias({
           className={
             historia.compartida
               ? "relative h-[80%] w-[80%] rounded-[18px]"
-              : "relative h-full w-full"
+              : videoBajoCabecera
+                ? "relative aspect-[9/16] h-full max-w-full"
+                : "relative h-full w-full"
           }
           style={
             historia.compartida
@@ -685,7 +706,7 @@ export function VisorHistorias({
               />
             )}
 
-            {historia.ubicacion && (
+            {historia.ubicacion && !videoBajoCabecera && (
               <div className="absolute left-3 top-14 rounded-full bg-black/50 px-3 py-1 text-xs text-white">
                 {historia.ubicacion}
               </div>

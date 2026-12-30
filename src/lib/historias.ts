@@ -188,8 +188,12 @@ export function serializarEstiloTexto(estilo: EstiloTextoHistoria): string {
   return JSON.stringify(estilo);
 }
 
+// Los videos compartidos desde una ruta viajan con esta marca en textoEstilo
+// (no llevan texto del editor): el visor los muestra bajo la cabecera.
+export const MARCA_HISTORIA_DE_RUTA = JSON.stringify({ origen: "ruta" });
+
 export function parsearEstiloTexto(json: string | null | undefined): EstiloTextoHistoria | null {
-  if (!json) return null;
+  if (!json || json === MARCA_HISTORIA_DE_RUTA) return null;
   try {
     return JSON.parse(json) as EstiloTextoHistoria;
   } catch {

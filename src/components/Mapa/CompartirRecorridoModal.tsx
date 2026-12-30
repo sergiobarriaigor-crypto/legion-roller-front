@@ -65,7 +65,7 @@ import { formatearDuracionCorta } from "@/lib/duracion";
 import { generarVideoImagenMusica, type VideoImagen } from "@/lib/videoImagenMusica";
 import { compartirArchivoNativo } from "@/lib/compartirNativo";
 import { useSession } from "@/context/SessionContext";
-import { crearHistoria } from "@/lib/historias";
+import { crearHistoria, MARCA_HISTORIA_DE_RUTA } from "@/lib/historias";
 import { SelectorMusicaHistoria } from "@/components/Historias/SelectorMusicaHistoria";
 import type { CancionHistoria } from "@/lib/musicaHistorias";
 
@@ -914,7 +914,15 @@ export function CompartirRecorridoModal({
       }
       if (!archivo) return;
       const subida = await apiUpload<{ url: string }>("/uploads", archivo, token, nombreArchivo);
-      await crearHistoria({ tipo: tipoHistoria, mediaUrl: subida.url, ubicacion: datos.sector }, token);
+      await crearHistoria(
+        {
+          tipo: tipoHistoria,
+          mediaUrl: subida.url,
+          textoEstilo: tipoHistoria === "video" ? MARCA_HISTORIA_DE_RUTA : undefined,
+          ubicacion: datos.sector,
+        },
+        token,
+      );
       onPublicado?.();
       onClose();
     } catch (err) {
