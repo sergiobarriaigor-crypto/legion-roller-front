@@ -99,7 +99,7 @@ export function SelectorReenviarMensaje({
                 type="button"
                 disabled={deshabilitado}
                 onClick={() => alternar(m.id)}
-                className="flex w-full items-center gap-3 rounded-app px-3 py-2 text-left text-sm text-text-primary active:bg-white/5 disabled:opacity-40"
+                className="flex w-full items-center gap-3 rounded-app px-3 py-2 text-left text-sm text-text-primary active:bg-sobre-fondo/5 disabled:opacity-40"
               >
                 <Avatar fotoUrl={m.fotoUrl ?? null} nombre={m.nombre} tamano={32} />
                 <span className="flex-1">{m.nombre}</span>

@@ -102,7 +102,7 @@ export function CrearEncuestaModal({
             <button
               type="button"
               onClick={agregarOpcion}
-              className="flex items-center gap-1.5 self-start rounded-app px-2 py-1 text-xs text-text-accent active:bg-white/5"
+              className="flex items-center gap-1.5 self-start rounded-app px-2 py-1 text-xs text-text-accent active:bg-sobre-fondo/5"
             >
               <IconPlus size={14} />
               Agregar opción

@@ -88,7 +88,7 @@ export function ReproductorAudioMensaje({
       >
         {reproduciendo ? <IconPlayerPause size={30} /> : <IconPlayerPlay size={30} />}
       </button>
-      <div onClick={buscar} className="relative h-2 flex-1 cursor-pointer rounded-full bg-white/20">
+      <div onClick={buscar} className="relative h-2 flex-1 cursor-pointer rounded-full bg-sobre-fondo/20">
         <div
           className="absolute inset-y-0 left-0 rounded-full bg-text-accent"
           style={{ width: `${progreso * 100}%` }}

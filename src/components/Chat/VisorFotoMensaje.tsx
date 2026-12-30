@@ -56,7 +56,7 @@ export function VisorFotoMensaje({ url, onCerrar }: { url: string; onCerrar: () 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black" data-no-swipe>
+    <div className="siempre-oscuro fixed inset-0 z-50 flex flex-col bg-black" data-no-swipe>
       <div className="flex justify-end p-3">
         <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-white">
           <IconX size={24} />

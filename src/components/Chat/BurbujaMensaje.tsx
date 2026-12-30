@@ -291,7 +291,7 @@ export function BurbujaMensaje({
           {!compacto && mensaje.respuestaA && (
             <div
               className={`mb-1 rounded-app border-l-2 px-2 py-1 text-xs opacity-80 ${
-                esMio ? "border-white/50" : "border-text-accent"
+                esMio ? "border-sobre-fondo/50" : "border-text-accent"
               }`}
             >
               <p className="font-semibold">{mensaje.respuestaA.autorNombre}</p>
@@ -469,7 +469,7 @@ export function BurbujaMensaje({
                     <div
                       key={o.id}
                       className={`relative flex items-center gap-2 overflow-hidden rounded-app border px-3.5 py-2.5 text-sm ${
-                        votada ? "border-text-accent" : "border-white/15"
+                        votada ? "border-text-accent" : "border-sobre-fondo/15"
                       }`}
                     >
                       <span

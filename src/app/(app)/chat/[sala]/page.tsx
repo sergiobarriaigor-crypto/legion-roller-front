@@ -973,7 +973,7 @@ export default function ConversacionPage() {
                 cerrarMenuMensaje();
               }}
               aria-label="Responder"
-              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-white/10"
+              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-sobre-fondo/10"
             >
               <IconArrowBackUp size={18} />
             </button>
@@ -984,7 +984,7 @@ export default function ConversacionPage() {
                 cerrarMenuMensaje();
               }}
               aria-label="Reenviar"
-              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-white/10"
+              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-sobre-fondo/10"
             >
               <IconArrowForwardUp size={18} />
             </button>
@@ -992,7 +992,7 @@ export default function ConversacionPage() {
               type="button"
               onClick={copiarTexto}
               aria-label="Copiar"
-              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-white/10"
+              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-sobre-fondo/10"
             >
               {copiado ? <IconCheck size={18} /> : <IconCopy size={18} />}
             </button>
@@ -1003,7 +1003,7 @@ export default function ConversacionPage() {
                 cerrarMenuMensaje();
               }}
               aria-label="Reaccionar"
-              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-white/10"
+              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-primary active:bg-sobre-fondo/10"
             >
               <IconMoodSmile size={18} />
             </button>
@@ -1011,7 +1011,7 @@ export default function ConversacionPage() {
               type="button"
               onClick={() => setMostrarMasOpciones((v) => !v)}
               aria-label="Más opciones"
-              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-secondary active:bg-white/10"
+              className="flex flex-1 items-center justify-center rounded-full py-2 text-text-secondary active:bg-sobre-fondo/10"
             >
               <IconDots size={18} />
             </button>
@@ -1026,7 +1026,7 @@ export default function ConversacionPage() {
                 <button
                   type="button"
                   onClick={alFijarDesfijar}
-                  className="rounded-app px-3 py-2 text-left text-sm text-text-primary active:bg-white/5"
+                  className="rounded-app px-3 py-2 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
                 >
                   {mensajeMenu.fijado ? "Desfijar" : "Fijar"}
                 </button>
@@ -1039,7 +1039,7 @@ export default function ConversacionPage() {
                     else setMensajeADenunciar(mensajeMenu);
                     cerrarMenuMensaje();
                   }}
-                  className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-white/5"
+                  className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-sobre-fondo/5"
                 >
                   {esAdmin ? "Moderar mensaje" : "Denunciar mensaje"}
                 </button>
@@ -1047,7 +1047,7 @@ export default function ConversacionPage() {
               <button
                 type="button"
                 onClick={() => eliminarMensaje("mi")}
-                className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-white/5"
+                className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-sobre-fondo/5"
               >
                 Eliminar para mí
               </button>
@@ -1055,7 +1055,7 @@ export default function ConversacionPage() {
                 <button
                   type="button"
                   onClick={() => eliminarMensaje("todos")}
-                  className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-white/5"
+                  className="rounded-app px-3 py-2 text-left text-sm text-fill-warning active:bg-sobre-fondo/5"
                 >
                   Eliminar para todos
                 </button>
@@ -1135,7 +1135,7 @@ export default function ConversacionPage() {
                 setMostrarAdjuntos(false);
                 inputFotoRef.current?.click();
               }}
-              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
             >
               Foto
             </button>
@@ -1146,7 +1146,7 @@ export default function ConversacionPage() {
                   setMostrarAdjuntos(false);
                   setMostrarCamaraExpress(true);
                 }}
-                className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+                className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
               >
                 Captura Express
               </button>
@@ -1157,7 +1157,7 @@ export default function ConversacionPage() {
                 setMostrarAdjuntos(false);
                 inputVideoRef.current?.click();
               }}
-              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
             >
               Video
             </button>
@@ -1167,7 +1167,7 @@ export default function ConversacionPage() {
                 setMostrarAdjuntos(false);
                 inputArchivoRef.current?.click();
               }}
-              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
             >
               Documento
             </button>
@@ -1177,7 +1177,7 @@ export default function ConversacionPage() {
                 setMostrarAdjuntos(false);
                 setMostrarUbicacion(true);
               }}
-              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
             >
               Ubicación
             </button>
@@ -1187,7 +1187,7 @@ export default function ConversacionPage() {
                 setMostrarAdjuntos(false);
                 setMostrarRuta(true);
               }}
-              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+              className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
             >
               Ruta registrada
             </button>
@@ -1198,7 +1198,7 @@ export default function ConversacionPage() {
                   setMostrarAdjuntos(false);
                   setMostrarEncuesta(true);
                 }}
-                className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-white/5"
+                className="rounded-app px-3 py-2.5 text-left text-sm text-text-primary active:bg-sobre-fondo/5"
               >
                 Encuesta
               </button>
@@ -1206,7 +1206,7 @@ export default function ConversacionPage() {
             <button
               type="button"
               onClick={() => setMostrarAdjuntos(false)}
-              className="rounded-app px-3 py-2.5 text-left text-sm text-text-secondary active:bg-white/5"
+              className="rounded-app px-3 py-2.5 text-left text-sm text-text-secondary active:bg-sobre-fondo/5"
             >
               Cancelar
             </button>

@@ -498,7 +498,7 @@ export function VisorHistorias({
     // de pantalla supera ese límite (p. ej. con "pantalla completa" activado
     // en Android) — el visor debe verse igual que en Instagram/TikTok, de
     // punta a punta, sin importar la resolución o relación de aspecto.
-    <div className="fixed inset-0 z-50 bg-black">
+    <div className="siempre-oscuro fixed inset-0 z-50 bg-black">
       <div
         className="relative h-full w-full bg-black"
         data-no-swipe

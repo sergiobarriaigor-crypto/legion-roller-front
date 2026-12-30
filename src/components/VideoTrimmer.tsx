@@ -303,7 +303,7 @@ export function VideoTrimmer({
   const porcentajeFin = duracionTotal > 0 ? (fin / duracionTotal) * 100 : 100;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-black" data-no-swipe>
+    <div className="siempre-oscuro fixed inset-0 z-[60] flex flex-col bg-black" data-no-swipe>
       <div className="flex items-center justify-between p-3">
         <button type="button" onClick={onCancelar} className="text-white">
           <IconX size={22} />

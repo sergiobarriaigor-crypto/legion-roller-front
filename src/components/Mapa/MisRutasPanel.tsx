@@ -121,8 +121,8 @@ function TarjetaStat({
     <div
       className={
         destacada
-          ? "flex flex-col items-center gap-1 rounded-app border border-border-accent bg-black/35 p-3 backdrop-blur-sm"
-          : "flex flex-col items-center gap-1 rounded-app border border-white/10 bg-black/40 p-3 backdrop-blur-sm"
+          ? "flex flex-col items-center gap-1 rounded-app border border-border-accent bg-caja/35 p-3 backdrop-blur-sm"
+          : "flex flex-col items-center gap-1 rounded-app border border-sobre-fondo/10 bg-caja/40 p-3 backdrop-blur-sm"
       }
     >
       <span className={destacada ? "text-xl font-bold text-text-accent" : "text-base font-semibold text-text-accent"}>
@@ -393,7 +393,7 @@ function FichaRecorrido({
       {/* Elemento principal: el Recorrido en sí, en su propia tarjeta (mismo
           estilo que el resto de la app) — el orgullo viene del gesto de cierre
           ("¡Lo lograste!"), no de un marco recargado sobre el mapa. */}
-      <div className="flex flex-col gap-2 rounded-app border border-white/10 bg-black/40 p-3 backdrop-blur-sm">
+      <div className="flex flex-col gap-2 rounded-app border border-sobre-fondo/10 bg-caja/40 p-3 backdrop-blur-sm">
         <div className="isolate overflow-hidden rounded-app" style={{ height: 240 }}>
           <MapContainer
             bounds={bounds}
@@ -655,7 +655,7 @@ export function MisRutasPanel({
           style={{
             height: `${alturaVh}vh`,
             backgroundImage:
-              "linear-gradient(to bottom, rgba(23,16,8,0.4) 0%, rgba(23,16,8,0.65) 45%, rgba(23,16,8,0.88) 100%), url(/fondo-mis-rutas.jpg)",
+              "linear-gradient(to bottom, var(--velo-arriba, rgba(23,16,8,0.4)) 0%, var(--velo-medio, rgba(23,16,8,0.65)) 45%, var(--velo-abajo, rgba(23,16,8,0.88)) 100%), url(/fondo-mis-rutas.jpg)",
             // La clase ".card" define "background" con shorthand fuera de un @layer,
             // así que le gana en cascada a los utilitarios bg-cover/bg-no-repeat de
             // Tailwind (quedaba en background-size: auto, mostrando la foto sin

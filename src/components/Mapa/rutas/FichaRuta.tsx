@@ -302,7 +302,7 @@ export function FichaRuta({
             <img src={ruta.fotoMini} alt="Foto de la ruta" loading="lazy" decoding="async" className="h-28 w-full object-cover" />
           </button>
           {verFoto && (
-            <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/90 p-3" onClick={() => setVerFoto(false)}>
+            <div className="siempre-oscuro fixed inset-0 z-[2100] flex items-center justify-center bg-black/90 p-3" onClick={() => setVerFoto(false)}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={ruta.foto} alt="Foto de la ruta ampliada" className="max-h-full max-w-full rounded-lg object-contain" />
             </div>

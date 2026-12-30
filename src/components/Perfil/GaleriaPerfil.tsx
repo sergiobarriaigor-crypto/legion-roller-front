@@ -415,7 +415,7 @@ function VisorGaleriaCompleta({
   const foto = fotos[indiceActual];
 
   return (
-    <div className="animate-galeria-foto-abrir fixed inset-0 z-50 flex flex-col bg-black">
+    <div className="siempre-oscuro animate-galeria-foto-abrir fixed inset-0 z-50 flex flex-col bg-black">
       <div className="flex items-center justify-between px-4 py-3 text-white">
         <span className="text-xs text-white/70">
           {foto && new Date(foto.createdAt).toLocaleDateString("es-CL")}

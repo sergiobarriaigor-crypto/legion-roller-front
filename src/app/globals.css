@@ -1,7 +1,9 @@
 @import "tailwindcss";
 
 /* Design tokens — traducidos de la sección 2 de la especificación (legion-roller-especificacion.pdf) */
-:root {
+/* ".siempre-oscuro": fotos, historias, camara y video no cambian con el modo claro. */
+:root,
+.siempre-oscuro {
   --page-bg: #0b121c;
   --surface-1: #101a26;
   --surface-2: #152234;
@@ -24,6 +26,10 @@
   --amber-text: #e7c168;
   --blue-bg: rgba(90, 150, 220, 0.14);
   --blue-text: #7eb3ee;
+
+  /* Blanco o negro puestos sobre fondos de la app (no sobre fotos). */
+  --sobre-fondo: #ffffff;
+  --caja: #000000;
 
   --radius: 8px;
   --radius-card: 16px;
@@ -52,11 +58,62 @@
   --color-amber-text: var(--amber-text);
   --color-blue-bg: var(--blue-bg);
   --color-blue-text: var(--blue-text);
+  --color-sobre-fondo: var(--sobre-fondo);
+  --color-caja: var(--caja);
 
   --radius-app: var(--radius);
   --radius-card: var(--radius-card);
 }
 
+/* Modo claro, para leer a pleno sol. Se elige con el boton de arriba. */
+html[data-tema="claro"] {
+  color-scheme: light;
+  --page-bg: #f7f3ea;
+  --surface-1: #ffffff;
+  --surface-2: #efe9db;
+  --text-primary: #1b1912;
+  --text-secondary: #474d57;
+  --text-muted: #666d78;
+  --border: rgba(128, 93, 14, 0.3);
+  --text-accent: #80590b;
+  --bg-accent: rgba(201, 154, 61, 0.2);
+  --border-accent: #a2741a;
+  --fill-success: #2d7321;
+  --fill-warning: #9a5c00;
+  --amber-text: #80590b;
+  --blue-text: #1c5a9e;
+  --sobre-fondo: #1b1912;
+  --caja: #ffffff;
+  /* Velo sobre los fondos con foto. */
+  --velo-arriba: rgba(247, 243, 234, 0.82);
+  --velo-medio: rgba(247, 243, 234, 0.9);
+  --velo-abajo: rgba(247, 243, 234, 0.95);
+}
+.siempre-oscuro {
+  color-scheme: dark;
+  color: var(--text-primary);
+  --velo-arriba: initial;
+  --velo-medio: initial;
+  --velo-abajo: initial;
+}
+/* Sobre el dorado oscuro del modo claro, la letra va blanca. */
+html[data-tema="claro"] :where(.bg-text-accent.text-black, .bg-text-accent .text-black):not(.siempre-oscuro *) {
+  color: #fff;
+}
+/* Botones de vidrio del mapa ampliado. */
+html[data-tema="claro"] .panel-ampliado .btn-recorrido-patinar:not(:active, .btn-recorrido-pulsado) {
+  background: rgba(255, 255, 255, 0.85);
+}
+html[data-tema="claro"] .panel-ampliado :is(.btn-recorrido-finalizar, .btn-recorrido-descanso):not(:active, .btn-recorrido-pulsado) {
+  border-color: var(--border-accent);
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--text-primary);
+}
+/* Globo de informacion de una via en el mapa. */
+html[data-tema="claro"] .popup-roller .leaflet-popup-content-wrapper {
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
 html,
 body {
   height: 100%;

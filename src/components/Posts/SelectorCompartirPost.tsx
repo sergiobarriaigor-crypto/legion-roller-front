@@ -103,7 +103,7 @@ export function SelectorCompartirPost({
         style={{
           height: `${alturaVh}vh`,
           backgroundImage:
-            "linear-gradient(to bottom, rgba(23,16,8,0.4) 0%, rgba(23,16,8,0.65) 45%, rgba(23,16,8,0.88) 100%), url(/fondo-compartir-post.jpg)",
+            "linear-gradient(to bottom, var(--velo-arriba, rgba(23,16,8,0.4)) 0%, var(--velo-medio, rgba(23,16,8,0.65)) 45%, var(--velo-abajo, rgba(23,16,8,0.88)) 100%), url(/fondo-compartir-post.jpg)",
           backgroundSize: "cover",
           backgroundRepeat: "no-repeat",
           backgroundPosition: "50% 100%",
@@ -116,30 +116,30 @@ export function SelectorCompartirPost({
           onTouchEnd={onDragEnd}
         >
           <div className="flex justify-center pb-1 pt-2">
-            <span className="h-1 w-10 rounded-full bg-white/20" />
+            <span className="h-1 w-10 rounded-full bg-sobre-fondo/20" />
           </div>
-          <div className="flex items-center justify-between border-b border-white/10 px-3 pb-3">
-            <h3 className="text-sm font-semibold text-white">Compartir publicación</h3>
-            <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-white">
+          <div className="flex items-center justify-between border-b border-sobre-fondo/10 px-3 pb-3">
+            <h3 className="text-sm font-semibold text-sobre-fondo">Compartir publicación</h3>
+            <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-sobre-fondo">
               <IconX size={20} />
             </button>
           </div>
         </div>
 
-        <p className="px-3 pb-2 pt-2 text-xs text-white/60">
+        <p className="px-3 pb-2 pt-2 text-xs text-sobre-fondo/60">
           Elegí hasta {MAX_DESTINATARIOS_COMPARTIR} personas — Seleccionados: {seleccionados.length}/
           {MAX_DESTINATARIOS_COMPARTIR}
         </p>
 
-        <div className="mx-3 mb-2 flex items-center gap-2 rounded-app border border-white/20 px-3 py-2">
-          <IconSearch size={16} className="text-white/60" />
+        <div className="mx-3 mb-2 flex items-center gap-2 rounded-app border border-sobre-fondo/20 px-3 py-2">
+          <IconSearch size={16} className="text-sobre-fondo/60" />
           <input
             autoComplete="off"
             {...noAutofill}
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar integrante..."
-            className="w-full bg-transparent text-sm text-white outline-none placeholder:text-white/50"
+            className="w-full bg-transparent text-sm text-sobre-fondo outline-none placeholder:text-sobre-fondo/50"
           />
         </div>
 
@@ -153,13 +153,13 @@ export function SelectorCompartirPost({
                 type="button"
                 disabled={deshabilitado}
                 onClick={() => alternar(m.id)}
-                className="flex w-full items-center gap-3 rounded-app px-3 py-2 text-left text-sm text-white active:bg-white/10 disabled:opacity-40"
+                className="flex w-full items-center gap-3 rounded-app px-3 py-2 text-left text-sm text-sobre-fondo active:bg-sobre-fondo/10 disabled:opacity-40"
               >
                 <Avatar fotoUrl={m.fotoUrl ?? null} nombre={m.nombre} tamano={32} />
                 <span className="flex-1">{m.nombre}</span>
                 <span
                   className={`flex h-5 w-5 items-center justify-center rounded-full border ${
-                    elegido ? "border-fill-primary bg-fill-primary text-on-primary" : "border-white/30"
+                    elegido ? "border-fill-primary bg-fill-primary text-on-primary" : "border-sobre-fondo/30"
                   }`}
                 >
                   {elegido && <IconCheck size={13} />}
@@ -167,7 +167,7 @@ export function SelectorCompartirPost({
               </button>
             );
           })}
-          {filtrados.length === 0 && <p className="px-3 py-2 text-sm text-white/50">Sin resultados.</p>}
+          {filtrados.length === 0 && <p className="px-3 py-2 text-sm text-sobre-fondo/50">Sin resultados.</p>}
         </div>
 
         {error && <p className="px-3 pb-2 text-xs text-fill-warning">{error}</p>}

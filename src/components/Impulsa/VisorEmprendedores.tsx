@@ -83,7 +83,7 @@ export function VisorEmprendedores({
     : undefined;
 
   return (
-    <div data-no-swipe className="fixed inset-0 z-50 overflow-hidden bg-black">
+    <div data-no-swipe className="siempre-oscuro fixed inset-0 z-50 overflow-hidden bg-black">
       <div
         ref={pagerRef}
         onScroll={alDeslizar}

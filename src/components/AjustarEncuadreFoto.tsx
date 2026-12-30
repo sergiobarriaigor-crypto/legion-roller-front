@@ -166,7 +166,7 @@ export function AjustarEncuadreFoto({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" data-no-swipe>
+    <div className="siempre-oscuro fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" data-no-swipe>
       <div className="card flex w-full max-w-xs flex-col items-center gap-2 p-3">
         <p className="text-sm font-semibold text-text-primary">Ajustar encuadre</p>
         {listo ? (

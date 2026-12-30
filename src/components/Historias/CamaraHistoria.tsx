@@ -411,7 +411,7 @@ export function CamaraHistoria({
   const progreso = Math.min(1, segundos / DURACION_MAXIMA_VIDEO_HISTORIA_SEG);
 
   return (
-    <div ref={contenedorRef} className="fixed inset-0 z-50 bg-black" data-no-swipe>
+    <div ref={contenedorRef} className="siempre-oscuro fixed inset-0 z-50 bg-black" data-no-swipe>
       {error ? (
         <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
           <p className="text-center text-sm text-fill-warning">{error}</p>

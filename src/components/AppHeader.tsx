@@ -13,6 +13,7 @@ import {
   IconMessageCircle2,
   IconShare3,
 } from "@tabler/icons-react";
+import { BotonTema } from "@/components/BotonTema";
 import { useSession } from "@/context/SessionContext";
 import { useEmergencias } from "@/context/EmergenciaContext";
 import { apiGet } from "@/lib/api";
@@ -591,7 +592,7 @@ export function AppHeader() {
         </span>
       </div>
 
-      <div className="relative flex items-center gap-3">
+      <div className="relative flex items-center gap-1">
         {!pushActivo && (
           <button
             type="button"
@@ -603,6 +604,7 @@ export function AppHeader() {
             <IconBellPlus size={24} />
           </button>
         )}
+        <BotonTema />
         <Link
           href="/chat"
           aria-label="Chat"

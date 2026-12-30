@@ -117,7 +117,7 @@ export function VisorImagenCompleta({
       ref={contenedorRef}
       role="dialog"
       aria-label="Imagen a pantalla completa"
-      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black py-2"
+      className="siempre-oscuro fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black py-2"
       style={{ touchAction: "none" }}
       onClick={alTocar}
       onPointerDown={alPresionar}

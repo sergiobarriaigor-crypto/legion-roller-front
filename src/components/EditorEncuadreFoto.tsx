@@ -163,7 +163,7 @@ export function EditorEncuadreFoto({ archivo, aspecto, onConfirmar, onCancelar }
   // embebido ahí se cortaba y "Usar esta foto"/"Generar video" quedaban
   // inalcanzables).
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" data-no-swipe>
+    <div className="siempre-oscuro fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" data-no-swipe>
       <div className="card flex w-full max-w-xs flex-col items-center gap-2 p-3">
         <canvas
           ref={canvasRef}

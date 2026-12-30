@@ -118,7 +118,7 @@ function VisorFotoCompleta({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black">
+    <div className="siempre-oscuro fixed inset-0 z-50 flex items-center justify-center bg-black">
       <button
         type="button"
         onClick={onCerrar}

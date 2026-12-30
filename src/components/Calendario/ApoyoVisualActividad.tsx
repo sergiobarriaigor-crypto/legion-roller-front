@@ -54,7 +54,7 @@ export function ApoyoVisualActividad({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black" data-no-swipe>
+    <div className="siempre-oscuro fixed inset-0 z-50 flex flex-col bg-black" data-no-swipe>
       <div className="flex items-center justify-between px-4 py-3">
         <h3 className="text-sm font-semibold text-white">Apoyo visual (opcional)</h3>
         <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-white">
