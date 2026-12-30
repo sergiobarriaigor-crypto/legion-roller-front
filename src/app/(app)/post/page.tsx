@@ -867,7 +867,13 @@ export default function PostPage() {
                 }
               />
             ) : (
-              <CarruselFotos fotos={p.fotos} alt={p.titulo} />
+              // Con una sola imagen se admite hasta 9:16, para que la tarjeta de
+              // una ruta se vea entera (igual que el video).
+              <CarruselFotos
+                fotos={p.fotos}
+                alt={p.titulo}
+                ratioMinimo={p.fotos.length === 1 ? 9 / 16 : undefined}
+              />
             )}
 
             <div className="flex items-center gap-4 border-t border-border pt-2 text-sm text-text-secondary">

@@ -19,7 +19,16 @@ export const RATIO_MAX = 1.91;
 // Impulsa (antes había 3 versiones casi idénticas con distinto criterio de
 // recorte cada una). Doble clic/doble toque sobre una foto abre un visor a
 // pantalla completa sin recortar (object-contain).
-export function CarruselFotos({ fotos, alt }: { fotos: string[]; alt: string }) {
+export function CarruselFotos({
+  fotos,
+  alt,
+  ratioMinimo = RATIO_MIN,
+}: {
+  fotos: string[];
+  alt: string;
+  // Forma más alta que admite el marco antes de recortar.
+  ratioMinimo?: number;
+}) {
   const contenedorRef = useRef<HTMLDivElement>(null);
   const [indice, setIndice] = useState(0);
   const [pantallaCompleta, setPantallaCompleta] = useState<number | null>(null);
@@ -36,7 +45,7 @@ export function CarruselFotos({ fotos, alt }: { fotos: string[]; alt: string }) 
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
     const real = img.naturalWidth / img.naturalHeight;
-    setRatio(Math.min(RATIO_MAX, Math.max(RATIO_MIN, real)));
+    setRatio(Math.min(RATIO_MAX, Math.max(ratioMinimo, real)));
   }
 
   if (fotos.length === 0) return null;
