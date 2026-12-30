@@ -46,8 +46,14 @@ function CampoCodigoAsistencia({
 function textoVencimiento(p: Publicacion): string | null {
   if (!p.duracionHoras) return null;
   const expiraEn = new Date(p.createdAt).getTime() + p.duracionHoras * 60 * 60 * 1000;
-  const horasRestantes = Math.max(0, Math.round((expiraEn - Date.now()) / (60 * 60 * 1000)));
-  return horasRestantes <= 1 ? "Vence en menos de 1h" : `Vence en ${horasRestantes}h`;
+  // Mismas frases que en Post. «Hoy» y «mañana» van por día del calendario.
+  const ahora = new Date();
+  const manana = new Date(ahora);
+  manana.setDate(manana.getDate() + 1);
+  const dia = new Date(expiraEn).toDateString();
+  if (expiraEn <= ahora.getTime() || dia === ahora.toDateString()) return "Vence hoy";
+  if (dia === manana.toDateString()) return "Vence mañana";
+  return `Vence en ${Math.ceil((expiraEn - ahora.getTime()) / (24 * 60 * 60 * 1000))} días`;
 }
 
 export default function ComunidadPage() {
