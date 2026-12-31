@@ -20,6 +20,7 @@ import { EditorCarrusel } from "@/components/EditorCarrusel";
 import { SelectorUbicacion } from "@/components/SelectorUbicacion";
 import { ComentariosPost } from "@/components/Posts/ComentariosPost";
 import { MenuContenido } from "@/components/Convivencia/MenuContenido";
+import { EditarPost } from "@/components/Posts/EditarPost";
 import { SelectorCompartirPost } from "@/components/Posts/SelectorCompartirPost";
 import { VideoTrimmer } from "@/components/VideoTrimmer";
 import { Avatar } from "@/components/Avatar";
@@ -179,6 +180,7 @@ export default function PostPage() {
   // Editor del carrusel: abierto para crear (true) o para editar el publicado.
   const [editorCarrusel, setEditorCarrusel] = useState<"nuevo" | Post | null>(null);
   const [eliminando, setEliminando] = useState(false);
+  const [postAEditar, setPostAEditar] = useState<Post | null>(null);
 
   async function cargar() {
     try {
@@ -826,6 +828,15 @@ export default function PostPage() {
                     Editar
                   </button>
                 )}
+                {esAutor && p.tipo !== "carrusel" && (
+                  <button
+                    type="button"
+                    onClick={() => setPostAEditar(p)}
+                    className="text-xs text-text-accent underline"
+                  >
+                    Editar
+                  </button>
+                )}
                 {puedeEliminar && (
                   <button
                     type="button"
@@ -951,6 +962,19 @@ export default function PostPage() {
           onGuardado={() => {
             setEditorCarrusel(null);
             limpiarCompose();
+            cargar();
+          }}
+        />
+      )}
+
+      {postAEditar && (
+        <EditarPost
+          post={postAEditar}
+          token={token}
+          tituloPredeterminado={TITULO_PREDETERMINADO}
+          onCerrar={() => setPostAEditar(null)}
+          onGuardado={() => {
+            setPostAEditar(null);
             cargar();
           }}
         />
