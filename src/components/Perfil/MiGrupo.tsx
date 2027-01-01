@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconCheck, IconCopy, IconPlus, IconSparkles } from "@tabler/icons-react";
 import { EditorEncuadreFoto } from "@/components/EditorEncuadreFoto";
-import { ApiError, apiUpload } from "@/lib/api";
 import { TEXTO_PARA_IA, type GrupoPerfil } from "@/lib/grupo";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
@@ -29,43 +28,26 @@ function Interruptor({ texto, activo, onCambiar }: { texto: string; activo: bool
 }
 
 export function MiGrupo({
-  token,
   grupo,
   claseCampo,
   onCambiar,
-  onSubiendo,
 }: {
-  token: string | null;
   grupo: GrupoPerfil;
   claseCampo: string;
   onCambiar: (cambios: Partial<GrupoPerfil>) => void;
-  // Mientras sube la imagen no se puede guardar el perfil.
-  onSubiendo: (subiendo: boolean) => void;
 }) {
   const noAutofill = useNoAutofill();
   const inputRef = useRef<HTMLInputElement>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
-  const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState("");
   const [verTextoIA, setVerTextoIA] = useState(false);
   const [copiado, setCopiado] = useState(false);
 
-  async function subir(dataUrl: string) {
+  // Solo se muestra: la imagen se sube al tocar «Guardar cambios».
+  function elegir(dataUrl: string) {
     setArchivo(null);
     setError("");
-    setSubiendo(true);
-    onSubiendo(true);
-    try {
-      const blob = await (await fetch(dataUrl)).blob();
-      const extension = blob.type === "image/png" ? "png" : "webp";
-      const { url } = await apiUpload<{ url: string }>("/uploads", blob, token, `insignia.${extension}`);
-      onCambiar({ insigniaUrl: url });
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo subir la imagen.");
-    } finally {
-      setSubiendo(false);
-      onSubiendo(false);
-    }
+    onCambiar({ insigniaUrl: dataUrl });
   }
 
   async function copiar() {
@@ -87,9 +69,8 @@ export function MiGrupo({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={subiendo}
           aria-label={grupo.insigniaUrl ? "Cambiar insignia" : "Subir insignia"}
-          className="flex h-[68px] w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-dashed border-border text-text-accent disabled:opacity-60"
+          className="flex h-[68px] w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-dashed border-border text-text-accent"
         >
           {grupo.insigniaUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -111,10 +92,10 @@ export function MiGrupo({
             className={claseCampo}
           />
           <div className="flex gap-4 text-xs font-semibold">
-            <button type="button" onClick={() => inputRef.current?.click()} disabled={subiendo} className="text-text-accent underline">
-              {subiendo ? "Subiendo..." : grupo.insigniaUrl ? "Cambiar insignia" : "Subir insignia"}
+            <button type="button" onClick={() => inputRef.current?.click()} className="text-text-accent underline">
+              {grupo.insigniaUrl ? "Cambiar insignia" : "Subir insignia"}
             </button>
-            {grupo.insigniaUrl && !subiendo && (
+            {grupo.insigniaUrl && (
               <button type="button" onClick={() => onCambiar({ insigniaUrl: null })} className="text-text-muted underline">
                 Quitar
               </button>
@@ -178,7 +159,7 @@ export function MiGrupo({
             aspecto="circular"
             zoomMinimo={0.5}
             textoConfirmar="Usar esta imagen"
-            onConfirmar={subir}
+            onConfirmar={elegir}
             onCancelar={() => setArchivo(null)}
           />,
           document.body,

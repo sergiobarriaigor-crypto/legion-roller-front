@@ -63,7 +63,6 @@ export function FormularioEditarPerfil({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [grupo, setGrupo] = useState<GrupoPerfil>(perfil.grupo ?? GRUPO_VACIO);
-  const [subiendoInsignia, setSubiendoInsignia] = useState(false);
 
   const enlaceMusica = musicaUrl.trim();
 
@@ -90,7 +89,7 @@ export function FormularioEditarPerfil({
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
-    if (guardando || subiendoInsignia) return;
+    if (guardando) return;
     setError("");
     setGuardando(true);
     try {
@@ -161,11 +160,9 @@ export function FormularioEditarPerfil({
       </label>
 
       <MiGrupo
-        token={token}
         grupo={grupo}
         claseCampo={CAMPO}
         onCambiar={(cambios) => setGrupo((actual) => ({ ...actual, ...cambios }))}
-        onSubiendo={setSubiendoInsignia}
       />
 
       <div className="flex flex-col gap-2">
@@ -270,7 +267,7 @@ export function FormularioEditarPerfil({
       {error && <p className="text-sm text-fill-warning">{error}</p>}
 
       {/* El margen deja libre el botón redondo del Mapa. */}
-      <button type="submit" disabled={guardando || subiendoInsignia} className="btn-hero mb-16 rounded-app py-2.5 text-sm disabled:opacity-60">
+      <button type="submit" disabled={guardando} className="btn-hero mb-16 rounded-app py-2.5 text-sm disabled:opacity-60">
         {guardando ? "Guardando..." : "Guardar cambios"}
       </button>
 

@@ -1,6 +1,6 @@
 // Grupo de patines de cada persona (opcional): su insignia reemplaza a la de la
 // app en sus fotos y videos de ruta, y puede verse en «Patinadores activos».
-import { apiPut } from "@/lib/api";
+import { apiPut, apiUpload } from "@/lib/api";
 
 export interface GrupoPerfil {
   nombre: string | null;
@@ -20,12 +20,21 @@ export interface InsigniaGrupo {
 // Marca pequeña de la app cuando la foto o el video lleva la insignia del grupo.
 export const TEXTO_HECHO_CON = "Hecho con Legión Roller";
 
-export function guardarGrupo(grupo: GrupoPerfil, token: string | null) {
+// La insignia recién recortada viaja como «data:» y se sube recién aquí, al
+// guardar, para que probar o salir sin guardar no deje archivos en el servidor.
+async function subirSiEsNueva(insigniaUrl: string | null, token: string | null) {
+  if (!insigniaUrl?.startsWith("data:")) return insigniaUrl;
+  const blob = await (await fetch(insigniaUrl)).blob();
+  const extension = blob.type === "image/png" ? "png" : "webp";
+  return (await apiUpload<{ url: string }>("/uploads", blob, token, `insignia.${extension}`)).url;
+}
+
+export async function guardarGrupo(grupo: GrupoPerfil, token: string | null) {
   return apiPut<GrupoPerfil>(
     "/perfil/grupo",
     {
       nombre: grupo.nombre ?? "",
-      insigniaUrl: grupo.insigniaUrl,
+      insigniaUrl: await subirSiEsNueva(grupo.insigniaUrl, token),
       enContenido: grupo.enContenido,
       enActivos: grupo.enActivos,
     },
