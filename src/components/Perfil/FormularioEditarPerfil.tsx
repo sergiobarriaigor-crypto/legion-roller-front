@@ -162,7 +162,6 @@ export function FormularioEditarPerfil({
 
       <MiGrupo
         token={token}
-        ciudad={perfil.ciudad}
         grupo={grupo}
         claseCampo={CAMPO}
         onCambiar={(cambios) => setGrupo((actual) => ({ ...actual, ...cambios }))}

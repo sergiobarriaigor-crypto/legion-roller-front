@@ -33,13 +33,11 @@ export function guardarGrupo(grupo: GrupoPerfil, token: string | null) {
   );
 }
 
-export function textoParaIA(nombre: string | null, ciudad: string | null) {
-  return (
-    `Crea una insignia circular para mi grupo de patines llamado «${nombre?.trim() || "[NOMBRE DE TU GRUPO]"}», ` +
-    `de ${ciudad?.trim() || "[TU CIUDAD]"}. Estilo escudo deportivo, simple y moderno, con un patín en línea. ` +
-    "Colores: [TUS COLORES]. Escribe solo el nombre del grupo, con letras grandes y gruesas. " +
-    "Todo el dibujo al centro, con un pequeño margen, sin texto pequeño. " +
-    "Imagen cuadrada de 1000 × 1000 píxeles, con fondo liso. " +
-    "Diseño original, sin copiar marcas ni escudos existentes."
-  );
-}
+// Para que un grupo que ya tiene logo lo adapte a las medidas de la app (no
+// para inventar uno): se copia, se adjunta el logo en la IA y listo.
+export const TEXTO_PARA_IA =
+  "Te adjunto el logo de mi grupo. Adáptalo para usarlo como imagen redonda, sin rediseñarlo: " +
+  "no cambies sus dibujos, colores ni letras, y no agregues nada. " +
+  "Entrégalo como imagen cuadrada de 1000 × 1000 píxeles en PNG, con el logo completo y centrado, " +
+  "y un pequeño margen para que nada se corte al recortarlo en círculo. " +
+  "Usa un fondo liso que combine con el logo. Si está borroso, mejora la nitidez sin cambiar su diseño.";

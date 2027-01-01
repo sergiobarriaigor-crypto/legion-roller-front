@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { IconCheck, IconCopy, IconPlus, IconSparkles } from "@tabler/icons-react";
 import { EditorEncuadreFoto } from "@/components/EditorEncuadreFoto";
 import { ApiError, apiUpload } from "@/lib/api";
-import { textoParaIA, type GrupoPerfil } from "@/lib/grupo";
+import { TEXTO_PARA_IA, type GrupoPerfil } from "@/lib/grupo";
 import { useNoAutofill } from "@/lib/useNoAutofill";
 
 function Interruptor({ texto, activo, onCambiar }: { texto: string; activo: boolean; onCambiar: (v: boolean) => void }) {
@@ -30,14 +30,12 @@ function Interruptor({ texto, activo, onCambiar }: { texto: string; activo: bool
 
 export function MiGrupo({
   token,
-  ciudad,
   grupo,
   claseCampo,
   onCambiar,
   onSubiendo,
 }: {
   token: string | null;
-  ciudad: string | null;
   grupo: GrupoPerfil;
   claseCampo: string;
   onCambiar: (cambios: Partial<GrupoPerfil>) => void;
@@ -51,8 +49,6 @@ export function MiGrupo({
   const [error, setError] = useState("");
   const [verTextoIA, setVerTextoIA] = useState(false);
   const [copiado, setCopiado] = useState(false);
-
-  const textoIA = textoParaIA(grupo.nombre, ciudad);
 
   async function subir(dataUrl: string) {
     setArchivo(null);
@@ -75,7 +71,7 @@ export function MiGrupo({
   async function copiar() {
     setError("");
     try {
-      await navigator.clipboard.writeText(textoIA);
+      await navigator.clipboard.writeText(TEXTO_PARA_IA);
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2000);
     } catch {
@@ -139,18 +135,18 @@ export function MiGrupo({
         className="flex items-center gap-1.5 text-xs font-semibold text-text-accent"
       >
         <IconSparkles size={15} aria-hidden="true" />
-        ¿No tienes insignia? Créala con IA
+        ¿Tu logo no calza bien? Ajústalo con IA
       </button>
       {verTextoIA && (
         <div className="card flex flex-col gap-2 p-3">
-          <p className="select-text text-xs text-text-secondary">{textoIA}</p>
+          <p className="select-text text-xs text-text-secondary">{TEXTO_PARA_IA}</p>
           <button type="button" onClick={copiar} className="btn-hero flex items-center justify-center gap-1.5 rounded-app py-2 text-sm">
             {copiado ? <IconCheck size={16} aria-hidden="true" /> : <IconCopy size={16} aria-hidden="true" />}
             {copiado ? "Copiado" : "Copiar texto"}
           </button>
           <p className="text-[11px] text-text-muted">
-            Pégalo en una aplicación de IA que haga imágenes y cambia lo que está entre [ ]. Revisa que el nombre esté bien
-            escrito antes de subirla.
+            Abre una aplicación de IA que edite imágenes, adjunta tu logo y pega este texto. Antes de subirlo, revisa que
+            las letras sigan iguales.
           </p>
         </div>
       )}
