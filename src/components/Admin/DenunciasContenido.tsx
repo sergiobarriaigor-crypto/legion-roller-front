@@ -64,6 +64,11 @@ function Ficha({
           Ver el archivo
         </a>
       )}
+      {c.insigniaUrl && (
+        <a href={c.insigniaUrl} target="_blank" rel="noreferrer" className="text-xs text-text-accent underline">
+          Ver la insignia del grupo
+        </a>
+      )}
       <p className="text-xs text-text-muted">
         Publicado {fecha(c.creadoEn)}
         {c.contenidoExiste ? "" : " · ya no está en la app (se guardó una copia)"}
@@ -88,7 +93,11 @@ function Ficha({
           conDescartar
           onListo={onResuelta}
           ejecutar={(datos) => moderarContenido(c.tipo, c.contenidoId, datos, token)}
-          contenido={{ puedeOcultar: c.puedeOcultar && c.contenidoExiste }}
+          contenido={{
+            puedeOcultar: c.puedeOcultar && c.contenidoExiste,
+            // En un perfil lo único que se puede quitar es la insignia del grupo.
+            esInsignia: c.tipo === "perfil",
+          }}
         />
       ) : (
         <button type="button" onClick={() => setAbierta(true)} className="btn-hero rounded-app px-3 py-2.5 text-sm">

@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import type { GrupoPerfil } from "@/lib/grupo";
 
 export interface StatsPerfil {
   kmOficiales: number;
@@ -43,6 +44,7 @@ export interface MiPerfil {
   musica?: MusicaPerfil | null;
   // Fecha desde la que puede volver a cambiar de nombre; null si ya puede.
   nombreEditableDesde?: string | null;
+  grupo?: GrupoPerfil;
 }
 
 export type TipoEnlace = "instagram" | "facebook" | "youtube" | "tiktok" | "web";

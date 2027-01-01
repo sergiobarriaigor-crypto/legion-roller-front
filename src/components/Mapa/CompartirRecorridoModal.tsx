@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { Camera, MediaTypeSelection, type MediaResult } from "@capacitor/camera";
 import {
@@ -24,7 +25,10 @@ import {
   IconPlayerPlay,
   IconBuildingSkyscraper,
   IconWorld,
+  IconShieldCheck,
 } from "@tabler/icons-react";
+import type { GrupoPerfil, InsigniaGrupo } from "@/lib/grupo";
+import { cargarImagenComoDataUrl } from "@/lib/imagenDataUrl";
 import { apiGet, apiUpload, apiPost, ApiError } from "@/lib/api";
 import {
   generarTarjetaRecorrido,
@@ -195,12 +199,33 @@ export function CompartirRecorridoModal({
   // en la sesión (esa solo guarda nombre/rol/token), así que se pide una
   // vez al abrir el modal, igual que hace MapaView.tsx para su propio uso.
   const [miFotoUrl, setMiFotoUrl] = useState<string | null>(null);
+  // Insignia del grupo de patines (ver «Mi grupo» en Editar perfil). Si la
+  // persona la usa en su contenido, va en vez del logo de la Legión.
+  const router = useRouter();
+  const [grupo, setGrupo] = useState<InsigniaGrupo | null>(null);
+  const [usarGrupo, setUsarGrupo] = useState(false);
+  // «sin» = no ha puesto insignia: el botón «Grupo» lleva al perfil.
+  const [estadoGrupo, setEstadoGrupo] = useState<"cargando" | "listo" | "sin">("cargando");
   useEffect(() => {
     if (!token) return;
-    apiGet<{ fotoUrl: string | null }>("/perfil/mio", token)
-      .then((p) => setMiFotoUrl(p.fotoUrl))
+    apiGet<{ fotoUrl: string | null; grupo?: GrupoPerfil }>("/perfil/mio", token)
+      .then(async (p) => {
+        setMiFotoUrl(p.fotoUrl);
+        if (!p.grupo?.insigniaUrl) return setEstadoGrupo("sin");
+        const insigniaDataUrl = await cargarImagenComoDataUrl(p.grupo.insigniaUrl);
+        if (!insigniaDataUrl) return;
+        setGrupo({ insigniaDataUrl, nombre: p.grupo.nombre });
+        setUsarGrupo(p.grupo.enContenido);
+        setEstadoGrupo("listo");
+      })
       .catch(() => {});
   }, [token]);
+  const grupoActivo = usarGrupo ? grupo : null;
+
+  function alternarGrupo() {
+    if (estadoGrupo === "sin") router.push("/perfil/editar");
+    else setUsarGrupo((v) => !v);
+  }
 
   const [titulo, setTitulo] = useState("");
   const [comentario, setComentario] = useState("");
@@ -434,8 +459,10 @@ export function CompartirRecorridoModal({
       insignias: mostrarInsignias ? insigniasDisponibles : [],
       fotoFondo: usarFoto ? fotoFondo : null,
       etiquetaVelMax,
+      insigniaGrupo: grupoActivo?.insigniaDataUrl ?? null,
     }),
     [
+      grupoActivo,
       usarFoto,
       fotoFondo,
       etiquetaVelMax,
@@ -669,6 +696,7 @@ export function CompartirRecorridoModal({
     const musica = musicaElegida;
     const avatarUrl = miFotoUrl;
     const nombreUsuario = sesion?.nombre;
+    const insigniaDelVideo = grupoActivo ?? undefined;
     void iniciarTrabajoVideo({ recorridoId, token, datos, distanciaMaximaPreviaKm }, async (control) => {
       const preflight = verificarCompatibilidadV2(conMusica);
       if (preflight.compatible) {
@@ -677,6 +705,7 @@ export function CompartirRecorridoModal({
           fotosPinDataUrl: fotosPin,
           musicaUrl: musica?.cancion.archivo,
           musicaInicioSeg: musica?.inicioSeg,
+          grupo: insigniaDelVideo,
           onEtapa: control.onEtapa,
           onDuracionEsperada: control.onDuracionEsperada,
         });
@@ -691,6 +720,7 @@ export function CompartirRecorridoModal({
         nombreUsuario,
         musicaUrl: musica?.cancion.archivo,
         musicaInicioSeg: musica?.inicioSeg,
+        grupo: insigniaDelVideo,
       });
     });
   }
@@ -1163,6 +1193,18 @@ export function CompartirRecorridoModal({
                     <Icono size={19} />
                   </button>
                 ))}
+                <button
+                  type="button"
+                  aria-label="Grupo"
+                  title="Grupo"
+                  aria-pressed={!!grupoActivo}
+                  onClick={alternarGrupo}
+                  className={`${CLASE_BOTON_FLOTANTE} ${
+                    grupoActivo ? "bg-fill-primary text-on-primary" : "bg-black/70 text-text-accent"
+                  }`}
+                >
+                  <IconShieldCheck size={19} />
+                </button>
               </div>
               {musicaImagen && avanceVideoImagen === null && (
                 <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[70%] items-center gap-1 rounded-full border border-border-accent bg-black/70 px-2 py-1 text-[11px] text-text-accent">
@@ -1219,7 +1261,11 @@ export function CompartirRecorridoModal({
                   }`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/logo-legion-roller-mini.png" alt="" className="w-[46%] max-w-[190px] opacity-40" />
+                  <img
+                    src={grupoActivo?.insigniaDataUrl ?? "/logo-legion-roller-mini.png"}
+                    alt=""
+                    className="w-[46%] max-w-[190px] opacity-40"
+                  />
                 </div>
                 <div className="absolute inset-0">
                   <VistaPreviaTrazado puntos={datos.puntos} progreso={generandoVideo ? porcentajeVideo : undefined} />
@@ -1324,6 +1370,18 @@ export function CompartirRecorridoModal({
                       {musicaElegida && <IconCheck size={12} className="absolute -right-0.5 -top-0.5 rounded-full bg-fill-primary p-0.5 text-on-primary" />}
                     </span>
                     Música
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!!grupoActivo}
+                    onClick={alternarGrupo}
+                    className="flex flex-col items-center gap-0.5 text-[11px] text-text-primary"
+                  >
+                    <span className="relative flex h-10 w-10 items-center justify-center rounded-full border border-border-accent bg-surface-1/85 text-text-accent">
+                      <IconShieldCheck size={19} />
+                      {grupoActivo && <IconCheck size={12} className="absolute -right-0.5 -top-0.5 rounded-full bg-fill-primary p-0.5 text-on-primary" />}
+                    </span>
+                    Grupo
                   </button>
                 </div>
 

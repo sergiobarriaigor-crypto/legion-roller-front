@@ -40,7 +40,7 @@ export function PanelModeracionMensaje({
   // Denuncias de publicaciones, comentarios, historias y perfiles: resuelven por otra ruta
   // y, en un perfil, no hay nada que ocultar (`puedeOcultar: false`).
   ejecutar?: (datos: DatosModeracion) => Promise<unknown>;
-  contenido?: { puedeOcultar: boolean };
+  contenido?: { puedeOcultar: boolean; esInsignia?: boolean };
 }) {
   const puedeOcultar = contenido?.puedeOcultar ?? true;
   const esContenido = !!ejecutar;
@@ -121,7 +121,11 @@ export function PanelModeracionMensaje({
       {puedeOcultar && (
         <label className="flex items-center gap-2 text-xs text-text-secondary">
           <input type="checkbox" checked={borrar} onChange={(e) => setBorrar(e.target.checked)} />
-          {esContenido ? "También ocultar el contenido (se borra)" : "También borrar el mensaje para todos"}
+          {contenido?.esInsignia
+            ? "También quitar la insignia de su grupo"
+            : esContenido
+              ? "También ocultar el contenido (se borra)"
+              : "También borrar el mensaje para todos"}
         </label>
       )}
 
@@ -142,9 +146,18 @@ export function PanelModeracionMensaje({
               type="button"
               className={BOTON}
               disabled={trabajando}
-              onClick={() => void aplicar("solo_borrar", esContenido ? "Contenido ocultado." : "Mensaje borrado.")}
+              onClick={() =>
+                void aplicar(
+                  "solo_borrar",
+                  contenido?.esInsignia ? "Insignia quitada." : esContenido ? "Contenido ocultado." : "Mensaje borrado.",
+                )
+              }
             >
-              {esContenido ? "Ocultar el contenido" : "Solo borrar el mensaje"}
+              {contenido?.esInsignia
+                ? "Quitar la insignia del grupo"
+                : esContenido
+                  ? "Ocultar el contenido"
+                  : "Solo borrar el mensaje"}
             </button>
           )}
           <button

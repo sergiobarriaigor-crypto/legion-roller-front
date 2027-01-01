@@ -12,6 +12,7 @@ import type { FrameV2 } from "./trayectoriaV2";
 import { dibujarTilesHibridos } from "./renderV2";
 import { prepararTilesHibridos, crearContadoresTilesHibridos } from "./tilesHibridos";
 import { dibujarOverlayFase5, type DatosEstadisticasV2 } from "./overlayFase5";
+import type { InsigniaGrupo } from "../grupo";
 import {
   cargarFotosRutaV2,
   cargarImagenDecodificada,
@@ -194,6 +195,8 @@ export interface EntradaGrabacionV2 {
   fotosRutaUrls: string[];
   fotoCierreUrl?: string;
   ciudad?: string;
+  // Insignia del grupo de patines: reemplaza al logo del cierre.
+  grupo?: InsigniaGrupo;
   // Fase 6B -- música de fondo, opcional. Sin musicaUrl el video queda
   // mudo, exactamente como hoy (cero cambios de comportamiento).
   musicaUrl?: string;
@@ -295,7 +298,8 @@ export async function grabarVideoV2(entrada: EntradaGrabacionV2, log: (linea: st
     const fotoCierreImg = fotoCierreUrl ? await cargarImagenDecodificada(fotoCierreUrl, log) : null;
     if (fotoCierreUrl && !fotoCierreImg) log(`[v2-fase6] foto de cierre no cargó -- se omite ese beat.`);
 
-    const logoImg = await cargarImagenDecodificada(LOGO_URL, log);
+    const grupo = entrada.grupo;
+    const logoImg = await cargarImagenDecodificada(grupo?.insigniaDataUrl ?? LOGO_URL, log);
     if (!logoImg) log(`[v2-fase6] logo no cargó -- se usa fallback de texto (LEGIÓN ROLLER + ciudad).`);
 
     // --- Fase 6B: música -- decodificada ANTES de start(), igual criterio
@@ -565,7 +569,7 @@ export async function grabarVideoV2(entrada: EntradaGrabacionV2, log: (linea: st
         log(`[v2-grabacion] *** STALL (cierre: logo) *** frame=${j}/${framesLogo} deltaMs=${deltaStall.toFixed(1)}`);
       }
       dibujarFondoMarcaV2(ctx);
-      dibujarCierreLogoV2(ctx, logoImg, ciudad, alphaFadeIn(j / fps, FADE_LOGO_SEG));
+      dibujarCierreLogoV2(ctx, logoImg, ciudad, alphaFadeIn(j / fps, FADE_LOGO_SEG), grupo);
       tiempoFrameAnteriorMs = performance.now();
       await esperar(intervaloMs);
     }

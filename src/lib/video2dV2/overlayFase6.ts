@@ -11,6 +11,7 @@
 import { ANCHO_VIDEO, ALTO_VIDEO, ZOOM_SEGUIMIENTO, type EstadoCamaraV2, type ParametrosCoreografiaV2, type RutaCoreografiaV2 } from "./camaraV2";
 import { lonAPixelX, latAPixelY } from "./proyeccion";
 import type { FrameV2 } from "./trayectoriaV2";
+import { TEXTO_HECHO_CON, type InsigniaGrupo } from "../grupo";
 // Solo el TIPO -- lectura de datos.indiceVelMax/velocidadMaxima ya
 // resueltos por Fase 5 (velocidadMaximaConPunto), nunca se recalculan acá
 // ni se importa ninguna función/lógica de overlayFase5.ts.
@@ -797,7 +798,13 @@ export function dibujarFotoFinalV2(ctx: CanvasRenderingContext2D, img: HTMLImage
 // Si el logo no cargó, fallback de SOLO texto (nunca aborta el video).
 // Misma paleta/escala tipográfica que los paneles de Fase 5 para que se
 // sienta parte del mismo sistema visual, no una pantalla aparte como V1.
-export function dibujarCierreLogoV2(ctx: CanvasRenderingContext2D, logoImg: HTMLImageElement | null, ciudad: string | undefined, alpha: number): void {
+export function dibujarCierreLogoV2(
+  ctx: CanvasRenderingContext2D,
+  logoImg: HTMLImageElement | null,
+  ciudad: string | undefined,
+  alpha: number,
+  grupo?: InsigniaGrupo,
+): void {
   const cx = ANCHO_VIDEO / 2;
   const cy = ALTO_VIDEO / 2 - 60;
   const tamanoLogo = 300;
@@ -817,12 +824,17 @@ export function dibujarCierreLogoV2(ctx: CanvasRenderingContext2D, logoImg: HTML
   ctx.shadowBlur = 6;
   ctx.fillStyle = COLOR_DORADO;
   ctx.font = "800 32px Arial, sans-serif";
-  ctx.fillText("LEGIÓN ROLLER", cx, cy + tamanoLogo / 2 + 50);
+  ctx.fillText(grupo ? (grupo.nombre ?? "") : "LEGIÓN ROLLER", cx, cy + tamanoLogo / 2 + 50);
 
   if (ciudad) {
     ctx.fillStyle = COLOR_TEXTO_SECUNDARIO;
     ctx.font = "700 22px Arial, sans-serif";
     ctx.fillText(ciudad, cx, cy + tamanoLogo / 2 + 84);
+  }
+  if (grupo) {
+    ctx.fillStyle = COLOR_TEXTO_SECUNDARIO;
+    ctx.font = "600 18px Arial, sans-serif";
+    ctx.fillText(TEXTO_HECHO_CON, cx, ALTO_VIDEO - 60);
   }
   ctx.restore();
 }

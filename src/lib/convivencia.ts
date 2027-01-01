@@ -112,6 +112,8 @@ export interface ContenidoDenunciado {
   adjuntoUrl: string | null;
   contenidoExiste: boolean;
   puedeOcultar: boolean;
+  // Denuncia de un perfil con insignia de grupo.
+  insigniaUrl?: string | null;
   creadoEn: string;
   historial: { advertencias: number; suspensiones: number };
   denuncias: Omit<DenunciaChat, "descartadasAntes">[];

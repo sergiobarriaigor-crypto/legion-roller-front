@@ -12,6 +12,7 @@ export interface PatinadorActivo {
   lat: number;
   lon: number;
   iniciadoEn: string;
+  grupo?: { nombre: string | null; insigniaUrl: string };
 }
 
 const MAX_VISIBLES = 5;
@@ -20,16 +21,28 @@ function TarjetaPatinador({ p }: { p: PatinadorActivo }) {
   const sector = useNombreLugar(p.lat, p.lon);
   return (
     <div className="flex items-center gap-3 rounded-app border border-sobre-fondo/10 bg-caja/40 px-3 py-2 backdrop-blur-sm">
-      {p.fotoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.fotoUrl} alt={p.nombre} className="h-10 w-10 rounded-full object-cover" />
-      ) : (
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-bg-accent text-sm font-semibold text-text-accent">
-          {p.nombre.charAt(0).toUpperCase()}
-        </div>
-      )}
+      {/* La insignia del grupo va chica en la esquina de la foto. */}
+      <div className="relative shrink-0">
+        {p.fotoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={p.fotoUrl} alt={p.nombre} className="h-10 w-10 rounded-full object-cover" />
+        ) : (
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-bg-accent text-sm font-semibold text-text-accent">
+            {p.nombre.charAt(0).toUpperCase()}
+          </div>
+        )}
+        {p.grupo && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={p.grupo.insigniaUrl}
+            alt=""
+            className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full object-cover"
+          />
+        )}
+      </div>
       <div className="flex flex-1 flex-col">
         <span className="text-sm text-text-primary">{p.nombre}</span>
+        {p.grupo?.nombre && <span className="text-xs font-semibold text-text-accent">{p.grupo.nombre}</span>}
         <span className="text-xs text-blue-text">{sector}</span>
       </div>
       <span className="whitespace-nowrap text-[10px] text-text-muted">

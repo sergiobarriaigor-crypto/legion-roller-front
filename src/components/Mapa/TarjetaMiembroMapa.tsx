@@ -16,6 +16,8 @@ export interface OtroMiembro {
   lon: number;
   modo: string;
   iniciadoEn: string;
+  // Solo si puso insignia y dejó activado mostrarla en «Patinadores activos».
+  grupo?: { nombre: string | null; insigniaUrl: string };
 }
 
 // Contenido de la tarjeta de otro patinador (mensaje directo / reconocimiento

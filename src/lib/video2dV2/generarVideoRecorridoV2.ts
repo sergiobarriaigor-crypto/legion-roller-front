@@ -13,6 +13,7 @@
 // el usuario ya elige hoy (fotos, música). No se importa ni se modifica
 // nada de /debug-video-v2 -- ese archivo sigue siendo solo un laboratorio.
 import type { DatosTarjetaRecorrido } from "../tarjetaRecorrido";
+import type { InsigniaGrupo } from "../grupo";
 import { reverseGeocodificarEspecifico } from "../geocodificacion";
 import { elegirGrillaAncha } from "./grillaAncha";
 import {
@@ -64,6 +65,8 @@ export interface OpcionesVideoRecorridoV2 {
   fotosPinDataUrl?: string[];
   musicaUrl?: string;
   musicaInicioSeg?: number;
+  // Insignia del grupo de patines: va en el cierre en vez del logo.
+  grupo?: InsigniaGrupo;
   onEtapa?: (etapa: EtapaVideoRecorridoV2) => void;
   // Duración real que va a tener la grabación (segundos), conocida recién
   // cuando el motor arranca (línea "start() frameActual=0/<total>" que ya
@@ -100,7 +103,7 @@ export async function generarVideoRecorridoV2(
   datos: DatosTarjetaRecorrido,
   opciones: OpcionesVideoRecorridoV2 = {},
 ): Promise<ResultadoVideoRecorridoV2> {
-  const { fotoFinalDataUrl, fotosPinDataUrl, musicaUrl, musicaInicioSeg, onEtapa, onDuracionEsperada } = opciones;
+  const { fotoFinalDataUrl, fotosPinDataUrl, musicaUrl, musicaInicioSeg, grupo, onEtapa, onDuracionEsperada } = opciones;
 
   onEtapa?.("preparando");
 
@@ -191,6 +194,7 @@ export async function generarVideoRecorridoV2(
       ciudad: datos.ciudad,
       musicaUrl,
       musicaInicioSeg,
+      grupo,
     },
     logGrabacion,
   );

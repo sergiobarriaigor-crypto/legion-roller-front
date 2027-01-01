@@ -13,6 +13,8 @@ import {
   type MusicaPerfil,
   type TipoEnlace,
 } from "@/lib/perfil";
+import { GRUPO_VACIO, guardarGrupo, type GrupoPerfil } from "@/lib/grupo";
+import { MiGrupo } from "./MiGrupo";
 import { IconoPlataforma, REDES_PERFIL } from "./iconosPerfil";
 
 const CAMPO =
@@ -60,6 +62,8 @@ export function FormularioEditarPerfil({
   const [recienAgregado, setRecienAgregado] = useState<TipoEnlace | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
+  const [grupo, setGrupo] = useState<GrupoPerfil>(perfil.grupo ?? GRUPO_VACIO);
+  const [subiendoInsignia, setSubiendoInsignia] = useState(false);
 
   const enlaceMusica = musicaUrl.trim();
 
@@ -86,7 +90,7 @@ export function FormularioEditarPerfil({
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
-    if (guardando) return;
+    if (guardando || subiendoInsignia) return;
     setError("");
     setGuardando(true);
     try {
@@ -94,6 +98,7 @@ export function FormularioEditarPerfil({
         { nombre, apodo, presentacion, enlaces, musicaUrl: enlaceMusica },
         token,
       );
+      if (JSON.stringify(grupo) !== JSON.stringify(perfil.grupo ?? GRUPO_VACIO)) await guardarGrupo(grupo, token);
       onGuardado(guardado.nombre);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudieron guardar los cambios.");
@@ -154,6 +159,15 @@ export function FormularioEditarPerfil({
           className={`${CAMPO} resize-none`}
         />
       </label>
+
+      <MiGrupo
+        token={token}
+        ciudad={perfil.ciudad}
+        grupo={grupo}
+        claseCampo={CAMPO}
+        onCambiar={(cambios) => setGrupo((actual) => ({ ...actual, ...cambios }))}
+        onSubiendo={setSubiendoInsignia}
+      />
 
       <div className="flex flex-col gap-2">
         <span className="text-[13px] font-semibold text-text-primary">Redes y enlaces</span>
@@ -257,7 +271,7 @@ export function FormularioEditarPerfil({
       {error && <p className="text-sm text-fill-warning">{error}</p>}
 
       {/* El margen deja libre el botón redondo del Mapa. */}
-      <button type="submit" disabled={guardando} className="btn-hero mb-16 rounded-app py-2.5 text-sm disabled:opacity-60">
+      <button type="submit" disabled={guardando || subiendoInsignia} className="btn-hero mb-16 rounded-app py-2.5 text-sm disabled:opacity-60">
         {guardando ? "Guardando..." : "Guardar cambios"}
       </button>
 

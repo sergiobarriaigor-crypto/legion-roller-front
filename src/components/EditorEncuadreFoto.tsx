@@ -30,9 +30,13 @@ interface Props {
   aspecto: AspectoEncuadre;
   onConfirmar: (dataUrl: string) => void;
   onCancelar: () => void;
+  // Menor que 1 deja achicar la imagen dentro del círculo (para dar margen a
+  // una insignia); lo que quede libre sale transparente.
+  zoomMinimo?: number;
+  textoConfirmar?: string;
 }
 
-export function EditorEncuadreFoto({ archivo, aspecto, onConfirmar, onCancelar }: Props) {
+export function EditorEncuadreFoto({ archivo, aspecto, onConfirmar, onCancelar, zoomMinimo = 1, textoConfirmar = "Usar esta foto" }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imagenRef = useRef<HTMLImageElement | null>(null);
   const arrastrandoRef = useRef(false);
@@ -105,8 +109,9 @@ export function EditorEncuadreFoto({ archivo, aspecto, onConfirmar, onCancelar }
   function limitarPan(zoomActual: number, panDeseado: { x: number; y: number }) {
     if (!imagenRef.current) return panDeseado;
     const { anchoDibujo, altoDibujo } = calcularDibujo(ANCHO_LIENZO, altoLienzo, zoomActual, { x: 0, y: 0 });
-    const maxX = Math.max(0, (anchoDibujo - ANCHO_LIENZO) / 2);
-    const maxY = Math.max(0, (altoDibujo - altoLienzo) / 2);
+    // Achicada (más chica que el recuadro) también se puede mover dentro de él.
+    const maxX = Math.abs(anchoDibujo - ANCHO_LIENZO) / 2;
+    const maxY = Math.abs(altoDibujo - altoLienzo) / 2;
     return { x: clamp(panDeseado.x, -maxX, maxX), y: clamp(panDeseado.y, -maxY, maxY) };
   }
 
@@ -177,7 +182,7 @@ export function EditorEncuadreFoto({ archivo, aspecto, onConfirmar, onCancelar }
         />
         <input
           type="range"
-          min={1}
+          min={zoomMinimo}
           max={ZOOM_MAXIMO}
           step={0.05}
           value={zoom}
@@ -187,7 +192,7 @@ export function EditorEncuadreFoto({ archivo, aspecto, onConfirmar, onCancelar }
         <p className="text-xs text-text-muted">Arrastra para mover, desliza para hacer zoom</p>
         <div className="flex w-full gap-2">
           <button type="button" onClick={confirmar} className="btn-hero flex-1 rounded-app px-4 py-2 text-sm">
-            Usar esta foto
+            {textoConfirmar}
           </button>
           <button
             type="button"

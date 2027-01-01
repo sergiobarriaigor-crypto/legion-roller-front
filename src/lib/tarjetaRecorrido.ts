@@ -7,6 +7,7 @@ import {
 } from "./geo";
 import { cargarImagenComoDataUrl } from "./imagenDataUrl";
 import { formatearDuracionSeg } from "./duracion";
+import { TEXTO_HECHO_CON, type InsigniaGrupo } from "./grupo";
 import { velocidadMaximaValidadaV2 } from "./velocidadMaximaValidadaV2";
 
 export interface DatosTarjetaRecorrido {
@@ -146,6 +147,9 @@ export interface OpcionesTarjetaRecorrido {
   fotoFondo?: string | null;
   // Etiqueta sobre la ruta en el punto de la velocidad máxima.
   etiquetaVelMax?: boolean;
+  // Insignia del grupo de patines (data URL). Si viene, va en vez del logo de
+  // la Legión, con «Hecho con Legión Roller» en chico.
+  insigniaGrupo?: string | null;
 }
 
 // Lo que ya se veía antes de existir las opciones (4:5, plantilla Legión,
@@ -194,6 +198,29 @@ const LAYOUT_CUADRADO: LayoutTarjeta = {
   logoY: 14,
   fechaY: 112,
 };
+
+// Con insignia de grupo, que suele traer letras, necesita verse más grande que
+// el logo: en 4:5 y 1:1 se baja la fecha y se le quita ese alto al mapa.
+function layoutConInsignia(l: LayoutTarjeta): LayoutTarjeta {
+  if (l === LAYOUT_STORY) return { ...l, tamLogo: 150, logoY: 136 };
+  const baja = 30;
+  return {
+    ...l,
+    tamLogo: l.tamLogo + baja,
+    logoY: l.logoY + 2,
+    fechaY: l.fechaY + baja,
+    cajaRecorridoY: l.cajaRecorridoY + baja,
+    cajaRecorridoAlto: l.cajaRecorridoAlto - baja,
+    mapaY: l.mapaY + baja,
+    mapaAlto: l.mapaAlto - baja,
+  };
+}
+
+// «Hecho con Legión Roller» debajo de la insignia, arriba a la derecha.
+function marcaBajoInsigniaSvg(tamLogo: number): string {
+  const cx = Math.min(ANCHO - 24 - tamLogo / 2, ANCHO - 104);
+  return `<text x="${cx}" y="${20 + tamLogo + 18}" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#ffffff" stroke="#0d0a06" stroke-width="3" paint-order="stroke">${TEXTO_HECHO_CON}</text>`;
+}
 
 // GPS-06: las cajas de cifras se acortan, como maximo en esto y nunca bajo
 // ALTO_MINIMO_CAJA_STATS, para dejar lugar a la linea de descanso.
@@ -1536,6 +1563,8 @@ function iconoRayo(cx: number, y: number): string {
 // --- Soporte de la tarjeta de imagen con opciones ---
 
 interface ExtrasTarjeta {
+  // Lleva la insignia de un grupo en vez del logo de la Legión.
+  conInsigniaGrupo?: boolean;
   // Puntos ya recortados si el usuario pidió ocultar inicio y fin.
   puntosVisibles: PuntoGps[];
   statsVisibles: StatsVisiblesTarjeta;
@@ -1938,6 +1967,7 @@ function construirSvgMapaCompleto(
            resplandor dorado (resplandorLogo) que lo despega del mapa. -->
       <g filter="url(#resplandorLogo)">
         <image href="${logoDataUrl}" x="${ANCHO - z.tamLogo - 24}" y="20" width="${z.tamLogo}" height="${z.tamLogo}" />
+        ${extras.conInsigniaGrupo ? marcaBajoInsigniaSvg(z.tamLogo) : ""}
       </g>
       ${construirEtiquetasLugaresSvg(datos, extras, x, y, { x0: 0, x1: ANCHO, y0: z.arriba, y1: alto - z.abajo })}
       ${construirInsigniasSvg(extras.insignias, padding, 28)}
@@ -2016,6 +2046,7 @@ function construirSvgFoto(
 
       <g filter="url(#sombraTexto)">
         <image href="${logoDataUrl}" x="${ANCHO - tamLogo - 24}" y="20" width="${tamLogo}" height="${tamLogo}" />
+        ${extras.conInsigniaGrupo ? marcaBajoInsigniaSvg(tamLogo) : ""}
       </g>
       ${construirInsigniasSvg(extras.insignias, padding, 28)}
       ${extras.rutaPorVelocidad ? construirLeyendaVelocidadSvg(padding, techoDatos - 30) : ""}
@@ -2259,6 +2290,11 @@ function construirSvg(
 
       ${statsSvg}
       ${lineaDescansoSvg}
+      ${
+        extras?.conInsigniaGrupo
+          ? `<text x="${ANCHO - padding - 18}" y="${mapaY + mapaAlto + 42}" text-anchor="end" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="${GRIS_TEXTO}">${TEXTO_HECHO_CON}</text>`
+          : ""
+      }
     </svg>
   `;
 }
@@ -2324,8 +2360,11 @@ async function generarTarjetaConOpciones(
     estiloMapa: opciones.estiloMapa,
     etiquetaVelMax: opciones.etiquetaVelMax,
   };
-  const layout =
+  const insignia = opciones.insigniaGrupo || null;
+  extras.conInsigniaGrupo = !!insignia;
+  const layoutBase =
     opciones.formato === "story" ? LAYOUT_STORY : opciones.formato === "cuadrado" ? LAYOUT_CUADRADO : LAYOUT_COMPACTO;
+  const layout = insignia ? layoutConInsignia(layoutBase) : layoutBase;
   const alto = layout.alto;
 
   if (opciones.fotoFondo) {
@@ -2333,7 +2372,7 @@ async function generarTarjetaConOpciones(
       cargarLogoOptimizado(),
       prepararFotoFondoUnaVez(opciones.fotoFondo, ANCHO * ESCALA, alto * ESCALA),
     ]);
-    const logoFoto = logo ?? (await cargarLogoOptimizado());
+    const logoFoto = insignia ?? logo ?? (await cargarLogoOptimizado());
     if (!logoFoto) throw new Error("No se pudo cargar el logo");
     // JPG: una foto en PNG pesa varios megas al compartirla.
     return rasterizarSvgATarjeta(construirSvgFoto(datos, logoFoto, foto, extras, alto), alto, "image/jpeg");
@@ -2350,7 +2389,7 @@ async function generarTarjetaConOpciones(
       const z = zonasMapaCompleto(alto);
       return generarMapaTarjetaCompleta(puntosVisibles, ANCHO, alto, z.arriba, z.abajo, opciones.estiloMapa);
     }
-    const altoMapa = opciones.formato === "vertical" ? MAPA_ALTO : layout.mapaAlto;
+    const altoMapa = opciones.formato === "vertical" && !insignia ? MAPA_ALTO : layout.mapaAlto;
     return generarMapaReal(puntosVisibles, MAPA_ANCHO, altoMapa, false, opciones.estiloMapa);
   };
   // El mapa no cambia al elegir datos o extras: se reutiliza el ya armado. Uno
@@ -2361,6 +2400,8 @@ async function generarTarjetaConOpciones(
     opciones.estiloMapa,
     opciones.ocultarExtremos,
     datos.puntos.length,
+    // El recuadro del mapa cambia de alto cuando hay insignia de grupo.
+    insignia ? "grupo" : "",
   ].join("|");
   const generarMapa = async (): Promise<MapaGenerado | null> => {
     const guardado = cacheMapa?.get(claveMapa);
@@ -2378,7 +2419,7 @@ async function generarTarjetaConOpciones(
   // El logo es obligatorio: si no cargó (red inestable), se reintenta una vez
   // y, si vuelve a fallar, se falla la generación en vez de dejar salir una
   // tarjeta sin marca -- el modal muestra "No se pudo generar la tarjeta".
-  const logoDataUrl = logoInicial ?? (await cargarLogoOptimizado());
+  const logoDataUrl = insignia ?? logoInicial ?? (await cargarLogoOptimizado());
   if (!logoDataUrl) throw new Error("No se pudo cargar el logo");
 
   const svg =
@@ -2559,6 +2600,8 @@ export interface OpcionesVideoRecorrido {
   // musicaUrl el video queda mudo, como antes.
   musicaUrl?: string;
   musicaInicioSeg?: number;
+  // Insignia del grupo de patines: va en vez de la marca de la Legión.
+  grupo?: InsigniaGrupo;
 }
 
 const DURACION_FINAL_SEG_DEFECTO = 3;
@@ -3477,6 +3520,8 @@ interface PinFotoVideo {
 }
 
 interface ConfigVideo {
+  // Nombre que firma el video: la Legión, o el grupo de la persona.
+  marca: string;
   puntoVelMax: PuntoGps | null;
   distanciaVelMaxKm: number;
   kmhVelMax: number;
@@ -3686,7 +3731,7 @@ function dibujarCuadroVideo(
       ALTO_VIDEO - 148,
     );
     ctx.font = "600 18px Arial, sans-serif";
-    ctx.fillText("LEGIÓN ROLLER", ANCHO_VIDEO / 2, ALTO_VIDEO - 60);
+    ctx.fillText(config.marca, ANCHO_VIDEO / 2, ALTO_VIDEO - 60);
     return;
   }
 
@@ -3934,6 +3979,7 @@ function dibujarOverlayIntro(
   avatarImg: HTMLImageElement | null,
   nombreUsuario: string,
   alpha: number,
+  marca: string,
 ) {
   if (alpha <= 0) return;
   ctx.save();
@@ -3954,7 +4000,7 @@ function dibujarOverlayIntro(
   ctx.fillText(nombreUsuario, cxAvatar, cyAvatar + rAvatar + 56);
   ctx.fillStyle = GRIS_TEXTO;
   ctx.font = "600 15px Arial, sans-serif";
-  ctx.fillText("LEGIÓN ROLLER", cxAvatar, cyAvatar + rAvatar + 82);
+  ctx.fillText(marca, cxAvatar, cyAvatar + rAvatar + 82);
   ctx.restore();
 }
 
@@ -3968,7 +4014,12 @@ function dibujarOverlayIntro(
 // propio -- el archivo ya es una insignia circular con alas que llegan
 // casi al borde de su lienzo; un recorte nuestro encima le cortaba las
 // puntas de las alas.
-function dibujarCierreVideo(ctx: CanvasRenderingContext2D, logoGrandeImg: HTMLImageElement | null, ciudad: string) {
+function dibujarCierreVideo(
+  ctx: CanvasRenderingContext2D,
+  logoGrandeImg: HTMLImageElement | null,
+  ciudad: string,
+  grupo?: InsigniaGrupo,
+) {
   ctx.clearRect(0, 0, ANCHO_VIDEO, ALTO_VIDEO);
   ctx.fillStyle = "#0d0a06";
   ctx.fillRect(0, 0, ANCHO_VIDEO, ALTO_VIDEO);
@@ -3986,12 +4037,17 @@ function dibujarCierreVideo(ctx: CanvasRenderingContext2D, logoGrandeImg: HTMLIm
   ctx.textAlign = "center";
   ctx.fillStyle = DORADO;
   ctx.font = "800 32px Arial, sans-serif";
-  ctx.fillText("LEGIÓN ROLLER", cx, cy + tamano / 2 + 50);
+  ctx.fillText(grupo ? (grupo.nombre ?? "") : "LEGIÓN ROLLER", cx, cy + tamano / 2 + 50);
 
   if (ciudad) {
     ctx.fillStyle = GRIS_TEXTO;
     ctx.font = "700 26px Arial, sans-serif";
     ctx.fillText(ciudad, cx, cy + tamano / 2 + 88);
+  }
+  if (grupo) {
+    ctx.fillStyle = GRIS_TEXTO;
+    ctx.font = "600 18px Arial, sans-serif";
+    ctx.fillText(TEXTO_HECHO_CON, cx, ALTO_VIDEO - 60);
   }
 }
 
@@ -4059,6 +4115,7 @@ async function generarVideoRecorridoInterno(
     nombreUsuario,
     musicaUrl,
     musicaInicioSeg = 0,
+    grupo,
   } = opciones;
   // Sin duracionAnimSeg explícito (el caso normal -- CompartirRecorridoModal
   // no lo pasa), se calcula a partir de datos.distanciaKm (ver
@@ -4089,7 +4146,7 @@ async function generarVideoRecorridoInterno(
   );
 
   const [logoGrandeDataUrl, mapa, avatarDataUrl] = await Promise.all([
-    cargarImagenComoDataUrl("/logo-legion-roller.png"),
+    grupo ? Promise.resolve(grupo.insigniaDataUrl) : cargarImagenComoDataUrl("/logo-legion-roller.png"),
     generarMapaReal(datos.puntos, ANCHO_VIDEO, ALTO_VIDEO, false),
     avatarUrl ? cargarImagenComoDataUrl(avatarUrl) : Promise.resolve(null),
   ]);
@@ -4299,6 +4356,7 @@ async function generarVideoRecorridoInterno(
   });
 
   const config: ConfigVideo = {
+    marca: grupo ? (grupo.nombre ?? "") : "LEGIÓN ROLLER",
     puntoVelMax,
     distanciaVelMaxKm: indiceVelMax >= 0 ? distanciaAcumuladaKm[indiceVelMax] : Infinity,
     kmhVelMax,
@@ -4933,7 +4991,7 @@ async function generarVideoRecorridoInterno(
   if (nombreUsuario && nombreUsuario.trim()) {
     const nombreLimpio = nombreUsuario.trim();
     dibujarFondoIntro(camaraPanoramicaIntro, 0);
-    dibujarOverlayIntro(ctx, avatarImg, nombreLimpio, 1);
+    dibujarOverlayIntro(ctx, avatarImg, nombreLimpio, 1, config.marca);
     await new Promise((r) => setTimeout(r, duracionIntroSeg * 1000));
 
     // Desvanecido gradual hacia la panorámica limpia (el mismo cuadro de
@@ -4941,7 +4999,7 @@ async function generarVideoRecorridoInterno(
     const framesFundido = Math.max(1, Math.round(FUNDIDO_INTRO_SEG * fps));
     for (let i = 1; i <= framesFundido; i++) {
       dibujarFondoIntro(camaraPanoramicaIntro, 0);
-      dibujarOverlayIntro(ctx, avatarImg, nombreLimpio, 1 - i / framesFundido);
+      dibujarOverlayIntro(ctx, avatarImg, nombreLimpio, 1 - i / framesFundido, config.marca);
       await new Promise((r) => setTimeout(r, intervaloMs));
     }
   }
@@ -5141,7 +5199,7 @@ async function generarVideoRecorridoInterno(
     gananciaMusica.gain.setValueAtTime(gananciaMusica.gain.value, ahora);
     gananciaMusica.gain.linearRampToValueAtTime(0, ahora + duracionCierreSeg);
   }
-  dibujarCierreVideo(ctx, logoGrandeImg, datos.ciudad ?? "");
+  dibujarCierreVideo(ctx, logoGrandeImg, datos.ciudad ?? "", grupo);
   await new Promise((r) => setTimeout(r, duracionCierreSeg * 1000));
 
   mediaRecorder.stop();
